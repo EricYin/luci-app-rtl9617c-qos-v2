@@ -46,7 +46,7 @@ return view.extend({
 				var igText = ig.mode === 'police' ? _('HW Police %s').format(ig.rate) : _('Unlimited');
 				return E('tr', {}, [
 					E('td', { class: 'rq-mono' }, [E('strong', {}, [p.device])]),
-					E('td', {}, [qos.badge(p.carrier ? _('%d Mbps').format(p.speed || 0) : _('No Link'), p.carrier ? 'good' : '')]),
+					E('td', {}, [qos.badge(p.carrier ? (p.speed ? _('%d Mbps').format(p.speed) : _('Link Up')) : _('No Link'), p.carrier ? 'good' : '')]),
 					E('td', {}, [egText]),
 					E('td', {}, [igText])
 				]);

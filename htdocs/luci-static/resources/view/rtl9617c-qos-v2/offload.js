@@ -113,7 +113,9 @@ function renderLiveOffload(container, data) {
 					])
 				]),
 			q.card(_('Multi-Core RX Steering (IRQ / RPS / RFS)'),
-				(ponMulti && rfsOk) ? q.badge(_('Multi-Core + RFS'), 'good') : q.badge(_('Default Scheduling'), 'warn'),
+				(txOffload.rx_rss && (txOffload.rx_queues || 1) >= 2)
+					? q.badge(_('HW RSS (%dQ)').format(txOffload.rx_queues), 'good')
+					: ((ponMulti && rfsOk) ? q.badge(_('Multi-Core + RFS'), 'good') : q.badge(_('Default Scheduling'), 'warn')),
 				[
 					E('div', { class: 'rq-kpi' }, [
 						_('NI IRQ: CPU%s · RFS %s').format(
@@ -122,11 +124,17 @@ function renderLiveOffload(container, data) {
 						)
 					]),
 					E('p', { class: 'rq-note' }, [
-						_('LAN RPS: 0x%s · PON RPS: 0x%s · Queue flow entries: %s').format(
-							lanSteer ? lanSteer.rps_cpus : '0',
-							ponSteer ? ponSteer.rps_cpus : '0',
-							ponSteer ? String(ponSteer.rps_flow_cnt) : '0'
-						)
+						(txOffload.rx_rss && (txOffload.rx_queues || 1) >= 2)
+							? _('HW 4-Queue RSS active (%d RX queues) · LAN RPS: 0x%s · PON RPS: 0x%s').format(
+								txOffload.rx_queues,
+								lanSteer ? lanSteer.rps_cpus : '0',
+								ponSteer ? ponSteer.rps_cpus : '0'
+							)
+							: _('LAN RPS: 0x%s · PON RPS: 0x%s · Queue flow entries: %s').format(
+								lanSteer ? lanSteer.rps_cpus : '0',
+								ponSteer ? ponSteer.rps_cpus : '0',
+								ponSteer ? String(ponSteer.rps_flow_cnt) : '0'
+							)
 					])
 				]),
 			q.card(_('VPN Hardware Tunnel Offload (L2TP / PPTP)'),

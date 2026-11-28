@@ -262,18 +262,18 @@ function apply_dos(enabled, global_sec) {
 		(dos_live.l3_port_mask != null && dos_live.l3_port_mask != '0x0000000000000000') ||
 		(dos_live.l2_port_mask != null && dos_live.l2_port_mask != '0x0000000000000000')
 	);
+	if (plan.dos_enabled && length(plan.dos_cmds) > 0 && (getenv('RTL9617C_DRY_RUN') || access(dos_path, 'w'))) {
+		for (let cmd in plan.dos_cmds) {
+			if (getenv('RTL9617C_DRY_RUN')) { print(`DOS: ${cmd}\n`); continue; }
+			let res = write_file_cmd(dos_path, cmd);
+			if (!res.ok) { log_warn(res.error); errors++; }
+		}
+	}
 	if (parsed.dos_enabled != plan.dos_enabled || (!plan.dos_enabled && hw_armed)) {
 		if (getenv('RTL9617C_DRY_RUN'))
 			print(`TE_FLOW: ${plan.te_flow_cmd}\n`);
 		else {
 			let res = write_file_cmd(te_path, plan.te_flow_cmd);
-			if (!res.ok) { log_warn(res.error); errors++; }
-		}
-	}
-	if (plan.dos_enabled && length(plan.dos_cmds) > 0 && (getenv('RTL9617C_DRY_RUN') || access(dos_path, 'w'))) {
-		for (let cmd in plan.dos_cmds) {
-			if (getenv('RTL9617C_DRY_RUN')) { print(`DOS: ${cmd}\n`); continue; }
-			let res = write_file_cmd(dos_path, cmd);
 			if (!res.ok) { log_warn(res.error); errors++; }
 		}
 	}

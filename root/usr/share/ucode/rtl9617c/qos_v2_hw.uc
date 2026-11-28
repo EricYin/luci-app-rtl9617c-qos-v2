@@ -135,7 +135,9 @@ export function discover_ni_ports() {
 		let drv = readlink(base + '/' + name + '/device/driver');
 		if (drv == null)
 			continue;
-		if (substr(drv, -12) != '/rtl9617c-ni')
+		let is_ni = substr(drv, -12) == '/rtl9617c-ni';
+		let is_pon = substr(drv, -13) == '/rtl9617c-pon' && match(name, /^pon[0-9]+$/) != null;
+		if (!is_ni && !is_pon)
 			continue;
 		let oper = trim(readfile(base + '/' + name + '/operstate') || '');
 		let speed = parse_uint(readfile(base + '/' + name + '/speed'), 0, 100000);

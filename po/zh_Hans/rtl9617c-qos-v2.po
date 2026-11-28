@@ -2462,3 +2462,12 @@ msgstr "未解析到任何有效应用特征"
 
 msgid "Replace import produced an empty result; cancelled to avoid clearing the catalog"
 msgstr "覆盖导入结果为空，已取消以防止清空特征库"
+
+msgid "Link Up"
+msgstr "已连接"
+
+msgid "HW RSS (%dQ)"
+msgstr "硬件 RSS（%d 队列）"
+
+msgid "HW 4-Queue RSS active (%d RX queues) · LAN RPS: 0x%s · PON RPS: 0x%s"
+msgstr "硬件多队列 RSS 已启用（%d RX 队列）· LAN RPS: 0x%s · PON RPS: 0x%s"

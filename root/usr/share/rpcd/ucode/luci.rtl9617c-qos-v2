@@ -382,8 +382,13 @@ function read_tx_offload() {
 	let base = '/sys/module/rtl9617c_ni/parameters/';
 	let ethtool = ethtool_bin();
 	let ports = qos.discover_ni_ports();
-	let dev = length(ports) ? ports[0].device : 'lan1';
-	for (let p in ports) { if (p.carrier) { dev = p.device; break; } }
+	let dev = 'lan1';
+	for (let p in ports) {
+		if (substr(p.device, 0, 3) == 'lan') {
+			if (p.carrier) { dev = p.device; break; }
+			if (dev == 'lan1') dev = p.device;
+		}
+	}
 
 	let nic = null;
 	if (ethtool) {
@@ -754,6 +759,31 @@ const methods = {
 				for (let k, v in obj) ctx.set('rtl9617c_qos_v2', sid, k, v);
 			};
 
+			let sync_queue_preset_ports = (pid) => {
+				let pdef = qos.QUEUE_PRESETS[pid];
+				if (!pdef) return;
+				let strict_n = pdef.strict_bands;
+				for (let dev in ['lan1', 'pon0']) {
+					let sid = null, cur_mode = null;
+					ctx.foreach('rtl9617c_qos_v2', 'port', (s) => {
+						if (s.device == dev) { sid = s['.name']; cur_mode = s.egress_mode; }
+					});
+					/* Preserve explicit manual TBF shapers; otherwise program 8-VoQ ETS/SP */
+					if (cur_mode == 'tbf')
+						continue;
+					if (!sid)
+						sid = ctx.add('rtl9617c_qos_v2', 'port');
+					ctx.set('rtl9617c_qos_v2', sid, 'enabled', '1');
+					ctx.set('rtl9617c_qos_v2', sid, 'device', dev);
+					ctx.set('rtl9617c_qos_v2', sid, 'egress_mode', strict_n == 8 ? 'sp' : 'ets');
+					ctx.set('rtl9617c_qos_v2', sid, 'strict_bands', '' + strict_n);
+					for (let b = 0; b < 8; b++) {
+						let qv = pdef.quanta['' + b] || pdef.quanta[b] || (500 + b * 1000);
+						ctx.set('rtl9617c_qos_v2', sid, 'voq' + b + '_quantum', '' + qv);
+					}
+				}
+			};
+
 			if (preset == 'gaming') {
 				ctx.set('rtl9617c_qos_v2', 'global', 'enabled', '1');
 				ctx.set('rtl9617c_qos_v2', 'global', 'small_pkt_prio', '1');
@@ -767,6 +797,7 @@ const methods = {
 				ctx.set('rtl9617c_qos_v2', 'dpi', 'anti_bt', '1');
 				ctx.set('rtl9617c_qos_v2', 'dpi', 'elephant_enabled', '1');
 				ctx.set('rtl9617c_qos_v2', 'dpi', 'pps_guard_enabled', '1');
+				sync_queue_preset_ports('esports');
 				add_sec('app_rule', { enabled: '1', match_type: 'category', category: 'mobile_game', cos: '6' });
 				add_sec('app_rule', { enabled: '1', match_type: 'category', category: 'pc_game', cos: '6' });
 				add_sec('app_rule', { enabled: '1', match_type: 'category', category: 'voice_meeting', cos: '6' });
@@ -783,6 +814,7 @@ const methods = {
 				ctx.set('rtl9617c_qos_v2', 'global', 'wred_enabled', '1');
 				ctx.set('rtl9617c_qos_v2', 'global', 'queue_preset', 'smart_default');
 				ctx.set('rtl9617c_qos_v2', 'dpi', 'enabled', '1');
+				sync_queue_preset_ports('smart_default');
 				add_sec('app_rule', { enabled: '1', match_type: 'category', category: 'voice_meeting', cos: '6' });
 				add_sec('app_rule', { enabled: '1', match_type: 'category', category: 'remote_desk', cos: '5' });
 				add_sec('app_rule', { enabled: '1', match_type: 'category', category: 'education', cos: '5' });

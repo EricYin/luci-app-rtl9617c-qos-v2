@@ -12,8 +12,7 @@ import { cursor } from 'uci';
 import * as qos from 'rtl9617c.qos_v2';
 
 const STATE_PATH = qos.AUTORATE_STATE_PATH;
-const PE_PARAMS_PATH = '/sys/kernel/debug/rtl9617c_pe/params';
-const PE_STATUS_PATH = '/sys/kernel/debug/rtl9617c_pe/status';
+const PE_SYSFS_ROOT = '/sys/kernel/rtl9617c_pe';
 
 function load_cfg() {
 	let ctx = cursor();
@@ -58,21 +57,32 @@ function ping_once_ms(host) {
 	return +m[1];
 }
 
-function pe_fq_active() {
-	if (!access(PE_PARAMS_PATH, 'w'))
-		return false;
-	let st = readfile(PE_STATUS_PATH) || '';
-	return index(st, 'fq_codel') >= 0 && index(st, 'active=1') >= 0;
+function find_pe_fq_rate_path() {
+	for (let core in ['pe0', 'pe1']) {
+		let dir = `${PE_SYSFS_ROOT}/${core}`;
+		let rate_p = `${dir}/fq_rate_kbps`;
+		if (!access(rate_p, 'w'))
+			continue;
+		let st = trim(readfile(`${dir}/state`) || '');
+		let md = trim(readfile(`${dir}/mode`) || '');
+		let fm = +(trim(readfile(`${dir}/feature_mask`) || '0')) || 0;
+		if (st == 'running' && md == 'offload' && (fm & 1) != 0)
+			return { core, path: rate_p };
+	}
+	return null;
 }
 
 function apply_rate_kbps(cfg, rate_kbps) {
 	let mode = cfg.target_mode;
-	if ((mode == 'auto' || mode == 'pe_fq') && pe_fq_active()) {
-		let fd = open(PE_PARAMS_PATH, 'a');
-		if (fd) {
-			fd.write(`fq_rate_kbps=${rate_kbps}\n`);
-			fd.close();
-			return 'pe_fq_codel';
+	if (mode == 'auto' || mode == 'pe_fq') {
+		let pe = find_pe_fq_rate_path();
+		if (pe) {
+			let fd = open(pe.path, 'w');
+			if (fd) {
+				fd.write(`${rate_kbps}\n`);
+				fd.close();
+				return `pe_fq_codel:${pe.core}`;
+			}
 		}
 	}
 	if (mode == 'auto' || mode == 'tc_tbf') {
