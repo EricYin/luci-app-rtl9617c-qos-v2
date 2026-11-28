@@ -497,9 +497,9 @@ const methods = {
 	},
 
 	conntrack_flows: {
-		args: { limit: 300 },
+		args: { limit: 120 },
 		call: function(req) {
-			let lim = qos.parse_uint(req.args.limit ?? '300', 20, 800) ?? 300;
+			let lim = qos.parse_uint(req.args.limit ?? '120', 20, 150) ?? 120;
 			let ct_raw = readfile('/proc/net/nf_conntrack') || '';
 			let dpi_flows = qos.parse_dpi_flows(readfile(qos.dpi_proc_file('flows')));
 			let ip_to_mac = read_ip_to_mac_map();

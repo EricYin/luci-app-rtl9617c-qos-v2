@@ -155,12 +155,13 @@ return view.extend({
 			var tokens = String(searchQuery || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
 
 			var enriched = (data.flows || []).map(function(f) {
-				nextBytes[f.id] = f.bytes_total || 0;
-				nextPkts[f.id] = f.pkts_total || 0;
+				var fid = f.id || (f.family + '|' + f.proto_num + '|' + f.src + '|' + f.sport + '|' + f.dst + '|' + f.dport);
+				nextBytes[fid] = f.bytes_total || 0;
+				nextPkts[fid] = f.pkts_total || 0;
 				var bps = 0, pps = 0;
-				if (dtSec > 0.2 && prevBytes[f.id] != null) {
-					var db = Math.max(0, (f.bytes_total || 0) - prevBytes[f.id]);
-					var dp = Math.max(0, (f.pkts_total || 0) - prevPkts[f.id]);
+				if (dtSec > 0.2 && prevBytes[fid] != null) {
+					var db = Math.max(0, (f.bytes_total || 0) - prevBytes[fid]);
+					var dp = Math.max(0, (f.pkts_total || 0) - prevPkts[fid]);
 					bps = (db * 8) / dtSec;
 					pps = dp / dtSec;
 				}
@@ -289,7 +290,7 @@ return view.extend({
 			null,
 			{
 				interval: 2,
-				fetcher: function() { return qos.callConntrack(350); },
+				fetcher: function() { return qos.callConntrack(120); },
 				extraControls: [
 					function(refreshFn) { lastRefresh = refreshFn; return null; }
 				]

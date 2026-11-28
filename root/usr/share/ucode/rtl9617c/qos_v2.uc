@@ -907,14 +907,12 @@ export function parse_dpi_flows(text) {
 };
 
 export function parse_conntrack_lines(ct_text, dpi_map, ip_to_mac, limit) {
-	let flows = [];
-	let max_n = limit || 300;
+	let all_flows = [];
+	let max_n = limit || 120;
 	if (ct_text == null || ct_text == '')
-		return flows;
+		return all_flows;
 
 	for (let line in split(ct_text, '\n')) {
-		if (length(flows) >= max_n)
-			break;
 		let s = trim(line);
 		if (s == '')
 			continue;
@@ -928,18 +926,16 @@ export function parse_conntrack_lines(ct_text, dpi_map, ip_to_mac, limit) {
 			continue;
 		let fam = fam_str == 'ipv6' ? 6 : 4;
 		let proto = proto_str == 'tcp' ? 6 : 17;
-		let timeout = +parts[4];
 		let state = (proto == 6 && index(parts[5], '=') < 0) ? parts[5] : '';
 
 		let src1 = null, dst1 = null, sp1 = 0, dp1 = 0;
 		let pkts1 = 0, bytes1 = 0, pkts2 = 0, bytes2 = 0;
-		let mark = 0, offloaded = false, assured = false;
+		let mark = 0, offloaded = false;
 		let seen_src = 0, seen_pkts = 0, seen_bytes = 0;
 
 		for (let i = 5; i < length(parts); i++) {
 			let tok = parts[i];
 			if (tok == '[OFFLOAD]') { offloaded = true; continue; }
-			if (tok == '[ASSURED]') { assured = true; continue; }
 			if (substr(tok, 0, 4) == 'src=') {
 				if (seen_src == 0) src1 = substr(tok, 4);
 				seen_src++;
@@ -964,7 +960,6 @@ export function parse_conntrack_lines(ct_text, dpi_map, ip_to_mac, limit) {
 
 		if (!src1 || !dst1)
 			continue;
-		/* Skip loopback chatter */
 		if (src1 == '127.0.0.1' || dst1 == '127.0.0.1' || src1 == '::1' || dst1 == '::1')
 			continue;
 
@@ -974,45 +969,44 @@ export function parse_conntrack_lines(ct_text, dpi_map, ip_to_mac, limit) {
 		let cos = cos_valid ? ((mark & DPI_MARK_COS_MASK) >> DPI_MARK_COS_SHIFT) : (drec ? drec.cos : -1);
 		let is_manual = (mark & DPI_MARK_MANUAL) != 0 || (drec != null && (drec.flags & 4) != 0);
 		let is_bt = (mark & DPI_MARK_BT) != 0 || (drec != null && (drec.flags & 2) != 0);
-		let is_done = (mark & DPI_MARK_DONE) != 0;
+
+		/* Skip closed/draining TCP flows unless manually pinned or BT-flagged */
+		if ((state == 'TIME_WAIT' || state == 'CLOSE' || state == 'LAST_ACK') && !is_manual && !is_bt)
+			continue;
 
 		let client_mac = (ip_to_mac && (ip_to_mac[src1] || ip_to_mac[dst1])) || '';
-
-		push(flows, {
-			id: k,
+		let rec = {
 			family: fam,
 			proto: proto_str,
 			proto_num: proto,
-			state,
-			timeout,
 			src: src1,
 			sport: sp1,
 			dst: dst1,
 			dport: dp1,
-			bytes_orig: bytes1,
-			bytes_reply: bytes2,
 			bytes_total: bytes1 + bytes2,
-			pkts_orig: pkts1,
-			pkts_reply: pkts2,
 			pkts_total: pkts1 + pkts2,
-			mark,
 			cos,
 			offloaded,
-			assured,
-			dpi_done: is_done,
-			manual: is_manual,
-			bt: is_bt,
-			source: drec ? drec.source : (is_manual ? 'manual' : (cos_valid ? 'nft_rule' : 'none')),
-			app_id: drec ? drec.app_id : '',
-			app_name: drec ? drec.app_name : '',
-			host: drec ? drec.host : '',
-			peak_pps: drec ? drec.peak_pps : 0,
-			mac: client_mac
-		});
+			source: drec ? drec.source : (is_manual ? 'manual' : (cos_valid ? 'nft_rule' : 'none'))
+		};
+		if (is_manual) rec.manual = true;
+		if (is_bt) rec.bt = true;
+		if (drec && drec.app_name != '') rec.app_name = drec.app_name;
+		if (drec && drec.host != '') rec.host = drec.host;
+		if (client_mac != '') rec.mac = client_mac;
+
+		push(all_flows, rec);
 	}
 
-	sort(flows, (a, b) => b.bytes_total - a.bytes_total);
-	return flows;
+	sort(all_flows, (a, b) => {
+		let sa = (a.manual ? 4 : 0) + (a.host || a.app_name ? 2 : 0) + (a.offloaded ? 1 : 0);
+		let sb = (b.manual ? 4 : 0) + (b.host || b.app_name ? 2 : 0) + (b.offloaded ? 1 : 0);
+		if (b.bytes_total != a.bytes_total)
+			return b.bytes_total - a.bytes_total;
+		return sb - sa;
+	});
+
+	return length(all_flows) > max_n ? slice(all_flows, 0, max_n) : all_flows;
 };
 
 export function parse_autorate_state(text) {
