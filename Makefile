@@ -3,7 +3,7 @@ include $(INCLUDE_DIR)/kernel.mk
 
 PKG_NAME:=luci-app-rtl9617c-qos-v2
 PKG_VERSION:=2.0.0
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 PKG_LICENSE:=GPL-2.0-or-later
 PKG_BUILD_DEPENDS:=luci-base/host
 
@@ -96,11 +96,13 @@ if [ -z "$${IPKG_INSTROOT}" ]; then
 	for f in /usr/share/rpcd/ucode/luci.rtl9617c-qos-v2 \
 		 /usr/libexec/rtl9617c-qos-v2-apply \
 		 /usr/libexec/rtl9617c-qos-v2-autorate \
+		 /usr/libexec/rtl9617c-qos-v2-fw4-include \
 		 /etc/init.d/rtl9617c-qos-v2 \
 		 /etc/hotplug.d/iface/90-rtl9617c-qos-v2 \
 		 /etc/hotplug.d/firewall/90-rtl9617c-qos-v2; do
 		[ -f "$$f" ] && chmod 0755 "$$f"
 	done
+	rm -f /etc/nftables.d/90-rtl9617c-qos.nft
 	[ -f /usr/share/ucode/rtl9617c/qos_v2.uc ] && chmod 0644 /usr/share/ucode/rtl9617c/qos_v2.uc
 	[ -f /usr/share/ucode/rtl9617c/qos_v2_hw.uc ] && chmod 0644 /usr/share/ucode/rtl9617c/qos_v2_hw.uc
 	[ -f /usr/share/rtl9617c-qos-v2/app_signatures.json ] && chmod 0644 /usr/share/rtl9617c-qos-v2/app_signatures.json
@@ -119,6 +121,7 @@ define Package/luci-app-rtl9617c-qos-v2/prerm
 if [ -z "$${IPKG_INSTROOT}" ] && [ "$${PKG_UPGRADE}" != 1 ]; then
 	/etc/init.d/rtl9617c-qos-v2 stop 2>/dev/null || true
 	rm -f /etc/nftables.d/90-rtl9617c-qos-v2.nft
+	uci -q delete firewall.rtl9617c_qos_v2 && uci commit firewall 2>/dev/null || true
 	/etc/init.d/firewall reload 2>/dev/null || true
 fi
 exit 0

@@ -394,6 +394,29 @@ function apply_dnsmasq_nftset(dnsmasq_conf) {
 	return 0;
 }
 
+function ensure_fw4_include(want_include) {
+	if (getenv('RTL9617C_DRY_RUN') || getenv('RTL9617C_SKIP_FW_RELOAD'))
+		return;
+	let ctx = cursor();
+	ctx.load('firewall');
+	let cur = ctx.get_all('firewall', 'rtl9617c_qos_v2');
+	if (want_include) {
+		if (cur && cur.type == 'script' &&
+		    cur.path == '/usr/libexec/rtl9617c-qos-v2-fw4-include' &&
+		    cur.fw4_compatible == '1' && cur.enabled == '1')
+			return;
+		ctx.set('firewall', 'rtl9617c_qos_v2', 'include');
+		ctx.set('firewall', 'rtl9617c_qos_v2', 'type', 'script');
+		ctx.set('firewall', 'rtl9617c_qos_v2', 'path', '/usr/libexec/rtl9617c-qos-v2-fw4-include');
+		ctx.set('firewall', 'rtl9617c_qos_v2', 'fw4_compatible', '1');
+		ctx.set('firewall', 'rtl9617c_qos_v2', 'enabled', '1');
+		ctx.commit('firewall');
+	} else if (cur != null) {
+		ctx.delete('firewall', 'rtl9617c_qos_v2');
+		ctx.commit('firewall');
+	}
+}
+
 function apply_nftables(enabled, classify_sections, global_sec, app_sections, dpi_sec, console_sections) {
 	let nft_out_path = getenv('RTL9617C_NFT_OUT') || qos.NFT_INCLUDE_PATH;
 	let catalog = (enabled && length(app_sections || []) > 0) ? qos.load_app_catalog() : null;
@@ -426,8 +449,7 @@ function apply_nftables(enabled, classify_sections, global_sec, app_sections, dp
 
 	if (!getenv('RTL9617C_SKIP_FW_RELOAD') && !getenv('RTL9617C_DRY_RUN') && nft) {
 		system([nft, 'add', 'table', 'inet', 'fw4']);
-		system([nft, 'flush', 'chain', 'inet', 'fw4', 'rtl9617c_qos_v2_mangle']);
-		system([nft, 'delete', 'chain', 'inet', 'fw4', 'rtl9617c_qos_v2_mangle']);
+		system([nft, 'destroy', 'chain', 'inet', 'fw4', 'rtl9617c_qos_v2_mangle']);
 		if (gen.rule_count > 0) {
 			let apply_path = '/tmp/.rtl9617c-qos-v2-nft-apply';
 			if (writefile(apply_path, 'table inet fw4 {\n' + gen.content + '}\n') != null) {
@@ -453,6 +475,7 @@ function apply_nftables(enabled, classify_sections, global_sec, app_sections, dp
 
 	let want_gate = enabled && qos.is_truthy((dpi_sec || {}).enabled ?? '1') &&
 			qos.is_truthy((dpi_sec || {}).delay_offload ?? '1');
+	ensure_fw4_include(want_gate);
 	apply_fw4_dpi_gate(want_gate);
 	return 0;
 }
@@ -561,6 +584,10 @@ if (mode == 'apply') {
 	rc += apply_ports(cfg.enabled, cfg.ports, null);
 } else if (mode == 'nft-only') {
 	rc += apply_nftables(cfg.enabled, cfg.classifies, cfg.global_sec, cfg.app_rules, cfg.dpi_sec, cfg.consoles);
+} else if (mode == 'gate-only') {
+	let want_gate = cfg.enabled && qos.is_truthy((cfg.dpi_sec || {}).enabled ?? '1') &&
+			qos.is_truthy((cfg.dpi_sec || {}).delay_offload ?? '1');
+	rc += apply_fw4_dpi_gate(want_gate);
 } else if (mode == 'dpi-only') {
 	rc += apply_dpi(cfg.enabled, cfg.dpi_sec, cfg.global_sec, cfg.app_rules, cfg.consoles);
 } else if (mode == 'stop') {
