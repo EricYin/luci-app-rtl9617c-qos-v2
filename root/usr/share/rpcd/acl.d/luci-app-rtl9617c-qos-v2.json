@@ -32,7 +32,8 @@
 					"app_catalog_save_app",
 					"app_catalog_delete_app",
 					"app_catalog_import",
-					"app_catalog_reset"
+					"app_catalog_reset",
+					"apply_catalog_rules"
 				]
 			}
 		}

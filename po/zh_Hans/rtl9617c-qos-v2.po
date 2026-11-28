@@ -36,29 +36,203 @@ msgstr "硬件网络攻击防护"
 msgid "Hardware Traffic Mirroring"
 msgstr "硬件流量镜像抓包"
 
-msgid "Control / DNS / ICMP"
-msgstr "控制面 / DNS / ICMP"
+msgid "Mobile Games"
+msgstr "热门手游"
 
-msgid "Games / Voice / ACK"
-msgstr "游戏 / 语音 / 纯 ACK"
+msgid "Honor of Kings, Peacekeeper Elite, Genshin Impact, TFT Mobile, etc."
+msgstr "王者荣耀、和平精英、原神、金铲铲等"
 
-msgid "Interactive / Remote"
-msgstr "交互 / 远程办公"
+msgid "PC Games"
+msgstr "电脑端游"
 
-msgid "Video / Web Fast"
-msgstr "视频 / 网页快通道"
+msgid "League of Legends, Steam, WeGame, DNF, World of Warcraft, etc."
+msgstr "英雄联盟、Steam、WeGame、DNF、魔兽世界等"
 
-msgid "Web Balanced"
-msgstr "网页均衡通道"
+msgid "Meetings & Voice"
+msgstr "视频会议与语音"
 
-msgid "Default / Normal"
-msgstr "默认 / 普通流量"
+msgid "Tencent Meeting, WeChat/QQ/DingTalk/WeCom voice & video calls"
+msgstr "腾讯会议、微信/QQ/钉钉/企微音视频通话"
 
-msgid "Elephant / CDN Bulk"
-msgstr "大象流 / CDN 大包"
+msgid "Remote Desktop"
+msgstr "远程桌面"
 
-msgid "BT / P2P / Scavenger"
-msgstr "BT / P2P / 后台下载"
+msgid "Sunlogin, TeamViewer, Microsoft Remote Desktop"
+msgstr "向日葵、TeamViewer、Microsoft 远程桌面"
+
+msgid "Online Education"
+msgstr "在线教育"
+
+msgid "Online classroom and live course platforms"
+msgstr "常见在线课堂与网课直播平台"
+
+msgid "Messaging"
+msgstr "即时通讯"
+
+msgid "WeChat, QQ, TIM, DingTalk messaging"
+msgstr "微信、QQ、TIM、钉钉消息"
+
+msgid "Video & Live"
+msgstr "视频与直播"
+
+msgid "Video streaming and live broadcast platforms"
+msgstr "抖音、B站、优酷、爱奇艺、虎牙、斗鱼等"
+
+msgid "Finance & Banking"
+msgstr "证券与网银"
+
+msgid "Stock quotes, trading, and banking payments"
+msgstr "行情交易与网银支付"
+
+msgid "Downloads & Cloud (Low)"
+msgstr "下载与网盘（降权）"
+
+msgid "Xunlei, app stores, bulk downloads, and cloud drives (deprioritized)"
+msgstr "迅雷、应用商店、大文件下载与网盘同步（降权）"
+
+msgid "Custom Apps"
+msgstr "自定义应用"
+
+msgid "User-defined or batch-imported app signatures"
+msgstr "用户新增或批量导入的应用特征"
+
+msgid "TLS SNI"
+msgstr "TLS SNI"
+
+msgid "HTTP Host"
+msgstr "HTTP 域名"
+
+msgid "OAF Bytes"
+msgstr "OAF 特征"
+
+msgid "Anti-BT DPI"
+msgstr "防 BT 识别"
+
+msgid "Port Sig"
+msgstr "端口特征"
+
+msgid "Elephant"
+msgstr "大象流降级"
+
+msgid "PPS Guard"
+msgstr "包率护栏"
+
+msgid "Manual Pin"
+msgstr "手动固定"
+
+msgid "Exempt"
+msgstr "豁免保护"
+
+msgid "Rule"
+msgstr "规则"
+
+msgid "Default"
+msgstr "默认"
+
+msgid "%d active flows (%d%%)"
+msgstr "%d 条活跃流（占比 %d%%）"
+
+msgid "Unlimited (stats only)"
+msgstr "不限速（仅统计流量）"
+
+msgid "User Guide"
+msgstr "使用说明"
+
+msgid "Guide"
+msgstr "配置指南"
+
+msgid "Please enter a MAC address"
+msgstr "请输入 MAC 地址"
+
+msgid "MAC address must be in xx:xx:xx:xx:xx:xx format"
+msgstr "MAC 格式应为 xx:xx:xx:xx:xx:xx"
+
+msgid "All-zero or broadcast MAC address is not allowed"
+msgstr "不能使用全零或广播 MAC"
+
+msgid "Multicast MAC address is not allowed"
+msgstr "不允许填写组播 MAC 地址"
+
+msgid "Loading…"
+msgstr "加载中…"
+
+msgid "Updated at %s"
+msgstr "更新于 %s"
+
+msgid "Read failed: %s"
+msgstr "读取失败：%s"
+
+msgid "Resume refresh"
+msgstr "恢复刷新"
+
+msgid "Pause refresh"
+msgstr "暂停刷新"
+
+msgid "Applying QoS v2 rules returned error code: %s"
+msgstr "应用 QoS v2 规则返回错误码：%s"
+
+msgid "Apply failed: %s"
+msgstr "下发失败：%s"
+
+msgid "Apply Rules Now"
+msgstr "立即应用规则"
+
+msgid "RTL9617C Smart Hardware SQM v2 · First-Packet DPI + Full ASIC Offload"
+msgstr "RTL9617C 智能硬件流控 v2 · 首包七层 DPI + 全硬件 ASIC 卸载"
+
+msgid "Running · %s"
+msgstr "运行中 · %s"
+
+msgid "Clock-gated (power save)"
+msgstr "已关钟省电"
+
+msgid "Stopped"
+msgstr "已停止"
+
+msgid "PE Clock %s / AXI %s"
+msgstr "PE 主频 %s / AXI %s"
+
+msgid "PE%d HW Offload · %s"
+msgstr "PE%d 硬件直通 · %s"
+
+msgid "Standby"
+msgstr "待机"
+
+msgid "Not enabled"
+msgstr "未启用"
+
+msgid "PE switch failed: %s"
+msgstr "PE 切换失败: %s"
+
+msgid "Disable PE Offload"
+msgstr "关闭 PE 卸载"
+
+msgid "Enable PE Offload"
+msgstr "启用 PE 卸载"
+
+msgid "PE Coprocessor Offload Feature"
+msgstr "PE 协处理器加速项"
+
+msgid "Core"
+msgstr "挂载核"
+
+msgid "Live Status"
+msgstr "实时状态"
+
+msgid "Toggle"
+msgstr "开关"
+
+msgid "PE FQ-CoDel Uplink Shaper (kbps, 0=unlimited):"
+msgstr "PE FQ-CoDel 上行整形 (kbps, 0=不限):"
+
+msgid "Apply Shaping Parameters"
+msgstr "应用整形参数"
+
+msgid "PE Coprocessor Hardware Offload"
+msgstr "PE 协处理器硬件卸载"
+
+msgid "Open PE Dashboard ↗"
+msgstr "打开 PE 看板 ↗"
 
 msgid "Hardware 8-VoQ weight preset \"%s\" applied with zero reboot."
 msgstr "已热更新硬件 8 队列权重预设“%s”（无需重启）。"
@@ -134,9 +308,6 @@ msgstr "整机 MAC 桶：%d/%d · 单流/组桶：%d/%d，%d/%d"
 
 msgid "%s · %s"
 msgstr "%s · %s"
-
-msgid "Standby"
-msgstr "待机"
 
 msgid "RTT Autorate Shaper"
 msgstr "RTT 动态延迟调速"
@@ -476,9 +647,6 @@ msgstr "上送 CPU"
 
 msgid "HW Drop"
 msgstr "硬件丢弃"
-
-msgid "Not enabled"
-msgstr "未启用"
 
 msgid "Hardware DoS protection table is not available yet."
 msgstr "暂未读取到硬件防攻击明细表。"
@@ -1221,6 +1389,390 @@ msgstr "端口 8 队列整形与 RTT 动态调速"
 msgid "Configure hardware 8-VoQ ETS/SP/TBF port schedulers, ingress policers, and dynamic RTT autorate uplink shaping."
 msgstr "配置物理端口硬件 8 队列 ETS/SP/TBF 调度、入向限速以及 RTT 动态延迟上行调速。"
 
+msgid "Q7 · Control / DNS / ICMP"
+msgstr "Q7 · 控制面 / DNS / ICMP"
+
+msgid "Q6 · Games / Voice / ACK"
+msgstr "Q6 · 游戏 / 语音 / 纯 ACK"
+
+msgid "Q5 · Interactive / Remote"
+msgstr "Q5 · 交互 / 远程办公"
+
+msgid "Q4 · Video / Web Fast"
+msgstr "Q4 · 视频 / 网页快通道"
+
+msgid "Q3 · Web Balanced"
+msgstr "Q3 · 网页均衡通道"
+
+msgid "Q2 · Default / Normal"
+msgstr "Q2 · 默认 / 普通流量"
+
+msgid "Q1 · Elephant / CDN Bulk"
+msgstr "Q1 · 大象流 / CDN 大包"
+
+msgid "Q0 · BT / P2P / Scavenger"
+msgstr "Q0 · BT / P2P / 后台下载"
+
+msgid "Example Boost App"
+msgstr "示例加速应用"
+
+msgid "Example Download App"
+msgstr "示例下载应用"
+
+msgid "# Format: Category | Name | Domains (;/space) | TCP | UDP"
+msgstr "# 格式：分类 | 名称 | 域名(;或空格) | TCP | UDP"
+
+msgid "# Categories: mobile_game / pc_game / voice_meeting / remote_desk / education / im_chat / video_live / finance / download_bulk / custom"
+msgstr "# 常用分类：mobile_game / pc_game / voice_meeting / remote_desk / education / im_chat / video_live / finance / download_bulk / custom"
+
+msgid "voice_meeting | Example Meeting | meet.example.com;rtc.example.com | 8801 | 8801-8810"
+msgstr "voice_meeting | 示例语音会议 | meet.example.com;rtc.example.com | 8801 | 8801-8810"
+
+msgid "download_bulk | Example Download | dl.example.net;cdn.example.net | |"
+msgstr "download_bulk | 示例后台下载 | dl.example.net;cdn.example.net | |"
+
+msgid "# One domain per line (supports DOMAIN-SUFFIX, *.wildcard, +.prefix)"
+msgstr "# 每行一个域名（支持 DOMAIN-SUFFIX / *.通配符 / +.前缀）"
+
+msgid "Empty response"
+msgstr "返回结果为空"
+
+msgid "Failed to parse JSON: please check syntax"
+msgstr "JSON 解析失败：请检查语法格式"
+
+msgid "Import payload is empty"
+msgstr "导入内容为空"
+
+msgid "Loading catalog…"
+msgstr "正在加载特征库…"
+
+msgid "Failed to load catalog: %s"
+msgstr "加载特征库失败：%s"
+
+msgid "Close"
+msgstr "关闭"
+
+msgid "+%d domains"
+msgstr "+%d 域名"
+
+msgid "%s · ID: %s"
+msgstr "%s · ID: %s"
+
+msgid "Apply"
+msgstr "套用"
+
+msgid "Edit"
+msgstr "编辑"
+
+msgid "Remove \"%s\" (%s) from catalog?"
+msgstr "确认从特征库移除「%s」(%s) 吗？"
+
+msgid "Delete failed: %s"
+msgstr "删除失败：%s"
+
+msgid "unknown"
+msgstr "未知"
+
+msgid "Delete error: %s"
+msgstr "删除异常：%s"
+
+msgid "Delete"
+msgstr "删除"
+
+msgid "No matching app signatures."
+msgstr "没有匹配的应用特征。"
+
+msgid "Show all %d (showing %d)"
+msgstr "显示全部 %d 条（当前 %d 条）"
+
+msgid "App / Category (%d)"
+msgstr "应用 / 分类（%d）"
+
+msgid "App / Category"
+msgstr "应用 / 分类"
+
+msgid "Signatures"
+msgstr "域名与端口特征"
+
+msgid "All Categories (%d)"
+msgstr "全部分类（%d）"
+
+msgid "Search name, ID, domain, or port…"
+msgstr "搜索名称、ID、域名或端口…"
+
+msgid "Apply Category"
+msgstr "套用该分类"
+
+msgid "+ Add App"
+msgstr "+ 新增应用"
+
+msgid "Apply failed"
+msgstr "套用失败"
+
+msgid "Applied \"%s\" → Q%d and synced to kernel DPI + dnsmasq/nftables."
+msgstr "已套用「%s」→ Q%d，并同步至内核 DPI 与 dnsmasq/nftables。"
+
+msgid "Apply to Queue"
+msgstr "确认套用到队列"
+
+msgid "Apply Category to QoS Queue: %s"
+msgstr "按分类套用到硬件队列：%s"
+
+msgid "Apply App to QoS Queue: %s"
+msgstr "按单应用套用到硬件队列：%s"
+
+msgid "Target Hardware Queue"
+msgstr "目标硬件队列"
+
+msgid "e.g., Genshin Impact / Office App"
+msgstr "如：原神 / 办公平台"
+
+msgid "Optional, e.g., custom_app1"
+msgstr "选填，如：custom_app1"
+
+msgid "One domain per line or comma-separated; supports *.example.com and DOMAIN-SUFFIX"
+msgstr "每行一个域名或逗号分隔；支持 *.example.com 与 DOMAIN-SUFFIX"
+
+msgid "e.g., 31003, 50011-50016 (optional)"
+msgstr "如：31003, 50011-50016（可留空）"
+
+msgid "e.g., 8000-8100, 17005 (optional)"
+msgstr "如：8000-8100, 17005（可留空）"
+
+msgid "Save failed"
+msgstr "保存失败"
+
+msgid "Saved \"%s\" and synced DPI + hardware rules."
+msgstr "已保存「%s」并同步至内核 DPI 与硬件规则。"
+
+msgid "Saved \"%s\" to custom catalog."
+msgstr "已保存「%s」至自定义特征库。"
+
+msgid "Save error: %s"
+msgstr "保存异常：%s"
+
+msgid "Save Changes"
+msgstr "保存修改"
+
+msgid "Save"
+msgstr "保存"
+
+msgid "Edit App: %s (%s)"
+msgstr "编辑应用：%s (%s)"
+
+msgid "Add App"
+msgstr "新增应用"
+
+msgid "App Name *"
+msgstr "应用名称 *"
+
+msgid "Category *"
+msgstr "所属分类 *"
+
+msgid "App ID (Optional)"
+msgstr "应用 ID（选填）"
+
+msgid "Domains (TLS SNI + dnsmasq nftset)"
+msgstr "特征域名（TLS SNI + dnsmasq nftset）"
+
+msgid "TCP Ports"
+msgstr "TCP 端口"
+
+msgid "UDP Ports"
+msgstr "UDP 端口"
+
+msgid "Merge & Update"
+msgstr "合并更新"
+
+msgid "Replace All"
+msgstr "覆盖替换"
+
+msgid "Auto-Detect (JSON / Lines / Domains)"
+msgstr "自动识别（JSON / 文本行 / 域名）"
+
+msgid "JSON Catalog"
+msgstr "JSON 特征库"
+
+msgid "Text Lines (Cat|Name|Domains|TCP|UDP or CSV)"
+msgstr "文本行（分类|名称|域名|TCP|UDP 或 CSV）"
+
+msgid "Plain Domain List"
+msgstr "纯域名列表"
+
+msgid "Create New App (enter name on right)"
+msgstr "新建应用（在右侧填名称）"
+
+msgid "For new group, e.g., Intranet"
+msgstr "仅新建时生效，如：公司内网"
+
+msgid "Paste JSON, lines (Category|Name|Domains|TCP|UDP), or domains, or pick a file above…"
+msgstr "在此粘贴 JSON、文本行（分类|名称|域名|TCP|UDP）或域名列表，或点击上方选择文件…"
+
+msgid "File exceeds 512 KB limit."
+msgstr "文件超过 512 KB 上限。"
+
+msgid "Default Category"
+msgstr "默认分类"
+
+msgid "Append to Existing App (Optional)"
+msgstr "追加到已有应用（选填）"
+
+msgid "New App Name"
+msgstr "新应用名称"
+
+msgid "Imported: %d added · %d updated · %d skipped (%d apps / %d domains)"
+msgstr "导入完成：新增 %d · 更新 %d · 跳过 %d（共 %d 款应用 / %d 个域名）"
+
+msgid "Synced to kernel DPI, nftables, and dnsmasq."
+msgstr "已同步至内核 DPI、nftables 与 dnsmasq。"
+
+msgid "Notes: %s"
+msgstr "提示：%s"
+
+msgid "Import failed: %s"
+msgstr "导入失败：%s"
+
+msgid "Unknown error"
+msgstr "未知错误"
+
+msgid "Please paste content or select a file first."
+msgstr "请先粘贴内容或选择文件。"
+
+msgid "Replace the entire catalog with imported data? You can restore defaults anytime."
+msgstr "确认用导入内容覆盖当前特征库？可随时恢复默认。"
+
+msgid "Import & Save"
+msgstr "导入并保存"
+
+msgid "Import Mode"
+msgstr "导入模式"
+
+msgid "Format"
+msgstr "数据格式"
+
+msgid "File or Sample"
+msgstr "本地文件或示例"
+
+msgid "JSON"
+msgstr "JSON"
+
+msgid "Lines"
+msgstr "文本行"
+
+msgid "Domains"
+msgstr "域名列表"
+
+msgid "Content"
+msgstr "导入内容"
+
+msgid "Validated & deduplicated; saved to /etc/rtl9617c-qos-v2/app_signatures.json."
+msgstr "已校验并自动去重，持久化保存至 /etc/rtl9617c-qos-v2/app_signatures.json。"
+
+msgid "Delete custom overrides and restore built-in catalog?"
+msgstr "确认删除自定义配置并恢复内置特征库吗？"
+
+msgid "Restored built-in catalog (%d apps)."
+msgstr "已恢复内置特征库（共 %d 款应用）。"
+
+msgid "Restore failed: %s"
+msgstr "恢复失败：%s"
+
+msgid "Restore Defaults"
+msgstr "恢复默认"
+
+msgid "Custom Catalog"
+msgstr "自定义特征库"
+
+msgid "Built-in Catalog"
+msgstr "内置特征库"
+
+msgid "%d apps · %d domains"
+msgstr "%d 款应用 · %d 条域名"
+
+msgid "Export JSON"
+msgstr "导出 JSON"
+
+msgid "Signatures (%d)"
+msgstr "特征列表 (%d)"
+
+msgid "Batch Import"
+msgstr "批量导入"
+
+msgid "Catalog or rules updated; closing will refresh the page."
+msgstr "特征库或规则已更新，关闭后将刷新页面。"
+
+msgid "Add, edit, delete, apply to queues, batch import, or export JSON."
+msgstr "支持新增、编辑、删除、一键套用到队列、批量导入与导出 JSON。"
+
+msgid "Done & Refresh"
+msgstr "完成并刷新"
+
+msgid "App Signature Catalog"
+msgstr "应用特征库管理"
+
+msgid "App Domain Set (Q%d)"
+msgstr "应用域名动态集合（Q%d）"
+
+msgid "%d IPv4 · %d IPv6 (12h cache) + Kernel TLS SNI"
+msgstr "%d 个 IPv4 · %d 个 IPv6（12 小时缓存）+ 内核 TLS SNI"
+
+msgid "%d pkts"
+msgstr "%d 个包"
+
+msgid "App: %s"
+msgstr "应用：%s"
+
+msgid "%d domains · %d TCP · %d UDP"
+msgstr "域名 %d · TCP %d · UDP %d"
+
+msgid "App ID: %s"
+msgstr "应用 ID: %s"
+
+msgid "Not selected"
+msgstr "未选择"
+
+msgid "Category: %s"
+msgstr "分类: %s"
+
+msgid "%d apps (TLS SNI + DNS nftset + ports)"
+msgstr "%d 款应用（TLS SNI + DNS 集合 + 端口）"
+
+msgid "Pending Apply"
+msgstr "待应用"
+
+msgid "%d pkts (ports)"
+msgstr "%d 个包（端口）"
+
+msgid "Counted in DPI / domain set"
+msgstr "由 DPI / 域名集合统计"
+
+msgid "Console: %s"
+msgstr "主机游戏：%s"
+
+msgid "No app signature or custom rules applied yet. Click \"Apply Full Catalog\" above or add rules in the tables below."
+msgstr "暂未套用应用特征库或自定义规则；可点击上方“一键套用全部分类”或在下方表格中添加。"
+
+msgid "Active App & Classification Rules (Live Hits)"
+msgstr "正在生效的应用与分级规则（实时命中）"
+
+msgid "%d rules"
+msgstr "%d 条规则"
+
+msgid "Status"
+msgstr "状态"
+
+msgid "Queue"
+msgstr "目标队列"
+
+msgid "Match"
+msgstr "匹配条件"
+
+msgid "Packets"
+msgstr "包数"
+
+msgid "Traffic"
+msgstr "流量"
+
 msgid "%d domains · %d byte sigs · %d apps"
 msgstr "%d 条域名 · %d 条字节特征 · %d 个应用"
 
@@ -1248,14 +1800,59 @@ msgstr "已恢复默认 OpenAppFilter 特征库。"
 msgid "OpenAppFilter (feature.cfg) Live Signature Editor"
 msgstr "OpenAppFilter (feature.cfg) 特征库在线编辑器"
 
-msgid "Supports native OAF byte-offset signatures (e.g. 00:33|01:66), TLS SNI / HTTP Host suffixes, URI literals, port ranges, and @Q0..@Q7 queue overrides. Hot-reloads atomically via RCU."
-msgstr "原生兼容 OpenAppFilter 字节偏移特征（如 00:33|01:66）、TLS SNI / HTTP Host 域名后缀、URI 字面量、端口段及 @Q0..@Q7 队列指定，保存后通过 RCU 原子热重载。"
+msgid "Complements the visual App Signature Catalog above with native OAF byte-offset signatures (e.g. 00:33|01:66), URI literals, port ranges, and @Q0..@Q7 queue overrides. Hot-reloads atomically via RCU."
+msgstr "与上方可视化应用特征库互补，支持原生 OpenAppFilter 字节偏移特征（如 00:33|01:66）、URI 字面量、端口段及 @Q0..@Q7 队列指定，保存后通过 RCU 原子热重载。"
 
 msgid "Save & Hot-Reload DPI"
 msgstr "保存并热重载 DPI"
 
 msgid "Restore Default OAF Rules"
 msgstr "恢复默认 OAF 特征"
+
+msgid "Q%s: %d v4 / %d v6"
+msgstr "Q%s: %d v4 / %d v6"
+
+msgid "Failed to apply catalog: %s"
+msgstr "套用特征库失败：%s"
+
+msgid "Applied %d catalog categories (%d apps) to kernel DPI & dnsmasq/nftables. Reloading…"
+msgstr "已套用 %d 个特征库分类（共 %d 款应用）至内核 DPI 与 dnsmasq/nftables，正在刷新…"
+
+msgid "Apply Full Catalog"
+msgstr "一键套用全部分类"
+
+msgid "%d rules · Custom"
+msgstr "%d 条规则 · 自定义"
+
+msgid "%d rules · Built-in"
+msgstr "%d 条规则 · 内置"
+
+msgid "Custom Catalog · Not Applied"
+msgstr "自定义特征库 · 未套用"
+
+msgid "Not Applied"
+msgstr "未套用"
+
+msgid "Dual-Engine Active (TLS SNI + DNS nftset + %d ports) · %s"
+msgstr "双引擎生效中（TLS SNI + DNS 集合 + %d 个端口）· %s"
+
+msgid "Curated ZTE-compatible catalog (%d apps · %d ports). Applying rules feeds both kernel TLS SNI DPI (DoH-proof) and dnsmasq nftset."
+msgstr "内置兼容中兴格式的精选特征库（%d 款应用 · %d 个端口）；套用后同时驱动内核 TLS SNI 首包 DPI（不受 DoH/DoT 影响）与 dnsmasq nftset。"
+
+msgid "Catalog (%d)"
+msgstr "特征库 (%d)"
+
+msgid "First-Packet DPI & Tracked IPs"
+msgstr "首包 DPI 与动态追踪 IP"
+
+msgid "%d DPI rules · %d tracked IPs"
+msgstr "%d 条 DPI 特征 · %d 个追踪 IP"
+
+msgid "SNI %d · HTTP %d · OAF %d · Anti-BT %d · Active nft rules: %d"
+msgstr "SNI %d · HTTP %d · OAF %d · 防 BT %d · 生效 nft 规则：%d"
+
+msgid "Scenario Presets ↗"
+msgstr "场景预设驾驶舱 ↗"
 
 msgid "First-Packet L7 DPI & Dynamic Protection Engine"
 msgstr "首包七层 DPI 与动态保护引擎"
@@ -1359,11 +1956,11 @@ msgstr "MAC 地址（可选）"
 msgid "Exclude UDP Ports"
 msgstr "排除 UDP 端口"
 
-msgid "Queue"
-msgstr "目标队列"
+msgid "App Signature Rules (%d)"
+msgstr "应用特征规则（%d 款）"
 
-msgid "Application Priority Rules (TLS SNI + dnsmasq nftset)"
-msgstr "应用分级规则（TLS SNI + dnsmasq 集合双驱动）"
+msgid "Match by category or single app via kernel TLS SNI DPI, dnsmasq nftset, and ports (per-app overrides category)."
+msgstr "按分类或单个应用通过内核 TLS SNI 首包 DPI、dnsmasq 域名集合及端口协同匹配（单个应用优先于分类规则）。"
 
 msgid "Scope"
 msgstr "匹配范围"
@@ -1377,11 +1974,41 @@ msgstr "按单个应用"
 msgid "Category"
 msgstr "类别"
 
+msgid "%s (%d · Q%d)"
+msgstr "%s（%d 款 · 推荐 Q%d）"
+
 msgid "Application"
 msgstr "应用名称"
 
+msgid "[%s] %s (%d domains / %d ports)"
+msgstr "[%s] %s（%d域名 / %d端口）"
+
 msgid "Target Queue"
 msgstr "目标队列"
+
+msgid "Rewrite DSCP"
+msgstr "改写 DSCP"
+
+msgid "Keep unchanged"
+msgstr "留空不改写"
+
+msgid "ef (46 · Voice / Gaming)"
+msgstr "ef (46 · 语音/游戏)"
+
+msgid "cs6 (48 · Control)"
+msgstr "cs6 (48 · 网络控制)"
+
+msgid "cs5 (40 · Real-time Video)"
+msgstr "cs5 (40 · 实时视频)"
+
+msgid "af41 (34 · Video Meeting)"
+msgstr "af41 (34 · 视频会议)"
+
+msgid "cs1 (8 · Background)"
+msgstr "cs1 (8 · 后台低优)"
+
+msgid "cs0 (0 · Clear / Default)"
+msgstr "cs0 (0 · 清除/默认)"
 
 msgid "Custom Classification Rules (Supports IPv6 Suffix Mask & != Port Exclusion)"
 msgstr "自定义分级规则（支持 IPv6 动态后缀掩码与 != 端口排除）"
@@ -1401,11 +2028,11 @@ msgstr "目的端口（支持 != 排除）"
 msgid "Exempt Bulk"
 msgstr "豁免降级"
 
-msgid "DPI Engine, OAF Signatures & Classification Rules"
-msgstr "首包 DPI、OAF 特征库与分级规则"
+msgid "DPI Engine, App Catalog & Classification Rules"
+msgstr "首包 DPI、特征库维护与分级规则"
 
-msgid "Configure kernel first-packet L7 DPI, live OpenAppFilter byte-offset/SNI rules, dynamic anti-bufferbloat protections, and custom IPv6-suffix / port-exclusion rules."
-msgstr "配置内核首包七层 DPI、在线 OpenAppFilter 字节偏移/域名特征、动态防膨胀保护以及支持 IPv6 后缀掩码与端口排除的自定义分级规则。"
+msgid "Manage & apply the 302-app signature catalog (TLS SNI + dnsmasq nftset + ports), live OpenAppFilter byte-offset rules, dynamic anti-bufferbloat protections, and custom IPv6-suffix rules."
+msgstr "维护并一键套用 302 款应用特征库（TLS SNI + dnsmasq 集合 + 端口）、在线编辑 OpenAppFilter 字节偏移规则、动态防膨胀保护及 IPv6 后缀自定义分级规则。"
 
 msgid "No active per-flow hardware policer channels (all 160 slots free)."
 msgstr "当前没有占用的单连接硬件限速通道（160 个通道全部空闲）。"
@@ -1472,9 +2099,6 @@ msgstr "WRED: %s · ECN: %s"
 
 msgid "l3_glb_ctrl: %s · Queues bound to curves: %d%s."
 msgstr "l3_glb_ctrl: %s · 已绑定曲线队列数：%d%s。"
-
-msgid "unknown"
-msgstr "未知"
 
 msgid "WRED drop: %d · ECN mark: %d"
 msgstr "WRED 丢包：%d · ECN 标记：%d"
@@ -1731,9 +2355,6 @@ msgstr "实时检测"
 msgid "Component"
 msgstr "组件"
 
-msgid "Status"
-msgstr "状态"
-
 msgid "Description / Path"
 msgstr "说明 / 路径"
 
@@ -1779,134 +2400,65 @@ msgstr "VPN 硬件加速与加密模块"
 msgid "Centrally manage RTL9617C L2TPv2 / PPTP ASIC tunnel offload, dialer stack diagnostics, and on-chip crypto engine status."
 msgstr "集中管理 RTL9617C 的 L2TPv2 / PPTP ASIC 隧道硬件卸载、拨号工具栈自检及片内加解密引擎状态。"
 
-msgid "TLS SNI"
-msgstr "TLS SNI"
+msgid "Control / DNS / ICMP"
+msgstr "控制面 / DNS / ICMP"
 
-msgid "HTTP Host"
-msgstr "HTTP 域名"
+msgid "Games / Voice / ACK"
+msgstr "游戏 / 语音 / 纯 ACK"
 
-msgid "OAF Bytes"
-msgstr "OAF 特征"
+msgid "Interactive / Remote"
+msgstr "交互 / 远程办公"
 
-msgid "Anti-BT DPI"
-msgstr "防 BT 识别"
+msgid "Video / Web Fast"
+msgstr "视频 / 网页快通道"
 
-msgid "Port Sig"
-msgstr "端口特征"
+msgid "Web Balanced"
+msgstr "网页均衡通道"
 
-msgid "Elephant"
-msgstr "大象流降级"
+msgid "Default / Normal"
+msgstr "默认 / 普通流量"
 
-msgid "PPS Guard"
-msgstr "包率护栏"
+msgid "Elephant / CDN Bulk"
+msgstr "大象流 / CDN 大包"
 
-msgid "Manual Pin"
-msgstr "手动固定"
+msgid "BT / P2P / Scavenger"
+msgstr "BT / P2P / 后台下载"
 
-msgid "Exempt"
-msgstr "豁免保护"
+msgid "Supports native OAF byte-offset signatures (e.g. 00:33|01:66), TLS SNI / HTTP Host suffixes, URI literals, port ranges, and @Q0..@Q7 queue overrides. Hot-reloads atomically via RCU."
+msgstr "原生兼容 OpenAppFilter 字节偏移特征（如 00:33|01:66）、TLS SNI / HTTP Host 域名后缀、URI 字面量、端口段及 @Q0..@Q7 队列指定，保存后通过 RCU 原子热重载。"
 
-msgid "Rule"
-msgstr "规则"
+msgid "Application Priority Rules (TLS SNI + dnsmasq nftset)"
+msgstr "应用分级规则（TLS SNI + dnsmasq 集合双驱动）"
 
-msgid "Default"
-msgstr "默认"
+msgid "DPI Engine, OAF Signatures & Classification Rules"
+msgstr "首包 DPI、OAF 特征库与分级规则"
 
-msgid "%d active flows (%d%%)"
-msgstr "%d 条活跃流（占比 %d%%）"
+msgid "Configure kernel first-packet L7 DPI, live OpenAppFilter byte-offset/SNI rules, dynamic anti-bufferbloat protections, and custom IPv6-suffix / port-exclusion rules."
+msgstr "配置内核首包七层 DPI、在线 OpenAppFilter 字节偏移/域名特征、动态防膨胀保护以及支持 IPv6 后缀掩码与端口排除的自定义分级规则。"
 
-msgid "Unlimited (stats only)"
-msgstr "不限速（仅统计流量）"
+msgid "Missing target ID"
+msgstr "缺少目标应用或分类 ID"
 
-msgid "User Guide"
-msgstr "使用说明"
+msgid "Invalid app entry object"
+msgstr "无效的应用条目对象"
 
-msgid "Guide"
-msgstr "配置指南"
+msgid "App name cannot be empty"
+msgstr "应用名称不能为空"
 
-msgid "Please enter a MAC address"
-msgstr "请输入 MAC 地址"
+msgid "No app ID specified for deletion"
+msgstr "未指定要删除的应用 ID"
 
-msgid "MAC address must be in xx:xx:xx:xx:xx:xx format"
-msgstr "MAC 格式应为 xx:xx:xx:xx:xx:xx"
+msgid "Import payload is too large (512 KB limit per import)"
+msgstr "导入内容过大（单次上限 512 KB）"
 
-msgid "All-zero or broadcast MAC address is not allowed"
-msgstr "不能使用全零或广播 MAC"
+msgid "No apps array or valid app object found in JSON"
+msgstr "JSON 中未找到 apps 数组或有效应用对象"
 
-msgid "Multicast MAC address is not allowed"
-msgstr "不允许填写组播 MAC 地址"
+msgid "JSON root must be an object or an array of apps"
+msgstr "JSON 根节点须为对象或应用数组"
 
-msgid "Loading…"
-msgstr "加载中…"
+msgid "No valid app signatures parsed"
+msgstr "未解析到任何有效应用特征"
 
-msgid "Updated at %s"
-msgstr "更新于 %s"
-
-msgid "Read failed: %s"
-msgstr "读取失败：%s"
-
-msgid "Resume refresh"
-msgstr "恢复刷新"
-
-msgid "Pause refresh"
-msgstr "暂停刷新"
-
-msgid "Applying QoS v2 rules returned error code: %s"
-msgstr "应用 QoS v2 规则返回错误码：%s"
-
-msgid "Apply failed: %s"
-msgstr "下发失败：%s"
-
-msgid "Apply Rules Now"
-msgstr "立即应用规则"
-
-msgid "RTL9617C Smart Hardware SQM v2 · First-Packet DPI + Full ASIC Offload"
-msgstr "RTL9617C 智能硬件流控 v2 · 首包七层 DPI + 全硬件 ASIC 卸载"
-
-msgid "Running · %s"
-msgstr "运行中 · %s"
-
-msgid "Clock-gated (power save)"
-msgstr "已关钟省电"
-
-msgid "Stopped"
-msgstr "已停止"
-
-msgid "PE Clock %s / AXI %s"
-msgstr "PE 主频 %s / AXI %s"
-
-msgid "PE%d HW Offload · %s"
-msgstr "PE%d 硬件直通 · %s"
-
-msgid "PE switch failed: %s"
-msgstr "PE 切换失败: %s"
-
-msgid "Disable PE Offload"
-msgstr "关闭 PE 卸载"
-
-msgid "Enable PE Offload"
-msgstr "启用 PE 卸载"
-
-msgid "PE Coprocessor Offload Feature"
-msgstr "PE 协处理器加速项"
-
-msgid "Core"
-msgstr "挂载核"
-
-msgid "Live Status"
-msgstr "实时状态"
-
-msgid "Toggle"
-msgstr "开关"
-
-msgid "PE FQ-CoDel Uplink Shaper (kbps, 0=unlimited):"
-msgstr "PE FQ-CoDel 上行整形 (kbps, 0=不限):"
-
-msgid "Apply Shaping Parameters"
-msgstr "应用整形参数"
-
-msgid "PE Coprocessor Hardware Offload"
-msgstr "PE 协处理器硬件卸载"
-
-msgid "Open PE Dashboard ↗"
-msgstr "打开 PE 看板 ↗"
+msgid "Replace import produced an empty result; cancelled to avoid clearing the catalog"
+msgstr "覆盖导入结果为空，已取消以防止清空特征库"

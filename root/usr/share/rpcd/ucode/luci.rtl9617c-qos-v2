@@ -856,9 +856,39 @@ const methods = {
 	},
 
 	app_catalog_full: {
-		call: function() {
+		args: { offset: 0, limit: 0 },
+		call: function(req) {
 			let cat = qos.load_app_catalog();
-			return { ok: true, version: cat.version, source: cat.source, custom: !!cat.custom, categories: cat.categories, apps: cat.apps };
+			let all_apps = cat.apps || [];
+			let total = length(all_apps);
+			let off = qos.parse_uint(req.args.offset ?? '0', 0, 100000) ?? 0;
+			let lim = qos.parse_uint(req.args.limit ?? '0', 0, 500) ?? 0;
+			if (lim > 0) {
+				let chunk = slice(all_apps, off, off + lim);
+				let next_off = off + length(chunk);
+				return {
+					ok: true,
+					version: cat.version,
+					source: cat.source,
+					custom: !!cat.custom,
+					total_apps: total,
+					offset: off,
+					limit: lim,
+					has_more: next_off < total,
+					next_offset: next_off,
+					categories: off == 0 ? cat.categories : null,
+					apps: chunk
+				};
+			}
+			return {
+				ok: true,
+				version: cat.version,
+				source: cat.source,
+				custom: !!cat.custom,
+				total_apps: total,
+				categories: cat.categories,
+				apps: all_apps
+			};
 		}
 	},
 
@@ -871,7 +901,7 @@ const methods = {
 			if (!write_whole_file(qos.app_catalog_custom_path(), sprintf('%J\n', res.catalog_doc), 0644))
 				return { ok: false, error: 'failed to save catalog' };
 			let rc = system(['/usr/libexec/rtl9617c-qos-v2-apply', 'apply']);
-			return { ok: true, updated: res.updated, entry: res.entry, warnings: res.warnings, total_apps: length(res.catalog_doc.apps), apply_code: rc };
+			return { ok: true, updated: res.updated, entry: res.entry, warnings: res.warnings, total_apps: length(res.catalog_doc.apps), applied: rc == 0, apply_code: rc };
 		}
 	},
 
@@ -884,7 +914,7 @@ const methods = {
 			if (!write_whole_file(qos.app_catalog_custom_path(), sprintf('%J\n', res.catalog_doc), 0644))
 				return { ok: false, error: 'failed to save catalog' };
 			let rc = system(['/usr/libexec/rtl9617c-qos-v2-apply', 'apply']);
-			return { ok: true, removed_id: res.removed_id, total_apps: length(res.catalog_doc.apps), apply_code: rc };
+			return { ok: true, removed_id: res.removed_id, total_apps: length(res.catalog_doc.apps), applied: rc == 0, apply_code: rc };
 		}
 	},
 
@@ -897,7 +927,7 @@ const methods = {
 			if (!write_whole_file(qos.app_catalog_custom_path(), sprintf('%J\n', res.catalog_doc), 0644))
 				return { ok: false, error: 'failed to save catalog' };
 			let rc = system(['/usr/libexec/rtl9617c-qos-v2-apply', 'apply']);
-			return { ok: true, format: res.format, mode: res.mode, added: res.added, updated: res.updated, skipped: res.skipped, warnings: res.warnings, total_apps: res.total_apps, total_domains: res.total_domains, apply_code: rc };
+			return { ok: true, format: res.format, mode: res.mode, added: res.added, updated: res.updated, skipped: res.skipped, warnings: res.warnings, total_apps: res.total_apps, total_domains: res.total_domains, applied: rc == 0, apply_code: rc };
 		}
 	},
 
@@ -907,7 +937,105 @@ const methods = {
 			if (access(p, 'r')) unlink(p);
 			let f = qos.load_app_catalog();
 			let rc = system(['/usr/libexec/rtl9617c-qos-v2-apply', 'apply']);
-			return { ok: true, custom: false, version: f.version, total_apps: length(f.apps || []), apply_code: rc };
+			return { ok: true, custom: false, version: f.version, total_apps: length(f.apps || []), applied: rc == 0, apply_code: rc };
+		}
+	},
+
+	apply_catalog_rules: {
+		args: { mode: 'all_defaults', match_type: 'category', target_id: '', cos: -1 },
+		call: function(req) {
+			let mode = req.args.mode || 'all_defaults';
+			let cat = qos.load_app_catalog();
+			let ctx = cursor();
+			ctx.load('rtl9617c_qos_v2');
+			if (ctx.get('rtl9617c_qos_v2', 'global') == null)
+				ctx.set('rtl9617c_qos_v2', 'global', 'global');
+			if (ctx.get('rtl9617c_qos_v2', 'dpi') == null)
+				ctx.set('rtl9617c_qos_v2', 'dpi', 'dpi');
+
+			if (mode == 'all_defaults') {
+				let old_cat_rules = [];
+				ctx.foreach('rtl9617c_qos_v2', 'app_rule', (s) => {
+					if ((s.match_type || 'category') == 'category')
+						push(old_cat_rules, s['.name']);
+				});
+				for (let sid in old_cat_rules)
+					ctx.delete('rtl9617c_qos_v2', sid);
+
+				let added = 0;
+				for (let c in (cat.categories || [])) {
+					if (!c || !c.id || (c.count || 0) <= 0)
+						continue;
+					let cos = qos.parse_uint(c.default_cos, 0, qos.COS_MAX) ?? 5;
+					let sid = ctx.add('rtl9617c_qos_v2', 'app_rule');
+					ctx.set('rtl9617c_qos_v2', sid, 'enabled', '1');
+					ctx.set('rtl9617c_qos_v2', sid, 'match_type', 'category');
+					ctx.set('rtl9617c_qos_v2', sid, 'category', '' + c.id);
+					ctx.set('rtl9617c_qos_v2', sid, 'cos', '' + cos);
+					added++;
+				}
+				ctx.set('rtl9617c_qos_v2', 'global', 'enabled', '1');
+				ctx.set('rtl9617c_qos_v2', 'dpi', 'enabled', '1');
+				ctx.commit('rtl9617c_qos_v2');
+				let rc = system(['/usr/libexec/rtl9617c-qos-v2-apply', 'apply']);
+				return { ok: rc == 0, code: rc, mode, count: added, total_apps: length(cat.apps || []) };
+			} else if (mode == 'upsert_rule') {
+				let mtype = req.args.match_type == 'app' ? 'app' : 'category';
+				let tid = trim('' + (req.args.target_id ?? ''));
+				if (tid == '')
+					return { ok: false, error: 'Missing target ID' };
+
+				let def_cos = 5;
+				if (mtype == 'app') {
+					if (!exists(cat.by_id, tid))
+						return { ok: false, error: `App ID '${tid}' not found` };
+					let ap = cat.by_id[tid];
+					for (let c in (cat.categories || [])) {
+						if (c.id == ap.cat) { def_cos = c.default_cos ?? 5; break; }
+					}
+				} else {
+					let found_c = null;
+					for (let c in (cat.categories || [])) {
+						if (c.id == tid) { found_c = c; break; }
+					}
+					if (!found_c)
+						return { ok: false, error: `Category '${tid}' not found` };
+					def_cos = found_c.default_cos ?? 5;
+				}
+				let cos = (req.args.cos != null && +req.args.cos >= 0 && +req.args.cos <= 7)
+					? +req.args.cos : def_cos;
+
+				let existing = null;
+				ctx.foreach('rtl9617c_qos_v2', 'app_rule', (s) => {
+					let st = s.match_type == 'app' ? 'app' : 'category';
+					if (st == mtype && ((mtype == 'app' && s.app_id == tid) || (mtype == 'category' && s.category == tid)))
+						existing = s['.name'];
+				});
+				let sid = existing || ctx.add('rtl9617c_qos_v2', 'app_rule');
+				ctx.set('rtl9617c_qos_v2', sid, 'enabled', '1');
+				ctx.set('rtl9617c_qos_v2', sid, 'match_type', mtype);
+				if (mtype == 'app') {
+					ctx.set('rtl9617c_qos_v2', sid, 'app_id', tid);
+					ctx.delete('rtl9617c_qos_v2', sid, 'category');
+				} else {
+					ctx.set('rtl9617c_qos_v2', sid, 'category', tid);
+					ctx.delete('rtl9617c_qos_v2', sid, 'app_id');
+				}
+				ctx.set('rtl9617c_qos_v2', sid, 'cos', '' + cos);
+				ctx.set('rtl9617c_qos_v2', 'global', 'enabled', '1');
+				ctx.commit('rtl9617c_qos_v2');
+				let rc = system(['/usr/libexec/rtl9617c-qos-v2-apply', 'apply']);
+				return { ok: rc == 0, code: rc, mode, match_type: mtype, target_id: tid, cos, updated: !!existing };
+			} else if (mode == 'clear_rules') {
+				let old = [];
+				ctx.foreach('rtl9617c_qos_v2', 'app_rule', (s) => push(old, s['.name']));
+				for (let sid in old)
+					ctx.delete('rtl9617c_qos_v2', sid);
+				ctx.commit('rtl9617c_qos_v2');
+				let rc = system(['/usr/libexec/rtl9617c-qos-v2-apply', 'apply']);
+				return { ok: rc == 0, code: rc, mode, removed: length(old) };
+			}
+			return { ok: false, error: 'Unknown mode: ' + mode };
 		}
 	}
 };

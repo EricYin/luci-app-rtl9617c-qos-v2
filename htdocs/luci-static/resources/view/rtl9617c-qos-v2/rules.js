@@ -6,6 +6,967 @@
 'require view';
 'require rtl9617c-qos-v2.common as qos';
 
+var COS_LABELS = {
+	'7': _('Q7 · Control / DNS / ICMP'),
+	'6': _('Q6 · Games / Voice / ACK'),
+	'5': _('Q5 · Interactive / Remote'),
+	'4': _('Q4 · Video / Web Fast'),
+	'3': _('Q3 · Web Balanced'),
+	'2': _('Q2 · Default / Normal'),
+	'1': _('Q1 · Elephant / CDN Bulk'),
+	'0': _('Q0 · BT / P2P / Scavenger')
+};
+
+function getSampleJsonImport() {
+	return JSON.stringify([
+		{
+			id: 'custom_geforce',
+			name: _('Example Boost App'),
+			cat: 'pc_game',
+			domains: ['example-game.qq.com', 'match.example-game.com'],
+			tcp: ['31003'],
+			udp: ['17005', '27015-27030']
+		},
+		{
+			name: _('Example Download App'),
+			cat: 'download_bulk',
+			domains: ['dl.example-cloud.cn'],
+			tcp: [],
+			udp: []
+		}
+	], null, 2);
+}
+
+function getSampleLinesImport() {
+	return [
+		_('# Format: Category | Name | Domains (;/space) | TCP | UDP'),
+		_('# Categories: mobile_game / pc_game / voice_meeting / remote_desk / education / im_chat / video_live / finance / download_bulk / custom'),
+		_('voice_meeting | Example Meeting | meet.example.com;rtc.example.com | 8801 | 8801-8810'),
+		_('download_bulk | Example Download | dl.example.net;cdn.example.net | |')
+	].join('\n');
+}
+
+function getSampleDomainsImport() {
+	return [
+		_('# One domain per line (supports DOMAIN-SUFFIX, *.wildcard, +.prefix)'),
+		'DOMAIN-SUFFIX,pvp.qq.com',
+		'*.smoba.qq.com',
+		'match.example-game.cn'
+	].join('\n');
+}
+
+/* Chunked loader so even 1000+ custom apps never exceed the 64 KB ubus message limit. */
+function fetchFullCatalogPaged() {
+	var pageSize = 120;
+	var acc = { version: '', source: '', custom: false, categories: [], apps: [] };
+
+	function nextChunk(offset) {
+		return qos.callAppCatalogFull(offset, pageSize).then(function(res) {
+			if (!res || !res.ok)
+				throw new Error((res && res.error) || _('Empty response'));
+			if (offset === 0) {
+				acc.version = res.version || '';
+				acc.source = res.source || '';
+				acc.custom = !!res.custom;
+				acc.categories = res.categories || [];
+			}
+			var chunk = res.apps || [];
+			for (var i = 0; i < chunk.length; i++)
+				acc.apps.push(chunk[i]);
+			if (res.has_more && chunk.length > 0)
+				return nextChunk(res.next_offset || (offset + chunk.length));
+			return acc;
+		});
+	}
+
+	return nextChunk(0);
+}
+
+/* Split >36 KB batch imports into ubus-safe chunks (<32 KB per RPC). */
+function runChunkedImport(fmt, mode, rawText, defaultCat, targetAppId, targetAppName) {
+	var MAX_CHUNK_BYTES = 34000;
+	var text = String(rawText || '');
+	if (text.length <= MAX_CHUNK_BYTES)
+		return qos.callAppCatalogImport(fmt, mode, text, defaultCat, targetAppId, targetAppName);
+
+	var chunks = [];
+	var trimmed = text.trim();
+	var effFmt = fmt;
+	if (effFmt === 'auto')
+		effFmt = (trimmed[0] === '{' || trimmed[0] === '[') ? 'json' : 'lines';
+
+	if (effFmt === 'json') {
+		var parsed;
+		try { parsed = JSON.parse(trimmed); }
+		catch (e) { return Promise.resolve({ ok: false, error: _('Failed to parse JSON: please check syntax') }); }
+
+		var rawApps = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.apps) ? parsed.apps : [parsed]);
+		var extraCats = (!Array.isArray(parsed) && parsed && Array.isArray(parsed.categories)) ? parsed.categories : null;
+		var ver = (!Array.isArray(parsed) && parsed && parsed.version) ? parsed.version : null;
+
+		var cur = [];
+		var curLen = 64;
+		for (var i = 0; i < rawApps.length; i++) {
+			var s = JSON.stringify(rawApps[i]);
+			if (cur.length > 0 && curLen + s.length + 2 > MAX_CHUNK_BYTES) {
+				chunks.push(chunks.length === 0 && (extraCats || ver)
+					? JSON.stringify({ version: ver || undefined, categories: extraCats || undefined, apps: cur })
+					: JSON.stringify(cur));
+				cur = [];
+				curLen = 64;
+			}
+			cur.push(rawApps[i]);
+			curLen += s.length + 2;
+		}
+		if (cur.length > 0) {
+			chunks.push(chunks.length === 0 && (extraCats || ver)
+				? JSON.stringify({ version: ver || undefined, categories: extraCats || undefined, apps: cur })
+				: JSON.stringify(cur));
+		}
+	} else {
+		var lines = text.split(/\r?\n/);
+		var buf = [];
+		var blen = 0;
+		for (var li = 0; li < lines.length; li++) {
+			var ln = lines[li];
+			if (buf.length > 0 && blen + ln.length + 1 > MAX_CHUNK_BYTES) {
+				chunks.push(buf.join('\n'));
+				buf = [];
+				blen = 0;
+			}
+			buf.push(ln);
+			blen += ln.length + 1;
+		}
+		if (buf.length > 0)
+			chunks.push(buf.join('\n'));
+	}
+
+	if (!chunks.length)
+		return Promise.resolve({ ok: false, error: _('Import payload is empty') });
+
+	var agg = { ok: true, format: effFmt, mode: mode, added: 0, updated: 0, skipped: 0, warnings: [], total_apps: 0, total_domains: 0, applied: false };
+
+	function sendIdx(idx) {
+		var chunkMode = (idx === 0) ? mode : 'merge';
+		return qos.callAppCatalogImport(effFmt, chunkMode, chunks[idx], defaultCat, targetAppId, targetAppName).then(function(res) {
+			if (!res || !res.ok)
+				return res || { ok: false, error: _('Empty response') };
+			agg.added += res.added || 0;
+			agg.updated += res.updated || 0;
+			agg.skipped += res.skipped || 0;
+			agg.total_apps = res.total_apps || agg.total_apps;
+			agg.total_domains = res.total_domains || agg.total_domains;
+			agg.applied = !!res.applied;
+			if (res.warnings && res.warnings.length && agg.warnings.length < 15)
+				agg.warnings = agg.warnings.concat(res.warnings.slice(0, 15 - agg.warnings.length));
+			if (idx + 1 < chunks.length)
+				return sendIdx(idx + 1);
+			return agg;
+		});
+	}
+
+	return sendIdx(0);
+}
+
+function openCatalogManager(initialTab, onDirtyClose) {
+	var state = {
+		tab: initialTab === 'import' ? 'import' : 'manage',
+		catalog: null,
+		filterCat: '',
+		query: '',
+		limit: 80,
+		editing: null,
+		applying: null,
+		dirty: false,
+		busy: false,
+		importResult: null
+	};
+
+	var modalRoot = E('div', { class: 'rq-cat-modal' }, [
+		E('p', { class: 'rq-note' }, [_('Loading catalog…')])
+	]);
+
+	function closeModal() {
+		ui.hideModal();
+		if (state.dirty && typeof onDirtyClose === 'function')
+			onDirtyClose();
+	}
+
+	function downloadJson() {
+		if (!state.catalog)
+			return;
+		var doc = {
+			version: state.catalog.version || 'custom-v2',
+			source: state.catalog.source || 'RTL9617C Curated App Signature Catalog',
+			categories: state.catalog.categories || [],
+			apps: state.catalog.apps || []
+		};
+		var blob = new Blob([JSON.stringify(doc, null, 2) + '\n'], { type: 'application/json;charset=utf-8' });
+		var url = URL.createObjectURL(blob);
+		var a = E('a', { href: url, download: 'rtl9617c-qos-v2-app-signatures.json' });
+		a.click();
+		window.setTimeout(function() { URL.revokeObjectURL(url); }, 1000);
+	}
+
+	function reloadCatalog() {
+		return fetchFullCatalogPaged().then(function(res) {
+			state.catalog = res || { categories: [], apps: [], custom: false };
+			renderModal();
+		}).catch(function(err) {
+			dom.content(modalRoot, [
+				E('div', { class: 'rq-cat-result is-error' }, [
+					_('Failed to load catalog: %s').format(err && err.message ? err.message : String(err))
+				]),
+				E('div', { class: 'rq-cat-footer' }, [
+					E('span'),
+					E('button', { type: 'button', class: 'btn cbi-button', click: closeModal }, [_('Close')])
+				])
+			]);
+		});
+	}
+
+	function buildManagePanel(cats, catNameMap, catCosMap, apps) {
+		var canWrite = L.hasViewPermission();
+		var listMount = E('div', { class: 'rq-cat-list-wrap' });
+		var composing = false;
+
+		function renderList() {
+			var qLower = (state.query || '').trim().toLowerCase();
+			var filtered = apps.filter(function(a) {
+				if (state.filterCat && a.cat !== state.filterCat)
+					return false;
+				if (!qLower)
+					return true;
+				if ((a.name || '').toLowerCase().indexOf(qLower) >= 0)
+					return true;
+				if ((a.id || '').toLowerCase().indexOf(qLower) >= 0)
+					return true;
+				if ((catNameMap[a.cat] || '').toLowerCase().indexOf(qLower) >= 0)
+					return true;
+				if ((a.cat || '').toLowerCase().indexOf(qLower) >= 0)
+					return true;
+				if ((a.domains || []).some(function(d) { return d.toLowerCase().indexOf(qLower) >= 0; }))
+					return true;
+				if ((a.tcp || []).concat(a.udp || []).some(function(p) { return String(p).toLowerCase().indexOf(qLower) >= 0; }))
+					return true;
+				return false;
+			});
+
+			var visible = filtered.slice(0, state.limit);
+			var rows = visible.map(function(a) {
+				var doms = a.domains || [];
+				var tcp = a.tcp || [];
+				var udp = a.udp || [];
+				var chips = [];
+				doms.slice(0, 4).forEach(function(d) {
+					chips.push(E('span', { class: 'rq-cat-chip rq-mono' }, [d]));
+				});
+				if (doms.length > 4)
+					chips.push(E('span', { class: 'rq-cat-chip' }, [_('+%d domains').format(doms.length - 4)]));
+				if (tcp.length)
+					chips.push(E('span', { class: 'rq-cat-chip rq-mono' }, ['TCP: ' + tcp.slice(0, 3).join(',') + (tcp.length > 3 ? '…' : '')]));
+				if (udp.length)
+					chips.push(E('span', { class: 'rq-cat-chip rq-mono' }, ['UDP: ' + udp.slice(0, 3).join(',') + (udp.length > 3 ? '…' : '')]));
+
+				return E('tr', {}, [
+					E('td', { class: 'rq-wrap' }, [
+						E('strong', {}, [a.name ? _(a.name) : '']),
+						E('div', { class: 'rq-note', style: 'margin:2px 0 0' }, [
+							_('%s · ID: %s').format(catNameMap[a.cat] || a.cat, a.id)
+						])
+					]),
+					E('td', { class: 'rq-wrap' }, [
+						E('div', { class: 'rq-cat-chips' }, chips.length ? chips : [E('span', { class: 'rq-note', style: 'margin:0' }, ['—'])])
+					]),
+					canWrite ? E('td', {}, [
+						E('div', { style: 'display:flex;gap:6px;flex-wrap:wrap' }, [
+							E('button', {
+								type: 'button',
+								class: 'btn cbi-button cbi-button-apply rq-btn-sm',
+								click: function() {
+									state.editing = null;
+									state.applying = {
+										match_type: 'app',
+										target_id: a.id,
+										label: a.name ? _(a.name) : a.id,
+										cos: String(catCosMap[a.cat] != null ? catCosMap[a.cat] : 6)
+									};
+									renderModal();
+								}
+							}, [_('Apply')]),
+							E('button', {
+								type: 'button',
+								class: 'btn cbi-button rq-btn-sm',
+								click: function() {
+									state.applying = null;
+									state.editing = {
+										orig_id: a.id,
+										id: a.id,
+										name: a.name,
+										cat: a.cat,
+										domains: doms.join('\n'),
+										tcp: tcp.join(', '),
+										udp: udp.join(', ')
+									};
+									renderModal();
+								}
+							}, [_('Edit')]),
+							E('button', {
+								type: 'button',
+								class: 'btn cbi-button cbi-button-remove rq-btn-sm',
+								click: function() {
+									if (state.busy) return;
+									if (!window.confirm(_('Remove "%s" (%s) from catalog?').format(a.name ? _(a.name) : a.id, a.id)))
+										return;
+									state.busy = true;
+									qos.callAppCatalogDeleteApp(a.id).then(function(res) {
+										state.busy = false;
+										if (!res || !res.ok) {
+											ui.addNotification(null, E('p', {}, [_('Delete failed: %s').format((res && res.error) ? _(res.error) : _('unknown'))]), 'error');
+											return;
+										}
+										state.dirty = true;
+										return reloadCatalog();
+									}).catch(function(err) {
+										state.busy = false;
+										ui.addNotification(null, E('p', {}, [_('Delete error: %s').format(err && err.message ? err.message : String(err))]), 'error');
+									});
+								}
+							}, [_('Delete')])
+						])
+					]) : null
+				]);
+			});
+
+			if (!rows.length) {
+				rows.push(E('tr', {}, [
+					E('td', { colspan: canWrite ? 3 : 2, class: 'rq-note' }, [_('No matching app signatures.')])
+				]));
+			}
+
+			var moreBtn = filtered.length > visible.length ? E('button', {
+				type: 'button',
+				class: 'btn cbi-button rq-btn-sm',
+				style: 'margin:8px auto;display:flex',
+				click: function() {
+					state.limit = filtered.length;
+					renderList();
+				}
+			}, [_('Show all %d (showing %d)').format(filtered.length, visible.length)]) : null;
+
+			var colTitle = (qLower || state.filterCat)
+				? _('App / Category (%d)').format(filtered.length)
+				: _('App / Category');
+
+			dom.content(listMount, [
+				E('table', { class: 'rq-table' }, [
+					E('thead', {}, [
+						E('tr', {}, [
+							E('th', {}, [colTitle]),
+							E('th', {}, [_('Signatures')]),
+							canWrite ? E('th', {}, [_('Action')]) : null
+						])
+					]),
+					E('tbody', {}, rows)
+				]),
+				moreBtn
+			]);
+		}
+
+		var catSel = E('select', {
+			change: function(ev) {
+				state.filterCat = ev.target.value;
+				state.limit = 80;
+				renderModal();
+			}
+		}, [E('option', { value: '' }, [_('All Categories (%d)').format(apps.length)])].concat(cats.map(function(c) {
+			return E('option', {
+				value: c.id,
+				title: c.desc ? _(c.desc) : null,
+				selected: state.filterCat === c.id ? 'selected' : null
+			}, [(c.name ? _(c.name) : c.id) + ' (' + (c.count || 0) + ')']);
+		})));
+
+		var searchInput = E('input', {
+			type: 'search',
+			value: state.query,
+			placeholder: _('Search name, ID, domain, or port…'),
+			compositionstart: function() { composing = true; },
+			compositionend: function(ev) {
+				composing = false;
+				state.query = ev.target.value;
+				state.limit = 80;
+				renderList();
+			},
+			input: function(ev) {
+				if (composing) return;
+				state.query = ev.target.value;
+				state.limit = 80;
+				renderList();
+			}
+		});
+
+		var applyCatBtn = (canWrite && state.filterCat) ? E('button', {
+			type: 'button',
+			class: 'btn cbi-button cbi-button-apply',
+			click: function() {
+				state.editing = null;
+				state.applying = {
+					match_type: 'category',
+					target_id: state.filterCat,
+					label: catNameMap[state.filterCat] || state.filterCat,
+					cos: String(catCosMap[state.filterCat] != null ? catCosMap[state.filterCat] : 6)
+				};
+				renderModal();
+			}
+		}, [_('Apply Category')]) : null;
+
+		var addBtn = canWrite ? E('button', {
+			type: 'button',
+			class: 'btn cbi-button cbi-button-add',
+			click: function() {
+				state.applying = null;
+				state.editing = {
+					orig_id: '',
+					id: '',
+					name: '',
+					cat: state.filterCat || 'custom',
+					domains: '',
+					tcp: '',
+					udp: ''
+				};
+				renderModal();
+			}
+		}, [_('+ Add App')]) : null;
+
+		var applyNode = null;
+		if (state.applying && canWrite) {
+			var ap = state.applying;
+			var cosSel = E('select', {}, ['7', '6', '5', '4', '3', '2', '1', '0'].map(function(v) {
+				return E('option', { value: v, selected: ap.cos === v ? 'selected' : null }, [COS_LABELS[v]]);
+			}));
+			var apErr = E('div', { class: 'rq-cat-result is-error', style: 'display:none' });
+			var confirmApBtn = E('button', {
+				type: 'button',
+				class: 'btn cbi-button cbi-button-apply',
+				click: function() {
+					if (state.busy) return;
+					state.busy = true;
+					confirmApBtn.disabled = true;
+					apErr.style.display = 'none';
+					qos.callApplyCatalogRules('upsert_rule', ap.match_type, ap.target_id, parseInt(cosSel.value, 10)).then(function(res) {
+						state.busy = false;
+						confirmApBtn.disabled = false;
+						if (!res || !res.ok) {
+							apErr.textContent = (res && res.error) ? _(res.error) : _('Apply failed');
+							apErr.style.display = 'block';
+							return;
+						}
+						state.dirty = true;
+						state.applying = null;
+						ui.addNotification(null, E('p', {}, [
+							_('Applied "%s" → Q%d and synced to kernel DPI + dnsmasq/nftables.').format(ap.label, res.cos)
+						]), 'info');
+						renderModal();
+					}).catch(function(err) {
+						state.busy = false;
+						confirmApBtn.disabled = false;
+						apErr.textContent = _('Apply failed: %s').format(err && err.message ? err.message : String(err));
+						apErr.style.display = 'block';
+					});
+				}
+			}, [_('Apply to Queue')]);
+
+			applyNode = E('div', { class: 'rq-cat-editor' }, [
+				E('strong', {}, [
+					ap.match_type === 'category'
+						? _('Apply Category to QoS Queue: %s').format(ap.label)
+						: _('Apply App to QoS Queue: %s').format(ap.label)
+				]),
+				E('div', { class: 'rq-cat-form-grid' }, [
+					E('div', { class: 'rq-cat-field' }, [E('label', {}, [_('Target Hardware Queue')]), cosSel])
+				]),
+				apErr,
+				E('div', { class: 'rq-actions-row', style: 'padding-top:2px' }, [
+					confirmApBtn,
+					E('button', {
+						type: 'button',
+						class: 'btn cbi-button',
+						click: function() { state.applying = null; renderModal(); }
+					}, [_('Cancel')])
+				])
+			]);
+		}
+
+		var editorNode = null;
+		if (state.editing && canWrite) {
+			var ed = state.editing;
+			var inpName = E('input', { type: 'text', value: ed.name || '', placeholder: _('e.g., Genshin Impact / Office App') });
+			var selCat = E('select', {}, cats.map(function(c) {
+				return E('option', {
+					value: c.id,
+					title: c.desc ? _(c.desc) : null,
+					selected: (ed.cat || 'custom') === c.id ? 'selected' : null
+				}, [(c.name ? _(c.name) : c.id) + ' (' + c.id + ')']);
+			}));
+			var inpId = E('input', { type: 'text', value: ed.id || '', placeholder: _('Optional, e.g., custom_app1') });
+			var inpDoms = E('textarea', { placeholder: _('One domain per line or comma-separated; supports *.example.com and DOMAIN-SUFFIX') }, [ed.domains || '']);
+			var inpTcp = E('input', { type: 'text', value: ed.tcp || '', placeholder: _('e.g., 31003, 50011-50016 (optional)') });
+			var inpUdp = E('input', { type: 'text', value: ed.udp || '', placeholder: _('e.g., 8000-8100, 17005 (optional)') });
+			var edErr = E('div', { class: 'rq-cat-result is-error', style: 'display:none' });
+
+			var saveBtn = E('button', {
+				type: 'button',
+				class: 'btn cbi-button cbi-button-apply',
+				click: function() {
+					if (state.busy) return;
+					state.busy = true;
+					saveBtn.disabled = true;
+					edErr.style.display = 'none';
+					qos.callAppCatalogSaveApp(
+						inpId.value.trim(),
+						ed.orig_id || '',
+						inpName.value.trim(),
+						selCat.value,
+						inpDoms.value,
+						inpTcp.value.trim(),
+						inpUdp.value.trim()
+					).then(function(res) {
+						state.busy = false;
+						saveBtn.disabled = false;
+						if (!res || !res.ok) {
+							edErr.textContent = (res && res.error) ? _(res.error) : _('Save failed');
+							edErr.style.display = 'block';
+							return;
+						}
+						state.dirty = true;
+						state.editing = null;
+						ui.addNotification(null, E('p', {}, [
+							res.applied
+								? _('Saved "%s" and synced DPI + hardware rules.').format(res.entry.name)
+								: _('Saved "%s" to custom catalog.').format(res.entry.name)
+						]), 'info');
+						return reloadCatalog();
+					}).catch(function(err) {
+						state.busy = false;
+						saveBtn.disabled = false;
+						edErr.textContent = _('Save error: %s').format(err && err.message ? err.message : String(err));
+						edErr.style.display = 'block';
+					});
+				}
+			}, [ed.orig_id ? _('Save Changes') : _('Save')]);
+
+			editorNode = E('div', { class: 'rq-cat-editor' }, [
+				E('strong', {}, [ed.orig_id ? _('Edit App: %s (%s)').format(ed.name, ed.orig_id) : _('Add App')]),
+				E('div', { class: 'rq-cat-form-grid' }, [
+					E('div', { class: 'rq-cat-field' }, [E('label', {}, [_('App Name *')]), inpName]),
+					E('div', { class: 'rq-cat-field' }, [E('label', {}, [_('Category *')]), selCat]),
+					E('div', { class: 'rq-cat-field' }, [E('label', {}, [_('App ID (Optional)')]), inpId])
+				]),
+				E('div', { class: 'rq-cat-field' }, [E('label', {}, [_('Domains (TLS SNI + dnsmasq nftset)')]), inpDoms]),
+				E('div', { class: 'rq-cat-form-grid' }, [
+					E('div', { class: 'rq-cat-field' }, [E('label', {}, [_('TCP Ports')]), inpTcp]),
+					E('div', { class: 'rq-cat-field' }, [E('label', {}, [_('UDP Ports')]), inpUdp])
+				]),
+				edErr,
+				E('div', { class: 'rq-actions-row', style: 'padding-top:2px' }, [
+					saveBtn,
+					E('button', {
+						type: 'button',
+						class: 'btn cbi-button',
+						click: function() { state.editing = null; renderModal(); }
+					}, [_('Cancel')])
+				])
+			]);
+		}
+
+		renderList();
+
+		return [
+			E('div', { class: 'rq-cat-toolbar' }, [catSel, searchInput, applyCatBtn, addBtn]),
+			applyNode,
+			editorNode,
+			listMount
+		];
+	}
+
+	function buildImportPanel(cats, apps) {
+		var canWrite = L.hasViewPermission();
+		var modeSel = E('select', {}, [
+			E('option', { value: 'merge' }, [_('Merge & Update')]),
+			E('option', { value: 'replace' }, [_('Replace All')])
+		]);
+		var fmtSel = E('select', {}, [
+			E('option', { value: 'auto' }, [_('Auto-Detect (JSON / Lines / Domains)')]),
+			E('option', { value: 'json' }, [_('JSON Catalog')]),
+			E('option', { value: 'lines' }, [_('Text Lines (Cat|Name|Domains|TCP|UDP or CSV)')]),
+			E('option', { value: 'domains' }, [_('Plain Domain List')])
+		]);
+		var defCatSel = E('select', {}, cats.map(function(c) {
+			return E('option', {
+				value: c.id,
+				title: c.desc ? _(c.desc) : null,
+				selected: c.id === 'custom' ? 'selected' : null
+			}, [(c.name ? _(c.name) : c.id) + ' (' + c.id + ')']);
+		}));
+		var targetAppSel = E('select', {}, [
+			E('option', { value: '' }, [_('Create New App (enter name on right)')])
+		].concat(apps.map(function(a) {
+			return E('option', { value: a.id }, [(a.name ? _(a.name) : a.id) + ' (' + a.id + ')']);
+		})));
+		var targetNameInp = E('input', { type: 'text', placeholder: _('For new group, e.g., Intranet') });
+		var textArea = E('textarea', {
+			style: 'min-height:170px',
+			placeholder: _('Paste JSON, lines (Category|Name|Domains|TCP|UDP), or domains, or pick a file above…')
+		});
+		var fileInput = E('input', {
+			type: 'file',
+			accept: '.json,.txt,.csv,.list,application/json,text/plain',
+			change: function(ev) {
+				var file = ev.target.files && ev.target.files[0];
+				if (!file) return;
+				if (file.size > 524288) {
+					state.importResult = { ok: false, error: _('File exceeds 512 KB limit.') };
+					renderModal();
+					return;
+				}
+				var reader = new FileReader();
+				reader.onload = function() {
+					textArea.value = String(reader.result || '');
+				};
+				reader.readAsText(file, 'utf-8');
+			}
+		});
+
+		var targetWrap = E('div', { class: 'rq-cat-form-grid' }, [
+			E('div', { class: 'rq-cat-field' }, [E('label', {}, [_('Default Category')]), defCatSel]),
+			E('div', { class: 'rq-cat-field' }, [E('label', {}, [_('Append to Existing App (Optional)')]), targetAppSel]),
+			E('div', { class: 'rq-cat-field' }, [E('label', {}, [_('New App Name')]), targetNameInp])
+		]);
+
+		var resBox = null;
+		if (state.importResult) {
+			var r = state.importResult;
+			if (r.ok) {
+				resBox = E('div', { class: 'rq-cat-result is-good' }, [
+					E('strong', {}, [
+						_('Imported: %d added · %d updated · %d skipped (%d apps / %d domains)').format(
+							r.added || 0,
+							r.updated || 0,
+							r.skipped || 0,
+							r.total_apps || 0,
+							r.total_domains || 0
+						)
+					]),
+					r.applied ? E('div', {}, [_('Synced to kernel DPI, nftables, and dnsmasq.')]) : null,
+					(r.warnings && r.warnings.length) ? E('div', { class: 'rq-note', style: 'margin:4px 0 0' }, [
+						_('Notes: %s').format(r.warnings.slice(0, 5).map(function(w) { return _(w); }).join('; '))
+					]) : null
+				]);
+			} else {
+				resBox = E('div', { class: 'rq-cat-result is-error' }, [
+					_('Import failed: %s').format(r.error ? _(r.error) : _('Unknown error'))
+				]);
+			}
+		}
+
+		var runBtn = canWrite ? E('button', {
+			type: 'button',
+			class: 'btn cbi-button cbi-button-apply',
+			click: function() {
+				if (state.busy) return;
+				if (!textArea.value.trim()) {
+					state.importResult = { ok: false, error: _('Please paste content or select a file first.') };
+					renderModal();
+					return;
+				}
+				if (modeSel.value === 'replace' && !window.confirm(_('Replace the entire catalog with imported data? You can restore defaults anytime.')))
+					return;
+				state.busy = true;
+				runBtn.disabled = true;
+				runChunkedImport(
+					fmtSel.value,
+					modeSel.value,
+					textArea.value,
+					defCatSel.value,
+					targetAppSel.value,
+					targetNameInp.value.trim()
+				).then(function(res) {
+					state.busy = false;
+					runBtn.disabled = false;
+					state.importResult = res || { ok: false, error: _('Empty response') };
+					if (res && res.ok) {
+						state.dirty = true;
+						return reloadCatalog();
+					}
+					renderModal();
+				}).catch(function(err) {
+					state.busy = false;
+					runBtn.disabled = false;
+					state.importResult = { ok: false, error: err && err.message ? err.message : String(err) };
+					renderModal();
+				});
+			}
+		}, [_('Import & Save')]) : null;
+
+		return [
+			E('div', { class: 'rq-cat-form-grid' }, [
+				E('div', { class: 'rq-cat-field' }, [E('label', {}, [_('Import Mode')]), modeSel]),
+				E('div', { class: 'rq-cat-field' }, [E('label', {}, [_('Format')]), fmtSel])
+			]),
+			targetWrap,
+			E('div', { class: 'rq-cat-field' }, [
+				E('label', {}, [_('File or Sample')]),
+				E('div', { class: 'rq-cat-file-row' }, [
+					fileInput,
+					E('button', { type: 'button', class: 'btn cbi-button rq-btn-sm', click: function() { fmtSel.value = 'json'; textArea.value = getSampleJsonImport(); } }, [_('JSON')]),
+					E('button', { type: 'button', class: 'btn cbi-button rq-btn-sm', click: function() { fmtSel.value = 'lines'; textArea.value = getSampleLinesImport(); } }, [_('Lines')]),
+					E('button', { type: 'button', class: 'btn cbi-button rq-btn-sm', click: function() { fmtSel.value = 'domains'; textArea.value = getSampleDomainsImport(); } }, [_('Domains')])
+				])
+			]),
+			E('div', { class: 'rq-cat-field' }, [
+				E('label', {}, [_('Content')]),
+				textArea
+			]),
+			resBox,
+			E('div', { class: 'rq-actions-row', style: 'padding-top:2px' }, [
+				runBtn,
+				E('span', { class: 'rq-note', style: 'margin:0' }, [_('Validated & deduplicated; saved to /etc/rtl9617c-qos-v2/app_signatures.json.')])
+			])
+		];
+	}
+
+	function renderModal() {
+		var cat = state.catalog || { categories: [], apps: [], custom: false };
+		var cats = cat.categories || [];
+		var apps = cat.apps || [];
+		var catNameMap = {};
+		var catCosMap = {};
+		var domCount = 0;
+		cats.forEach(function(c) {
+			catNameMap[c.id] = c.name ? _(c.name) : c.id;
+			catCosMap[c.id] = c.default_cos != null ? c.default_cos : 5;
+		});
+		apps.forEach(function(a) { domCount += (a.domains || []).length; });
+
+		var resetBtn = (L.hasViewPermission() && cat.custom) ? E('button', {
+			type: 'button',
+			class: 'btn cbi-button cbi-button-reset rq-btn-sm',
+			click: function() {
+				if (state.busy) return;
+				if (!window.confirm(_('Delete custom overrides and restore built-in catalog?')))
+					return;
+				state.busy = true;
+				qos.callAppCatalogReset().then(function(res) {
+					state.busy = false;
+					if (res && res.ok) {
+						state.dirty = true;
+						state.editing = null;
+						state.applying = null;
+						state.importResult = null;
+						ui.addNotification(null, E('p', {}, [_('Restored built-in catalog (%d apps).').format(res.total_apps || 0)]), 'info');
+						return reloadCatalog();
+					}
+				}).catch(function(err) {
+					state.busy = false;
+					ui.addNotification(null, E('p', {}, [_('Restore failed: %s').format(err && err.message ? err.message : String(err))]), 'error');
+				});
+			}
+		}, [_('Restore Defaults')]) : null;
+
+		var body = state.tab === 'import'
+			? buildImportPanel(cats, apps)
+			: buildManagePanel(cats, catNameMap, catCosMap, apps);
+
+		dom.content(modalRoot, [
+			E('div', { class: 'rq-cat-topbar' }, [
+				E('div', { class: 'rq-cat-meta' }, [
+					cat.custom ? qos.badge(_('Custom Catalog'), 'warn') : qos.badge(_('Built-in Catalog'), 'good'),
+					E('span', {}, [_('%d apps · %d domains').format(apps.length, domCount)]),
+					cat.version ? E('span', { class: 'rq-mono' }, ['v' + cat.version]) : null
+				]),
+				E('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, [
+					E('button', { type: 'button', class: 'btn cbi-button rq-btn-sm', click: downloadJson }, [_('Export JSON')]),
+					resetBtn
+				])
+			]),
+			E('div', { class: 'rq-cat-tabs' }, [
+				E('button', {
+					type: 'button',
+					class: 'rq-cat-tab' + (state.tab === 'manage' ? ' is-active' : ''),
+					click: function() { state.tab = 'manage'; renderModal(); }
+				}, [_('Signatures (%d)').format(apps.length)]),
+				E('button', {
+					type: 'button',
+					class: 'rq-cat-tab' + (state.tab === 'import' ? ' is-active' : ''),
+					click: function() { state.tab = 'import'; renderModal(); }
+				}, [_('Batch Import')])
+			])
+		].concat(body).concat([
+			E('div', { class: 'rq-cat-footer' }, [
+				E('span', { class: 'rq-note', style: 'margin:0' }, [
+					state.dirty
+						? _('Catalog or rules updated; closing will refresh the page.')
+						: _('Add, edit, delete, apply to queues, batch import, or export JSON.')
+				]),
+				E('div', {}, [
+					E('button', { type: 'button', class: 'btn cbi-button cbi-button-action', click: closeModal }, [
+						state.dirty ? _('Done & Refresh') : _('Close')
+					])
+				])
+			])
+		]));
+	}
+
+	ui.showModal(_('App Signature Catalog'), [modalRoot]);
+	reloadCatalog();
+}
+
+function renderActiveRulesTable(data, catIndex) {
+	var nft = (data && data.nft) || { active: false, rules: {}, app_sets: {}, app_ip_total: 0 };
+	var ruleMap = nft.rules || {};
+	var appSets = nft.app_sets || {};
+	var catById = (catIndex && catIndex.catById) || {};
+	var appById = (catIndex && catIndex.appById) || {};
+	var rows = [];
+
+	/* Dynamic dnsmasq nftset domain sets */
+	for (var c = 7; c >= 0; c--) {
+		var dk = '__app_dom_c' + String(c);
+		var ds = ruleMap[dk];
+		if (!ds || !ds.instances)
+			continue;
+		var sc = appSets['c' + String(c)] || { v4: 0, v6: 0 };
+		rows.push(E('tr', {}, [
+			E('td', {}, [E('strong', {}, [_('App Domain Set (Q%d)').format(c)])]),
+			E('td', {}, [qos.badge(_('Active'), 'good')]),
+			E('td', {}, [qos.queueTag(c)]),
+			E('td', { class: 'rq-mono rq-wrap' }, [
+				_('%d IPv4 · %d IPv6 (12h cache) + Kernel TLS SNI').format(sc.v4 || 0, sc.v6 || 0)
+			]),
+			E('td', { class: 'rq-mono' }, [_('%d pkts').format(ds.packets || 0)]),
+			E('td', { class: 'rq-mono' }, [qos.formatBytes(ds.bytes || 0)])
+		]));
+	}
+
+	/* Per-rule app_rule entries */
+	uci.sections('rtl9617c_qos_v2', 'app_rule', function(sec) {
+		var id = sec['.name'];
+		var enabled = sec.enabled !== '0';
+		var cos = String(sec.cos != null ? sec.cos : '6');
+		var mtype = sec.match_type === 'app' ? 'app' : 'category';
+		var st = ruleMap['__app_' + id] || { packets: 0, bytes: 0, instances: 0 };
+		var domLive = !!(ruleMap['__app_dom_c' + cos] && ruleMap['__app_dom_c' + cos].instances > 0);
+		var title, detail;
+
+		if (mtype === 'app') {
+			var ap = appById[sec.app_id];
+			title = _('App: %s').format(ap ? _(ap.name) : (sec.app_id || id));
+			detail = ap
+				? _('%d domains · %d TCP · %d UDP').format(ap.d_cnt, ap.t_cnt, ap.u_cnt)
+				: _('App ID: %s').format(sec.app_id || _('Not selected'));
+		} else {
+			var ct = catById[sec.category];
+			title = _('Category: %s').format(ct ? (ct.name ? _(ct.name) : ct.id) : (sec.category || id));
+			detail = ct
+				? _('%d apps (TLS SNI + DNS nftset + ports)').format(ct.count)
+				: _('Category: %s').format(sec.category || _('Not selected'));
+		}
+
+		var isLive = st.instances > 0 || domLive;
+		rows.push(E('tr', {}, [
+			E('td', {}, [E('strong', {}, [title])]),
+			E('td', {}, [
+				enabled
+					? (isLive ? qos.badge(_('Active'), 'good') : qos.badge(_('Pending Apply'), 'warn'))
+					: qos.badge(_('Disabled'), '')
+			]),
+			E('td', {}, [qos.queueTag(cos)]),
+			E('td', { class: 'rq-mono rq-wrap' }, [detail]),
+			E('td', { class: 'rq-mono' }, [
+				st.instances > 0 ? _('%d pkts (ports)').format(st.packets || 0) : _('Counted in DPI / domain set')
+			]),
+			E('td', { class: 'rq-mono' }, [
+				st.instances > 0 ? qos.formatBytes(st.bytes || 0) : '—'
+			])
+		]));
+	});
+
+	/* Console game boost entries */
+	uci.sections('rtl9617c_qos_v2', 'console_game', function(sec) {
+		var id = sec['.name'];
+		var enabled = sec.enabled !== '0';
+		var cos = String(sec.cos != null ? sec.cos : '6');
+		var st = ruleMap['__console_' + id] || { packets: 0, bytes: 0, instances: 0 };
+		rows.push(E('tr', {}, [
+			E('td', {}, [E('strong', {}, [_('Console: %s').format(sec.name || sec.ip || sec.mac || id)])]),
+			E('td', {}, [
+				enabled
+					? (st.instances > 0 ? qos.badge(_('Active'), 'good') : qos.badge(_('Pending Apply'), 'warn'))
+					: qos.badge(_('Disabled'), '')
+			]),
+			E('td', {}, [qos.queueTag(cos)]),
+			E('td', { class: 'rq-mono rq-wrap' }, [
+				(sec.ip || sec.mac || '') + ' · UDP ' + (sec.exclude_ports || '!=80,443')
+			]),
+			E('td', { class: 'rq-mono' }, [_('%d pkts').format(st.packets || 0)]),
+			E('td', { class: 'rq-mono' }, [qos.formatBytes(st.bytes || 0)])
+		]));
+	});
+
+	/* Custom classify entries */
+	uci.sections('rtl9617c_qos_v2', 'classify', function(sec) {
+		var id = sec['.name'];
+		var enabled = sec.enabled !== '0';
+		var cos = String(sec.cos != null ? sec.cos : '6');
+		var st = ruleMap[id] || { packets: 0, bytes: 0, instances: 0 };
+		var parts = [];
+		if (sec.proto && sec.proto !== 'any') parts.push(sec.proto.toUpperCase());
+		if (sec.src_ip) parts.push('src ' + sec.src_ip);
+		if (sec.dst_port) parts.push('dport ' + sec.dst_port);
+		rows.push(E('tr', {}, [
+			E('td', {}, [E('strong', {}, [sec.name ? _(sec.name) : id])]),
+			E('td', {}, [
+				enabled
+					? (st.instances > 0 ? qos.badge(_('Active'), 'good') : qos.badge(_('Pending Apply'), 'warn'))
+					: qos.badge(_('Disabled'), '')
+			]),
+			E('td', {}, [qos.queueTag(cos)]),
+			E('td', { class: 'rq-mono rq-wrap' }, [parts.length ? parts.join(' · ') : '—']),
+			E('td', { class: 'rq-mono' }, [_('%d pkts').format(st.packets || 0)]),
+			E('td', { class: 'rq-mono' }, [qos.formatBytes(st.bytes || 0)])
+		]));
+	});
+
+	if (!rows.length) {
+		rows.push(E('tr', {}, [
+			E('td', { colspan: 6, class: 'rq-note' }, [
+				_('No app signature or custom rules applied yet. Click "Apply Full Catalog" above or add rules in the tables below.')
+			])
+		]));
+	}
+
+	return qos.card(_('Active App & Classification Rules (Live Hits)'),
+		qos.badge(_('%d rules').format(rows.length), nft.active ? 'good' : ''),
+		[
+			E('div', { class: 'rq-table-wrap' }, [
+				E('table', { class: 'rq-table' }, [
+					E('thead', {}, [
+						E('tr', {}, [
+							E('th', {}, [_('Rule')]),
+							E('th', {}, [_('Status')]),
+							E('th', {}, [_('Queue')]),
+							E('th', {}, [_('Match')]),
+							E('th', {}, [_('Packets')]),
+							E('th', {}, [_('Traffic')])
+						])
+					]),
+					E('tbody', {}, rows)
+				])
+			])
+		]);
+}
+
 return view.extend({
 	load: function() {
 		return Promise.all([
@@ -20,6 +981,21 @@ return view.extend({
 		var oafInit = loaded[1] || {};
 		var catalog = loaded[2] || { categories: [], apps: [] };
 		var hints = qos.normalizeHints(loaded[3]);
+
+		var catById = {};
+		var appById = {};
+		(catalog.categories || []).forEach(function(c) { catById[c.id] = c; });
+		(catalog.apps || []).forEach(function(a) { appById[a.id] = a; });
+		var catIndex = {
+			catById: catById,
+			appById: appById,
+			appCount: (catalog.apps || []).length,
+			domainTotal: catalog.domain_total || 0,
+			portTotal: catalog.port_total || 0,
+			custom: !!catalog.custom
+		};
+
+		var statusMount = E('div');
 		var liveMount = E('div');
 		var oafArea = E('textarea', { class: 'rq-oaf-area', spellcheck: 'false' }, [oafInit.text || '']);
 		var oafBadge = E('span', { class: 'rq-badge rq-info' }, [
@@ -57,7 +1033,7 @@ return view.extend({
 
 		var oafCard = qos.card(_('OpenAppFilter (feature.cfg) Live Signature Editor'), oafBadge, [
 			E('p', { class: 'rq-note', style: 'margin-top:0' }, [
-				_('Supports native OAF byte-offset signatures (e.g. 00:33|01:66), TLS SNI / HTTP Host suffixes, URI literals, port ranges, and @Q0..@Q7 queue overrides. Hot-reloads atomically via RCU.')
+				_('Complements the visual App Signature Catalog above with native OAF byte-offset signatures (e.g. 00:33|01:66), URI literals, port ranges, and @Q0..@Q7 queue overrides. Hot-reloads atomically via RCU.')
 			]),
 			oafArea,
 			oafMsg,
@@ -66,6 +1042,102 @@ return view.extend({
 				E('button', { type: 'button', class: 'btn cbi-button rq-btn-sm', click: resetOaf }, [_('Restore Default OAF Rules')])
 			])
 		]);
+
+		function renderTopLive(data) {
+			var dpi = (data && data.dpi) || {};
+			var nft = (data && data.nft) || { active: false, rules: {}, app_sets: {}, app_ip_total: 0 };
+			var activeAppRules = 0;
+			uci.sections('rtl9617c_qos_v2', 'app_rule', function(sec) {
+				if (sec.enabled !== '0')
+					activeAppRules++;
+			});
+
+			var appSetSummary = [];
+			Object.keys(nft.app_sets || {}).sort().reverse().forEach(function(k) {
+				var v = nft.app_sets[k];
+				appSetSummary.push(_('Q%s: %d v4 / %d v6').format(k.slice(1), v.v4 || 0, v.v6 || 0));
+			});
+
+			var applyAllBtn = L.hasViewPermission() ? E('button', {
+				type: 'button',
+				class: 'btn cbi-button cbi-button-apply rq-btn-sm',
+				click: function() {
+					applyAllBtn.disabled = true;
+					qos.callApplyCatalogRules('all_defaults', 'category', '', -1).then(function(res) {
+						applyAllBtn.disabled = false;
+						if (!res || !res.ok) {
+							ui.addNotification(null, E('p', {}, [_('Failed to apply catalog: %s').format((res && res.error) || String(res ? res.code : 'unknown'))]), 'error');
+							return;
+						}
+						ui.addNotification(null, E('p', {}, [
+							_('Applied %d catalog categories (%d apps) to kernel DPI & dnsmasq/nftables. Reloading…').format(res.count || 0, res.total_apps || catIndex.appCount)
+						]), 'info');
+						window.setTimeout(function() { window.location.reload(); }, 450);
+					}).catch(function(err) {
+						applyAllBtn.disabled = false;
+						ui.addNotification(null, E('p', {}, [_('Failed to apply catalog: %s').format(err && err.message ? err.message : String(err))]), 'error');
+					});
+				}
+			}, [_('Apply Full Catalog')]) : null;
+
+			var catCard = qos.card(
+				_('App Signature Catalog'),
+				activeAppRules > 0
+					? qos.badge(catIndex.custom ? _('%d rules · Custom').format(activeAppRules) : _('%d rules · Built-in').format(activeAppRules), 'good')
+					: qos.badge(catIndex.custom ? _('Custom Catalog · Not Applied') : _('Not Applied'), catIndex.custom ? 'warn' : ''),
+				[
+					E('div', { class: 'rq-kpi' }, [
+						_('%d apps · %d domains').format(catIndex.appCount || 302, catIndex.domainTotal || 0)
+					]),
+					E('p', { class: 'rq-note' }, [
+						appSetSummary.length
+							? _('Dual-Engine Active (TLS SNI + DNS nftset + %d ports) · %s').format(catIndex.portTotal || 0, appSetSummary.join(' · '))
+							: _('Curated ZTE-compatible catalog (%d apps · %d ports). Applying rules feeds both kernel TLS SNI DPI (DoH-proof) and dnsmasq nftset.').format(catIndex.appCount || 302, catIndex.portTotal || 0)
+					]),
+					E('div', { class: 'rq-actions-row' }, [
+						E('button', {
+							type: 'button',
+							class: 'btn cbi-button cbi-button-action rq-btn-sm',
+							click: function() {
+								openCatalogManager('manage', function() { window.location.reload(); });
+							}
+						}, [_('Catalog (%d)').format(catIndex.appCount || 302)]),
+						L.hasViewPermission() ? E('button', {
+							type: 'button',
+							class: 'btn cbi-button rq-btn-sm',
+							click: function() {
+								openCatalogManager('import', function() { window.location.reload(); });
+							}
+						}, [_('Batch Import')]) : null,
+						applyAllBtn
+					])
+				]
+			);
+
+			var dpiTone = !dpi.available ? 'danger' : (dpi.enabled ? 'good' : 'warn');
+			var dpiText = !dpi.available ? _('Kernel Module Offline') : (dpi.enabled ? (nft.dpi_gate ? _('Active · Delay Gate') : _('Active · Passive')) : _('Paused'));
+			var dpiCard = qos.card(_('First-Packet DPI & Tracked IPs'), qos.badge(dpiText, dpiTone), [
+				E('div', { class: 'rq-kpi' }, [
+					_('%d DPI rules · %d tracked IPs').format((dpi.dom_rules || 0) + (dpi.sig_rules || 0), nft.app_ip_total || 0)
+				]),
+				E('p', { class: 'rq-note' }, [
+					_('SNI %d · HTTP %d · OAF %d · Anti-BT %d · Active nft rules: %d').format(
+						dpi.sni_hits || 0, dpi.http_hits || 0, dpi.oaf_hits || 0, dpi.bt_hits || 0,
+						Object.keys(nft.rules || {}).length)
+				]),
+				E('div', { class: 'rq-actions-row' }, [
+					E('a', { href: L.url('admin/network/rtl9617c_qos_v2/conntrack'), class: 'btn cbi-button rq-btn-sm' }, [_('Inspect Live Connections ↗')]),
+					E('a', { href: L.url('admin/network/rtl9617c_qos_v2/cockpit'), class: 'btn cbi-button rq-btn-sm' }, [_('Scenario Presets ↗')])
+				])
+			]);
+
+			dom.content(statusMount, [
+				E('div', { class: 'rq-grid' }, [catCard, dpiCard]),
+				renderActiveRulesTable(data, catIndex)
+			]);
+		}
+
+		dom.content(liveMount, [statusMount, oafCard]);
 
 		/* UCI Form */
 		var m = new form.Map('rtl9617c_qos_v2');
@@ -164,21 +1236,41 @@ return view.extend({
 		o.default = '6';
 
 		/* Section 4: App Category / App Rules (Catalog + SNI + dnsmasq nftset) */
-		var sApp = m.section(form.GridSection, 'app_rule', _('Application Priority Rules (TLS SNI + dnsmasq nftset)'));
+		var sApp = m.section(form.GridSection, 'app_rule',
+			_('App Signature Rules (%d)').format(catIndex.appCount || 302),
+			_('Match by category or single app via kernel TLS SNI DPI, dnsmasq nftset, and ports (per-app overrides category).'));
 		sApp.addremove = true;
 		sApp.anonymous = true;
-		o = sApp.option(form.Flag, 'enabled', _('Enabled')); o.default = '1'; o.editable = true;
+		sApp.sortable = true;
+		sApp.nodescriptions = true;
+		o = sApp.option(form.Flag, 'enabled', _('Enabled')); o.default = '1'; o.rmempty = false; o.editable = true;
 		o = sApp.option(form.ListValue, 'match_type', _('Scope'));
-		o.value('category', _('App Category')); o.value('app', _('Single App')); o.default = 'category';
+		o.value('category', _('App Category')); o.value('app', _('Single App')); o.default = 'category'; o.rmempty = false;
 		o = sApp.option(form.ListValue, 'category', _('Category'));
-		(catalog.categories || []).forEach(function(cat) { o.value(cat.id, cat.name + ' (' + (cat.count || 0) + ')'); });
+		o.default = 'mobile_game';
+		(catalog.categories || []).forEach(function(cat) {
+			o.value(cat.id, _('%s (%d · Q%d)').format(cat.name ? _(cat.name) : cat.id, cat.count || 0, cat.default_cos != null ? cat.default_cos : 5));
+		});
 		o.depends('match_type', 'category');
 		o = sApp.option(form.ListValue, 'app_id', _('Application'));
-		(catalog.apps || []).forEach(function(a) { o.value(a.id, a.name + ' [' + a.cat + ']'); });
+		(catalog.apps || []).forEach(function(a) {
+			var cname = catById[a.cat] ? (catById[a.cat].name ? _(catById[a.cat].name) : a.cat) : a.cat;
+			o.value(a.id, _('[%s] %s (%d domains / %d ports)').format(cname, a.name ? _(a.name) : a.id, a.d_cnt || 0, (a.t_cnt || 0) + (a.u_cnt || 0)));
+		});
 		o.depends('match_type', 'app');
 		o = sApp.option(form.ListValue, 'cos', _('Target Queue'));
-		for (var cc = 7; cc >= 0; cc--) o.value(String(cc), 'Q' + cc);
-		o.default = '6';
+		for (var cc = 7; cc >= 0; cc--) o.value(String(cc), COS_LABELS[String(cc)]);
+		o.default = '6'; o.rmempty = false;
+		o = sApp.option(form.Value, 'dscp_set', _('Rewrite DSCP'));
+		o.modalonly = true; o.placeholder = _('Keep unchanged'); o.rmempty = true;
+		[
+			['ef', _('ef (46 · Voice / Gaming)')],
+			['cs6', _('cs6 (48 · Control)')],
+			['cs5', _('cs5 (40 · Real-time Video)')],
+			['af41', _('af41 (34 · Video Meeting)')],
+			['cs1', _('cs1 (8 · Background)')],
+			['cs0', _('cs0 (0 · Clear / Default)')]
+		].forEach(function(pair) { o.value(pair[0], pair[1]); });
 
 		/* Section 5: Custom Classify Rules (IPv6 Suffix Mask & != Port Exclusion) */
 		var sCls = m.section(form.GridSection, 'classify', _('Custom Classification Rules (Supports IPv6 Suffix Mask & != Port Exclusion)'));
@@ -199,16 +1291,16 @@ return view.extend({
 		o.default = '6';
 		o = sCls.option(form.Flag, 'exempt', _('Exempt Bulk')); o.default = '0';
 
-		dom.content(liveMount, [oafCard]);
+		renderTopLive(null);
 
 		return m.render().then(function(formNode) {
 			return qos.setupLivePage(
-				_('DPI Engine, OAF Signatures & Classification Rules'),
-				_('Configure kernel first-packet L7 DPI, live OpenAppFilter byte-offset/SNI rules, dynamic anti-bufferbloat protections, and custom IPv6-suffix / port-exclusion rules.'),
+				_('DPI Engine, App Catalog & Classification Rules'),
+				_('Manage & apply the 302-app signature catalog (TLS SNI + dnsmasq nftset + ports), live OpenAppFilter byte-offset rules, dynamic anti-bufferbloat protections, and custom IPv6-suffix rules.'),
 				liveMount,
-				function() {},
+				function(next) { renderTopLive(next); },
 				formNode,
-				{ interval: 10 }
+				{ interval: 8 }
 			);
 		});
 	}

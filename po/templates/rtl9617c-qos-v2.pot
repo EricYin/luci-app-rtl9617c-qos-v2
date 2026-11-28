@@ -34,28 +34,202 @@ msgstr ""
 msgid "Hardware Traffic Mirroring"
 msgstr ""
 
-msgid "Control / DNS / ICMP"
+msgid "Mobile Games"
 msgstr ""
 
-msgid "Games / Voice / ACK"
+msgid "Honor of Kings, Peacekeeper Elite, Genshin Impact, TFT Mobile, etc."
 msgstr ""
 
-msgid "Interactive / Remote"
+msgid "PC Games"
 msgstr ""
 
-msgid "Video / Web Fast"
+msgid "League of Legends, Steam, WeGame, DNF, World of Warcraft, etc."
 msgstr ""
 
-msgid "Web Balanced"
+msgid "Meetings & Voice"
 msgstr ""
 
-msgid "Default / Normal"
+msgid "Tencent Meeting, WeChat/QQ/DingTalk/WeCom voice & video calls"
 msgstr ""
 
-msgid "Elephant / CDN Bulk"
+msgid "Remote Desktop"
 msgstr ""
 
-msgid "BT / P2P / Scavenger"
+msgid "Sunlogin, TeamViewer, Microsoft Remote Desktop"
+msgstr ""
+
+msgid "Online Education"
+msgstr ""
+
+msgid "Online classroom and live course platforms"
+msgstr ""
+
+msgid "Messaging"
+msgstr ""
+
+msgid "WeChat, QQ, TIM, DingTalk messaging"
+msgstr ""
+
+msgid "Video & Live"
+msgstr ""
+
+msgid "Video streaming and live broadcast platforms"
+msgstr ""
+
+msgid "Finance & Banking"
+msgstr ""
+
+msgid "Stock quotes, trading, and banking payments"
+msgstr ""
+
+msgid "Downloads & Cloud (Low)"
+msgstr ""
+
+msgid "Xunlei, app stores, bulk downloads, and cloud drives (deprioritized)"
+msgstr ""
+
+msgid "Custom Apps"
+msgstr ""
+
+msgid "User-defined or batch-imported app signatures"
+msgstr ""
+
+msgid "TLS SNI"
+msgstr ""
+
+msgid "HTTP Host"
+msgstr ""
+
+msgid "OAF Bytes"
+msgstr ""
+
+msgid "Anti-BT DPI"
+msgstr ""
+
+msgid "Port Sig"
+msgstr ""
+
+msgid "Elephant"
+msgstr ""
+
+msgid "PPS Guard"
+msgstr ""
+
+msgid "Manual Pin"
+msgstr ""
+
+msgid "Exempt"
+msgstr ""
+
+msgid "Rule"
+msgstr ""
+
+msgid "Default"
+msgstr ""
+
+msgid "%d active flows (%d%%)"
+msgstr ""
+
+msgid "Unlimited (stats only)"
+msgstr ""
+
+msgid "User Guide"
+msgstr ""
+
+msgid "Guide"
+msgstr ""
+
+msgid "Please enter a MAC address"
+msgstr ""
+
+msgid "MAC address must be in xx:xx:xx:xx:xx:xx format"
+msgstr ""
+
+msgid "All-zero or broadcast MAC address is not allowed"
+msgstr ""
+
+msgid "Multicast MAC address is not allowed"
+msgstr ""
+
+msgid "Loading…"
+msgstr ""
+
+msgid "Updated at %s"
+msgstr ""
+
+msgid "Read failed: %s"
+msgstr ""
+
+msgid "Resume refresh"
+msgstr ""
+
+msgid "Pause refresh"
+msgstr ""
+
+msgid "Applying QoS v2 rules returned error code: %s"
+msgstr ""
+
+msgid "Apply failed: %s"
+msgstr ""
+
+msgid "Apply Rules Now"
+msgstr ""
+
+msgid "RTL9617C Smart Hardware SQM v2 · First-Packet DPI + Full ASIC Offload"
+msgstr ""
+
+msgid "Running · %s"
+msgstr ""
+
+msgid "Clock-gated (power save)"
+msgstr ""
+
+msgid "Stopped"
+msgstr ""
+
+msgid "PE Clock %s / AXI %s"
+msgstr ""
+
+msgid "PE%d HW Offload · %s"
+msgstr ""
+
+msgid "Standby"
+msgstr ""
+
+msgid "Not enabled"
+msgstr ""
+
+msgid "PE switch failed: %s"
+msgstr ""
+
+msgid "Disable PE Offload"
+msgstr ""
+
+msgid "Enable PE Offload"
+msgstr ""
+
+msgid "PE Coprocessor Offload Feature"
+msgstr ""
+
+msgid "Core"
+msgstr ""
+
+msgid "Live Status"
+msgstr ""
+
+msgid "Toggle"
+msgstr ""
+
+msgid "PE FQ-CoDel Uplink Shaper (kbps, 0=unlimited):"
+msgstr ""
+
+msgid "Apply Shaping Parameters"
+msgstr ""
+
+msgid "PE Coprocessor Hardware Offload"
+msgstr ""
+
+msgid "Open PE Dashboard ↗"
 msgstr ""
 
 msgid "Hardware 8-VoQ weight preset \"%s\" applied with zero reboot."
@@ -131,9 +305,6 @@ msgid "Host MAC buckets: %d/%d · Flow/Group slots: %d/%d, %d/%d"
 msgstr ""
 
 msgid "%s · %s"
-msgstr ""
-
-msgid "Standby"
 msgstr ""
 
 msgid "RTT Autorate Shaper"
@@ -473,9 +644,6 @@ msgid "Trap to CPU"
 msgstr ""
 
 msgid "HW Drop"
-msgstr ""
-
-msgid "Not enabled"
 msgstr ""
 
 msgid "Hardware DoS protection table is not available yet."
@@ -1219,6 +1387,390 @@ msgstr ""
 msgid "Configure hardware 8-VoQ ETS/SP/TBF port schedulers, ingress policers, and dynamic RTT autorate uplink shaping."
 msgstr ""
 
+msgid "Q7 · Control / DNS / ICMP"
+msgstr ""
+
+msgid "Q6 · Games / Voice / ACK"
+msgstr ""
+
+msgid "Q5 · Interactive / Remote"
+msgstr ""
+
+msgid "Q4 · Video / Web Fast"
+msgstr ""
+
+msgid "Q3 · Web Balanced"
+msgstr ""
+
+msgid "Q2 · Default / Normal"
+msgstr ""
+
+msgid "Q1 · Elephant / CDN Bulk"
+msgstr ""
+
+msgid "Q0 · BT / P2P / Scavenger"
+msgstr ""
+
+msgid "Example Boost App"
+msgstr ""
+
+msgid "Example Download App"
+msgstr ""
+
+msgid "# Format: Category | Name | Domains (;/space) | TCP | UDP"
+msgstr ""
+
+msgid "# Categories: mobile_game / pc_game / voice_meeting / remote_desk / education / im_chat / video_live / finance / download_bulk / custom"
+msgstr ""
+
+msgid "voice_meeting | Example Meeting | meet.example.com;rtc.example.com | 8801 | 8801-8810"
+msgstr ""
+
+msgid "download_bulk | Example Download | dl.example.net;cdn.example.net | |"
+msgstr ""
+
+msgid "# One domain per line (supports DOMAIN-SUFFIX, *.wildcard, +.prefix)"
+msgstr ""
+
+msgid "Empty response"
+msgstr ""
+
+msgid "Failed to parse JSON: please check syntax"
+msgstr ""
+
+msgid "Import payload is empty"
+msgstr ""
+
+msgid "Loading catalog…"
+msgstr ""
+
+msgid "Failed to load catalog: %s"
+msgstr ""
+
+msgid "Close"
+msgstr ""
+
+msgid "+%d domains"
+msgstr ""
+
+msgid "%s · ID: %s"
+msgstr ""
+
+msgid "Apply"
+msgstr ""
+
+msgid "Edit"
+msgstr ""
+
+msgid "Remove \"%s\" (%s) from catalog?"
+msgstr ""
+
+msgid "Delete failed: %s"
+msgstr ""
+
+msgid "unknown"
+msgstr ""
+
+msgid "Delete error: %s"
+msgstr ""
+
+msgid "Delete"
+msgstr ""
+
+msgid "No matching app signatures."
+msgstr ""
+
+msgid "Show all %d (showing %d)"
+msgstr ""
+
+msgid "App / Category (%d)"
+msgstr ""
+
+msgid "App / Category"
+msgstr ""
+
+msgid "Signatures"
+msgstr ""
+
+msgid "All Categories (%d)"
+msgstr ""
+
+msgid "Search name, ID, domain, or port…"
+msgstr ""
+
+msgid "Apply Category"
+msgstr ""
+
+msgid "+ Add App"
+msgstr ""
+
+msgid "Apply failed"
+msgstr ""
+
+msgid "Applied \"%s\" → Q%d and synced to kernel DPI + dnsmasq/nftables."
+msgstr ""
+
+msgid "Apply to Queue"
+msgstr ""
+
+msgid "Apply Category to QoS Queue: %s"
+msgstr ""
+
+msgid "Apply App to QoS Queue: %s"
+msgstr ""
+
+msgid "Target Hardware Queue"
+msgstr ""
+
+msgid "e.g., Genshin Impact / Office App"
+msgstr ""
+
+msgid "Optional, e.g., custom_app1"
+msgstr ""
+
+msgid "One domain per line or comma-separated; supports *.example.com and DOMAIN-SUFFIX"
+msgstr ""
+
+msgid "e.g., 31003, 50011-50016 (optional)"
+msgstr ""
+
+msgid "e.g., 8000-8100, 17005 (optional)"
+msgstr ""
+
+msgid "Save failed"
+msgstr ""
+
+msgid "Saved \"%s\" and synced DPI + hardware rules."
+msgstr ""
+
+msgid "Saved \"%s\" to custom catalog."
+msgstr ""
+
+msgid "Save error: %s"
+msgstr ""
+
+msgid "Save Changes"
+msgstr ""
+
+msgid "Save"
+msgstr ""
+
+msgid "Edit App: %s (%s)"
+msgstr ""
+
+msgid "Add App"
+msgstr ""
+
+msgid "App Name *"
+msgstr ""
+
+msgid "Category *"
+msgstr ""
+
+msgid "App ID (Optional)"
+msgstr ""
+
+msgid "Domains (TLS SNI + dnsmasq nftset)"
+msgstr ""
+
+msgid "TCP Ports"
+msgstr ""
+
+msgid "UDP Ports"
+msgstr ""
+
+msgid "Merge & Update"
+msgstr ""
+
+msgid "Replace All"
+msgstr ""
+
+msgid "Auto-Detect (JSON / Lines / Domains)"
+msgstr ""
+
+msgid "JSON Catalog"
+msgstr ""
+
+msgid "Text Lines (Cat|Name|Domains|TCP|UDP or CSV)"
+msgstr ""
+
+msgid "Plain Domain List"
+msgstr ""
+
+msgid "Create New App (enter name on right)"
+msgstr ""
+
+msgid "For new group, e.g., Intranet"
+msgstr ""
+
+msgid "Paste JSON, lines (Category|Name|Domains|TCP|UDP), or domains, or pick a file above…"
+msgstr ""
+
+msgid "File exceeds 512 KB limit."
+msgstr ""
+
+msgid "Default Category"
+msgstr ""
+
+msgid "Append to Existing App (Optional)"
+msgstr ""
+
+msgid "New App Name"
+msgstr ""
+
+msgid "Imported: %d added · %d updated · %d skipped (%d apps / %d domains)"
+msgstr ""
+
+msgid "Synced to kernel DPI, nftables, and dnsmasq."
+msgstr ""
+
+msgid "Notes: %s"
+msgstr ""
+
+msgid "Import failed: %s"
+msgstr ""
+
+msgid "Unknown error"
+msgstr ""
+
+msgid "Please paste content or select a file first."
+msgstr ""
+
+msgid "Replace the entire catalog with imported data? You can restore defaults anytime."
+msgstr ""
+
+msgid "Import & Save"
+msgstr ""
+
+msgid "Import Mode"
+msgstr ""
+
+msgid "Format"
+msgstr ""
+
+msgid "File or Sample"
+msgstr ""
+
+msgid "JSON"
+msgstr ""
+
+msgid "Lines"
+msgstr ""
+
+msgid "Domains"
+msgstr ""
+
+msgid "Content"
+msgstr ""
+
+msgid "Validated & deduplicated; saved to /etc/rtl9617c-qos-v2/app_signatures.json."
+msgstr ""
+
+msgid "Delete custom overrides and restore built-in catalog?"
+msgstr ""
+
+msgid "Restored built-in catalog (%d apps)."
+msgstr ""
+
+msgid "Restore failed: %s"
+msgstr ""
+
+msgid "Restore Defaults"
+msgstr ""
+
+msgid "Custom Catalog"
+msgstr ""
+
+msgid "Built-in Catalog"
+msgstr ""
+
+msgid "%d apps · %d domains"
+msgstr ""
+
+msgid "Export JSON"
+msgstr ""
+
+msgid "Signatures (%d)"
+msgstr ""
+
+msgid "Batch Import"
+msgstr ""
+
+msgid "Catalog or rules updated; closing will refresh the page."
+msgstr ""
+
+msgid "Add, edit, delete, apply to queues, batch import, or export JSON."
+msgstr ""
+
+msgid "Done & Refresh"
+msgstr ""
+
+msgid "App Signature Catalog"
+msgstr ""
+
+msgid "App Domain Set (Q%d)"
+msgstr ""
+
+msgid "%d IPv4 · %d IPv6 (12h cache) + Kernel TLS SNI"
+msgstr ""
+
+msgid "%d pkts"
+msgstr ""
+
+msgid "App: %s"
+msgstr ""
+
+msgid "%d domains · %d TCP · %d UDP"
+msgstr ""
+
+msgid "App ID: %s"
+msgstr ""
+
+msgid "Not selected"
+msgstr ""
+
+msgid "Category: %s"
+msgstr ""
+
+msgid "%d apps (TLS SNI + DNS nftset + ports)"
+msgstr ""
+
+msgid "Pending Apply"
+msgstr ""
+
+msgid "%d pkts (ports)"
+msgstr ""
+
+msgid "Counted in DPI / domain set"
+msgstr ""
+
+msgid "Console: %s"
+msgstr ""
+
+msgid "No app signature or custom rules applied yet. Click \"Apply Full Catalog\" above or add rules in the tables below."
+msgstr ""
+
+msgid "Active App & Classification Rules (Live Hits)"
+msgstr ""
+
+msgid "%d rules"
+msgstr ""
+
+msgid "Status"
+msgstr ""
+
+msgid "Queue"
+msgstr ""
+
+msgid "Match"
+msgstr ""
+
+msgid "Packets"
+msgstr ""
+
+msgid "Traffic"
+msgstr ""
+
 msgid "%d domains · %d byte sigs · %d apps"
 msgstr ""
 
@@ -1246,13 +1798,58 @@ msgstr ""
 msgid "OpenAppFilter (feature.cfg) Live Signature Editor"
 msgstr ""
 
-msgid "Supports native OAF byte-offset signatures (e.g. 00:33|01:66), TLS SNI / HTTP Host suffixes, URI literals, port ranges, and @Q0..@Q7 queue overrides. Hot-reloads atomically via RCU."
+msgid "Complements the visual App Signature Catalog above with native OAF byte-offset signatures (e.g. 00:33|01:66), URI literals, port ranges, and @Q0..@Q7 queue overrides. Hot-reloads atomically via RCU."
 msgstr ""
 
 msgid "Save & Hot-Reload DPI"
 msgstr ""
 
 msgid "Restore Default OAF Rules"
+msgstr ""
+
+msgid "Q%s: %d v4 / %d v6"
+msgstr ""
+
+msgid "Failed to apply catalog: %s"
+msgstr ""
+
+msgid "Applied %d catalog categories (%d apps) to kernel DPI & dnsmasq/nftables. Reloading…"
+msgstr ""
+
+msgid "Apply Full Catalog"
+msgstr ""
+
+msgid "%d rules · Custom"
+msgstr ""
+
+msgid "%d rules · Built-in"
+msgstr ""
+
+msgid "Custom Catalog · Not Applied"
+msgstr ""
+
+msgid "Not Applied"
+msgstr ""
+
+msgid "Dual-Engine Active (TLS SNI + DNS nftset + %d ports) · %s"
+msgstr ""
+
+msgid "Curated ZTE-compatible catalog (%d apps · %d ports). Applying rules feeds both kernel TLS SNI DPI (DoH-proof) and dnsmasq nftset."
+msgstr ""
+
+msgid "Catalog (%d)"
+msgstr ""
+
+msgid "First-Packet DPI & Tracked IPs"
+msgstr ""
+
+msgid "%d DPI rules · %d tracked IPs"
+msgstr ""
+
+msgid "SNI %d · HTTP %d · OAF %d · Anti-BT %d · Active nft rules: %d"
+msgstr ""
+
+msgid "Scenario Presets ↗"
 msgstr ""
 
 msgid "First-Packet L7 DPI & Dynamic Protection Engine"
@@ -1357,10 +1954,10 @@ msgstr ""
 msgid "Exclude UDP Ports"
 msgstr ""
 
-msgid "Queue"
+msgid "App Signature Rules (%d)"
 msgstr ""
 
-msgid "Application Priority Rules (TLS SNI + dnsmasq nftset)"
+msgid "Match by category or single app via kernel TLS SNI DPI, dnsmasq nftset, and ports (per-app overrides category)."
 msgstr ""
 
 msgid "Scope"
@@ -1375,10 +1972,40 @@ msgstr ""
 msgid "Category"
 msgstr ""
 
+msgid "%s (%d · Q%d)"
+msgstr ""
+
 msgid "Application"
 msgstr ""
 
+msgid "[%s] %s (%d domains / %d ports)"
+msgstr ""
+
 msgid "Target Queue"
+msgstr ""
+
+msgid "Rewrite DSCP"
+msgstr ""
+
+msgid "Keep unchanged"
+msgstr ""
+
+msgid "ef (46 · Voice / Gaming)"
+msgstr ""
+
+msgid "cs6 (48 · Control)"
+msgstr ""
+
+msgid "cs5 (40 · Real-time Video)"
+msgstr ""
+
+msgid "af41 (34 · Video Meeting)"
+msgstr ""
+
+msgid "cs1 (8 · Background)"
+msgstr ""
+
+msgid "cs0 (0 · Clear / Default)"
 msgstr ""
 
 msgid "Custom Classification Rules (Supports IPv6 Suffix Mask & != Port Exclusion)"
@@ -1399,10 +2026,10 @@ msgstr ""
 msgid "Exempt Bulk"
 msgstr ""
 
-msgid "DPI Engine, OAF Signatures & Classification Rules"
+msgid "DPI Engine, App Catalog & Classification Rules"
 msgstr ""
 
-msgid "Configure kernel first-packet L7 DPI, live OpenAppFilter byte-offset/SNI rules, dynamic anti-bufferbloat protections, and custom IPv6-suffix / port-exclusion rules."
+msgid "Manage & apply the 302-app signature catalog (TLS SNI + dnsmasq nftset + ports), live OpenAppFilter byte-offset rules, dynamic anti-bufferbloat protections, and custom IPv6-suffix rules."
 msgstr ""
 
 msgid "No active per-flow hardware policer channels (all 160 slots free)."
@@ -1469,9 +2096,6 @@ msgid "WRED: %s · ECN: %s"
 msgstr ""
 
 msgid "l3_glb_ctrl: %s · Queues bound to curves: %d%s."
-msgstr ""
-
-msgid "unknown"
 msgstr ""
 
 msgid "WRED drop: %d · ECN mark: %d"
@@ -1729,9 +2353,6 @@ msgstr ""
 msgid "Component"
 msgstr ""
 
-msgid "Status"
-msgstr ""
-
 msgid "Description / Path"
 msgstr ""
 
@@ -1777,134 +2398,65 @@ msgstr ""
 msgid "Centrally manage RTL9617C L2TPv2 / PPTP ASIC tunnel offload, dialer stack diagnostics, and on-chip crypto engine status."
 msgstr ""
 
-msgid "TLS SNI"
+msgid "Control / DNS / ICMP"
 msgstr ""
 
-msgid "HTTP Host"
+msgid "Games / Voice / ACK"
 msgstr ""
 
-msgid "OAF Bytes"
+msgid "Interactive / Remote"
 msgstr ""
 
-msgid "Anti-BT DPI"
+msgid "Video / Web Fast"
 msgstr ""
 
-msgid "Port Sig"
+msgid "Web Balanced"
 msgstr ""
 
-msgid "Elephant"
+msgid "Default / Normal"
 msgstr ""
 
-msgid "PPS Guard"
+msgid "Elephant / CDN Bulk"
 msgstr ""
 
-msgid "Manual Pin"
+msgid "BT / P2P / Scavenger"
 msgstr ""
 
-msgid "Exempt"
+msgid "Supports native OAF byte-offset signatures (e.g. 00:33|01:66), TLS SNI / HTTP Host suffixes, URI literals, port ranges, and @Q0..@Q7 queue overrides. Hot-reloads atomically via RCU."
 msgstr ""
 
-msgid "Rule"
+msgid "Application Priority Rules (TLS SNI + dnsmasq nftset)"
 msgstr ""
 
-msgid "Default"
+msgid "DPI Engine, OAF Signatures & Classification Rules"
 msgstr ""
 
-msgid "%d active flows (%d%%)"
+msgid "Configure kernel first-packet L7 DPI, live OpenAppFilter byte-offset/SNI rules, dynamic anti-bufferbloat protections, and custom IPv6-suffix / port-exclusion rules."
 msgstr ""
 
-msgid "Unlimited (stats only)"
+msgid "Missing target ID"
 msgstr ""
 
-msgid "User Guide"
+msgid "Invalid app entry object"
 msgstr ""
 
-msgid "Guide"
+msgid "App name cannot be empty"
 msgstr ""
 
-msgid "Please enter a MAC address"
+msgid "No app ID specified for deletion"
 msgstr ""
 
-msgid "MAC address must be in xx:xx:xx:xx:xx:xx format"
+msgid "Import payload is too large (512 KB limit per import)"
 msgstr ""
 
-msgid "All-zero or broadcast MAC address is not allowed"
+msgid "No apps array or valid app object found in JSON"
 msgstr ""
 
-msgid "Multicast MAC address is not allowed"
+msgid "JSON root must be an object or an array of apps"
 msgstr ""
 
-msgid "Loading…"
+msgid "No valid app signatures parsed"
 msgstr ""
 
-msgid "Updated at %s"
-msgstr ""
-
-msgid "Read failed: %s"
-msgstr ""
-
-msgid "Resume refresh"
-msgstr ""
-
-msgid "Pause refresh"
-msgstr ""
-
-msgid "Applying QoS v2 rules returned error code: %s"
-msgstr ""
-
-msgid "Apply failed: %s"
-msgstr ""
-
-msgid "Apply Rules Now"
-msgstr ""
-
-msgid "RTL9617C Smart Hardware SQM v2 · First-Packet DPI + Full ASIC Offload"
-msgstr ""
-
-msgid "Running · %s"
-msgstr ""
-
-msgid "Clock-gated (power save)"
-msgstr ""
-
-msgid "Stopped"
-msgstr ""
-
-msgid "PE Clock %s / AXI %s"
-msgstr ""
-
-msgid "PE%d HW Offload · %s"
-msgstr ""
-
-msgid "PE switch failed: %s"
-msgstr ""
-
-msgid "Disable PE Offload"
-msgstr ""
-
-msgid "Enable PE Offload"
-msgstr ""
-
-msgid "PE Coprocessor Offload Feature"
-msgstr ""
-
-msgid "Core"
-msgstr ""
-
-msgid "Live Status"
-msgstr ""
-
-msgid "Toggle"
-msgstr ""
-
-msgid "PE FQ-CoDel Uplink Shaper (kbps, 0=unlimited):"
-msgstr ""
-
-msgid "Apply Shaping Parameters"
-msgstr ""
-
-msgid "PE Coprocessor Hardware Offload"
-msgstr ""
-
-msgid "Open PE Dashboard ↗"
+msgid "Replace import produced an empty result; cancelled to avoid clearing the catalog"
 msgstr ""

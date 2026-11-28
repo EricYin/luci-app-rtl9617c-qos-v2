@@ -31,11 +31,12 @@ var callApplyPresetRpc = decl('apply_preset', ['preset']);
 var callClearHostMibRpc = decl('clear_host_mib', ['mac']);
 var callClearDosFloodRpc = decl('clear_dos_flood', ['scope']);
 var callAppCatalogRpc = decl('app_catalog', null, false);
-var callAppCatalogFullRpc = decl('app_catalog_full');
+var callAppCatalogFullRpc = decl('app_catalog_full', ['offset', 'limit']);
 var callAppCatalogSaveAppRpc = decl('app_catalog_save_app', ['id', 'orig_id', 'name', 'cat', 'domains', 'tcp', 'udp']);
 var callAppCatalogDeleteAppRpc = decl('app_catalog_delete_app', ['id']);
 var callAppCatalogImportRpc = decl('app_catalog_import', ['format', 'mode', 'payload', 'default_cat', 'target_app_id', 'target_app_name']);
 var callAppCatalogResetRpc = decl('app_catalog_reset');
+var callApplyCatalogRulesRpc = decl('apply_catalog_rules', ['mode', 'match_type', 'target_id', 'cos']);
 
 var callHostHintsRpc = rpc.declare({
 	object: 'luci-rpc',
@@ -51,7 +52,7 @@ function ensureCss() {
 	document.head.appendChild(E('link', {
 		id: id,
 		rel: 'stylesheet',
-		href: L.resource('rtl9617c-qos-v2/common.css') + '?v=20261128a'
+		href: L.resource('rtl9617c-qos-v2/common.css') + '?v=20261128b'
 	}));
 }
 
@@ -279,6 +280,7 @@ return baseclass.extend({
 	callAppCatalogDeleteApp: callAppCatalogDeleteAppRpc,
 	callAppCatalogImport: callAppCatalogImportRpc,
 	callAppCatalogReset: callAppCatalogResetRpc,
+	callApplyCatalogRules: callApplyCatalogRulesRpc,
 	callHostHints: callHostHintsRpc,
 	ensureCss: ensureCss,
 	badge: badge,

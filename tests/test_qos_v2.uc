@@ -103,5 +103,24 @@ assert_true('dos_syn1024_safe_off', index(join('\n', dos_plan.dos_cmds), 'type s
 let hp_cmds = q.diff_hostpol_commands([], { 'aa:bb:cc:dd:ee:01': { mac: 'aa:bb:cc:dd:ee:01', ingress_kbps: 10000, egress_kbps: 50000 } }, [{ mac: 'aa:bb:cc:dd:ee:01', ingress_kbps: 10000, egress_kbps: 50000 }]);
 assert_eq('hostpol_add_cmd', hp_cmds[0], 'add aa:bb:cc:dd:ee:01 10000 50000');
 
+/* 7. App Signature Catalog CRUD, batch import, and UTF-8 Chinese DPI app_name preservation */
+let cat_sample = {
+	version: 'test-v2',
+	source: 'Test',
+	categories: [{ id: 'mobile_game', name: 'Mobile Games', default_cos: 6, desc: '', count: 1 }],
+	apps: [{ id: '12019', name: '王者荣耀', cat: 'mobile_game', domains: ['pvp.qq.com'], tcp: ['31003'], udp: ['17005'] }],
+	by_id: { '12019': { id: '12019', name: '王者荣耀', cat: 'mobile_game', domains: ['pvp.qq.com'], tcp: ['31003'], udp: ['17005'] } },
+	by_cat: { 'mobile_game': [{ id: '12019', name: '王者荣耀', cat: 'mobile_game', domains: ['pvp.qq.com'], tcp: ['31003'], udp: ['17005'] }] }
+};
+let dpi_cn = q.build_dpi_rules_payload(true, [{ enabled: '1', match_type: 'category', category: 'mobile_game', cos: '6' }], cat_sample, '', []);
+assert_true('dpi_utf8_cn_name', index(dpi_cn.payload, 'dom 6 cat_12019 王者荣耀 pvp.qq.com') >= 0);
+
+let imp_res = q.parse_batch_import('voice_meeting | 测试会议 | meet.test.cn;rtc.test.cn | 8801 | 8801-8810\n', { format: 'auto', mode: 'merge' }, cat_sample);
+assert_true('catalog_batch_import_ok', imp_res.ok === true && imp_res.added == 1 && imp_res.total_apps == 2);
+let up_res = q.upsert_catalog_app(imp_res.catalog_doc, { id: 'c_custom1', name: '自定义应用', cat: 'custom', domains: 'DOMAIN-SUFFIX,app.example.cn\n*.cdn.example.cn', tcp: '443', udp: '' }, '');
+assert_true('catalog_upsert_ok', up_res.ok === true && length(up_res.catalog_doc.apps) == 3);
+let del_res = q.delete_catalog_app(up_res.catalog_doc, 'c_custom1');
+assert_true('catalog_delete_ok', del_res.ok === true && length(del_res.catalog_doc.apps) == 2);
+
 print(`test_qos_v2: ${passed} passed, ${failed} failed\n`);
 exit(failed > 0 ? 1 : 0);

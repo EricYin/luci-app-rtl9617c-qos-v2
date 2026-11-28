@@ -157,6 +157,23 @@ function sanitize_token(text, max_len) {
 	return substr(clean, 0, max_len || 31);
 }
 
+function sanitize_app_name(text, max_bytes) {
+	let lim = max_bytes || 44;
+	let raw = trim('' + (text ?? ''));
+	let clean = replace(raw, /[[:cntrl:][:space:]]+/g, '_');
+	clean = replace(clean, /^_+|_+$/g, '');
+	if (clean == '')
+		return 'app';
+	if (length(clean) <= lim)
+		return clean;
+	/* Truncate at a valid UTF-8 codepoint boundary */
+	let cut = lim;
+	while (cut > 0 && (ord(clean, cut) & 0xc0) == 0x80)
+		cut--;
+	let out = substr(clean, 0, cut);
+	return out != '' ? out : 'app';
+}
+
 function is_valid_ipv6_bare(s) {
 	if (!s || index(s, ':') < 0 || index(s, ':::') >= 0 || index(s, '/') >= 0)
 		return false;
@@ -324,7 +341,7 @@ export function parse_oaf_config(text, default_cos) {
 		}
 
 		let aid = sanitize_token('oaf_' + hdr[1], 30);
-		let aname = sanitize_token(hdr[2], 46);
+		let aname = sanitize_app_name(hdr[2], 44);
 		let rest = trim(hdr[3]);
 
 		let block_matches = [];
@@ -520,7 +537,7 @@ export function build_dpi_rules_payload(enabled, app_sections, catalog, oaf_text
 
 		for (let app in matched) {
 			let aid = sanitize_token('cat_' + app.id, 30);
-			let aname = sanitize_token(app.name || app.id, 46);
+			let aname = sanitize_app_name(app.name || app.id, 44);
 			for (let dom in (app.domains || [])) {
 				let nd = hw.normalize_domain(dom);
 				if (nd == null || exists(dom_seen, nd) || dom_count >= 4000)
