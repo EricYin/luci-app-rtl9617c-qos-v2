@@ -65,6 +65,7 @@ const NETDEV_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,14}$/;
 const MAC_RE = /^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$/;
 const IPV4_PART_RE = /^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})(\/([0-9]{1,2}))?$/;
 const IPV6_PART_RE = /^([0-9a-fA-F:]+)(\/([0-9]{1,3}))?$/;
+const DOMAIN_CHARS_RE = /^[a-z0-9.-]+$/;
 
 export function te_dir() {
 	return getenv('RTL9617C_TE_DEBUGFS') || '/sys/kernel/debug/rtl9617c_te';
@@ -355,119 +356,140 @@ export function parse_te_flow(text) {
 		let s = trim(line);
 		if (s == '')
 			continue;
-		let dm = match(s, /^te_flow:\s*dev=(\S+)/);
-		if (dm != null) {
-			out.dev = dm[1];
-			continue;
-		}
-		let gm = match(s, /^group64_ready=([01])\s+group_cfg_depth=([01])/);
-		if (gm != null) {
-			out.group64_ready = (gm[1] == '1');
-			out.group_cfg_depth = (gm[2] == '1');
-			continue;
-		}
-		let sm = match(s, /^flow_slots=([0-9]+)\/([0-9]+)\s+group_slots=([0-9]+)\/([0-9]+)/);
-		if (sm != null) {
-			let raw_used = +sm[1];
-			let raw_total = +sm[2];
-			/* Kernel flow_slots bitmap (256 bits) pre-allocates 96 slots (160..255) for Host Policing. */
-			if (raw_total == 256 && raw_used >= 96) {
-				out.flow_slots_used = raw_used - 96;
-				out.flow_slots_total = 160;
-			} else {
-				out.flow_slots_used = raw_used;
-				out.flow_slots_total = raw_total;
-			}
-			out.group_slots_used = +sm[3];
-			out.group_slots_total = +sm[4];
-			continue;
-		}
-		let pw = match(s, /^pie_wred_port_en=\s*(.+)$/);
-		if (pw != null) {
-			out.pie_wred_port_en = split(trim(pw[1]), /\s+/);
-			out.wred_port_active = false;
-			for (let w in out.pie_wred_port_en) {
-				if (w != '00000000')
-					out.wred_port_active = true;
+		if (substr(s, 0, 5) == 'flow[') {
+			let fidx = match(s, /^flow\[\s*([0-9]+)\]/);
+			if (fidx != null && +fidx[1] < 160) {
+				let fm = match(s, /^flow\[\s*([0-9]+)\]\s+cir=([0-9]+)kbps\s+pir=([0-9]+)kbps\s+cbs=([0-9]+)\s+pbs=([0-9]+)/);
+				if (fm != null) {
+					push(out.flow_policers, {
+						slot: +fm[1],
+						cir_kbps: +fm[2],
+						pir_kbps: +fm[3],
+						cbs: +fm[4],
+						pbs: +fm[5]
+					});
+				}
 			}
 			continue;
 		}
-		let gc = match(s, /^l3_glb_ctrl=(0x[0-9a-fA-F]+)\s+\(wred_en=([01])\s+ecn=([01])\)/);
-		if (gc != null) {
-			out.l3_glb_ctrl = gc[1];
-			out.wred_hw_en = (gc[2] == '1');
-			out.wred_ecn_hw_en = (gc[3] == '1');
-			continue;
-		}
-		let wc = match(s, /^wred_ctrl=(0x[0-9a-fA-F]+)\s+\(fast_decay=([01])\s+weight=([0-9]+)\s+sel_worst=([01])\s+mark_ecn=([01])\s+arb_ecn=([01])\)/);
-		if (wc != null) {
-			out.wred_ctrl = wc[1];
-			out.wred_fast_decay = (wc[2] == '1');
-			out.wred_afgs_weight = +wc[3];
-			out.wred_sel_worst = (wc[4] == '1');
-			out.wred_mark_ecn_en = (wc[5] == '1');
-			out.arb_ip_ecn_en = (wc[6] == '1');
-			continue;
-		}
-		let pm = match(s, /^te_pm:\s*pkts=([0-9]+)\s+pol_drop=([0-9]+)\s+tail_drop=([0-9]+)\s+wred_y_drop=([0-9]+)\s+wred_g_drop=([0-9]+)\s+ce_mark=([0-9]+)/);
-		if (pm != null) {
-			out.te_pm = {
-				pkts: +pm[1],
-				pol_drop: +pm[2],
-				tail_drop: +pm[3],
-				wred_y_drop: +pm[4],
-				wred_g_drop: +pm[5],
-				ce_mark: +pm[6]
-			};
-			continue;
-		}
-		let af = match(s, /^wred_afgs=\s*(.+)$/);
-		if (af != null) {
-			out.wred_afgs = split(trim(af[1]), /\s+/);
-			continue;
-		}
-		let fm = match(s, /^flow\[\s*([0-9]+)\]\s+cir=([0-9]+)kbps\s+pir=([0-9]+)kbps\s+cbs=([0-9]+)\s+pbs=([0-9]+)/);
-		if (fm != null) {
-			let slot = +fm[1];
-			/* Slots 160..255 (0xA0..0xFF) are reserved by te_hostpol_init() for Host Policing. */
-			if (slot < 160) {
-				push(out.flow_policers, {
-					slot: slot,
-					cir_kbps: +fm[2],
-					pir_kbps: +fm[3],
-					cbs: +fm[4],
-					pbs: +fm[5]
+		if (substr(s, 0, 9) == 'wred-sel[') {
+			let wm = match(s, /^wred-sel\[\s*([0-9]+)\]\s+([0-9a-fA-F]+)\s+([0-9a-fA-F]+)\s+fields=([0-9,]+)/);
+			if (wm != null) {
+				push(out.wred_queues, {
+					queue: +wm[1],
+					w0: wm[2],
+					w1: wm[3],
+					fields: map(split(wm[4], ','), (v) => +v)
 				});
 			}
 			continue;
 		}
-		let gp = match(s, /^group\[\s*([0-9]+)\]\s+cir=([0-9]+)kbps\s+pir=([0-9]+)kbps\s+cbs=([0-9]+)\s+pbs=([0-9]+)/);
-		if (gp != null) {
-			push(out.group_policers, {
-				slot: +gp[1],
-				group: +gp[1],
-				cir_kbps: +gp[2],
-				pir_kbps: +gp[3],
-				cbs: +gp[4],
-				pbs: +gp[5]
-			});
+		if (substr(s, 0, 6) == 'group[') {
+			let gp = match(s, /^group\[\s*([0-9]+)\]\s+cir=([0-9]+)kbps\s+pir=([0-9]+)kbps\s+cbs=([0-9]+)\s+pbs=([0-9]+)/);
+			if (gp != null) {
+				push(out.group_policers, {
+					slot: +gp[1],
+					group: +gp[1],
+					cir_kbps: +gp[2],
+					pir_kbps: +gp[3],
+					cbs: +gp[4],
+					pbs: +gp[5]
+				});
+			}
 			continue;
 		}
-		let wm = match(s, /^wred-sel\[\s*([0-9]+)\]\s+([0-9a-fA-F]+)\s+([0-9a-fA-F]+)\s+fields=([0-9,]+)/);
-		if (wm != null) {
-			push(out.wred_queues, {
-				queue: +wm[1],
-				w0: wm[2],
-				w1: wm[3],
-				fields: map(split(wm[4], ','), (v) => +v)
-			});
+		if (substr(s, 0, 8) == 'te_flow:') {
+			let dm = match(s, /^te_flow:\s*dev=(\S+)/);
+			if (dm != null)
+				out.dev = dm[1];
 			continue;
 		}
-		let dosm = match(s, /^dos_enabled=([01])\s+dos_flood_l3=([0-9]+)\s+dos_flood_l2=([0-9]+)/);
-		if (dosm != null) {
-			out.dos_enabled = (dosm[1] == '1');
-			out.dos_flood_l3 = +dosm[2];
-			out.dos_flood_l2 = +dosm[3];
+		if (substr(s, 0, 14) == 'group64_ready=') {
+			let gm = match(s, /^group64_ready=([01])\s+group_cfg_depth=([01])/);
+			if (gm != null) {
+				out.group64_ready = (gm[1] == '1');
+				out.group_cfg_depth = (gm[2] == '1');
+			}
+			continue;
+		}
+		if (substr(s, 0, 11) == 'flow_slots=') {
+			let sm = match(s, /^flow_slots=([0-9]+)\/([0-9]+)\s+group_slots=([0-9]+)\/([0-9]+)/);
+			if (sm != null) {
+				let raw_used = +sm[1];
+				let raw_total = +sm[2];
+				/* Kernel flow_slots bitmap (256 bits) pre-allocates 96 slots (160..255) for Host Policing. */
+				if (raw_total == 256 && raw_used >= 96) {
+					out.flow_slots_used = raw_used - 96;
+					out.flow_slots_total = 160;
+				} else {
+					out.flow_slots_used = raw_used;
+					out.flow_slots_total = raw_total;
+				}
+				out.group_slots_used = +sm[3];
+				out.group_slots_total = +sm[4];
+			}
+			continue;
+		}
+		if (substr(s, 0, 17) == 'pie_wred_port_en=') {
+			let pw = match(s, /^pie_wred_port_en=\s*(.+)$/);
+			if (pw != null) {
+				out.pie_wred_port_en = split(trim(pw[1]), /\s+/);
+				out.wred_port_active = false;
+				for (let w in out.pie_wred_port_en) {
+					if (w != '00000000')
+						out.wred_port_active = true;
+				}
+			}
+			continue;
+		}
+		if (substr(s, 0, 12) == 'l3_glb_ctrl=') {
+			let gc = match(s, /^l3_glb_ctrl=(0x[0-9a-fA-F]+)\s+\(wred_en=([01])\s+ecn=([01])\)/);
+			if (gc != null) {
+				out.l3_glb_ctrl = gc[1];
+				out.wred_hw_en = (gc[2] == '1');
+				out.wred_ecn_hw_en = (gc[3] == '1');
+			}
+			continue;
+		}
+		if (substr(s, 0, 10) == 'wred_ctrl=') {
+			let wc = match(s, /^wred_ctrl=(0x[0-9a-fA-F]+)\s+\(fast_decay=([01])\s+weight=([0-9]+)\s+sel_worst=([01])\s+mark_ecn=([01])\s+arb_ecn=([01])\)/);
+			if (wc != null) {
+				out.wred_ctrl = wc[1];
+				out.wred_fast_decay = (wc[2] == '1');
+				out.wred_afgs_weight = +wc[3];
+				out.wred_sel_worst = (wc[4] == '1');
+				out.wred_mark_ecn_en = (wc[5] == '1');
+				out.arb_ip_ecn_en = (wc[6] == '1');
+			}
+			continue;
+		}
+		if (substr(s, 0, 6) == 'te_pm:') {
+			let pm = match(s, /^te_pm:\s*pkts=([0-9]+)\s+pol_drop=([0-9]+)\s+tail_drop=([0-9]+)\s+wred_y_drop=([0-9]+)\s+wred_g_drop=([0-9]+)\s+ce_mark=([0-9]+)/);
+			if (pm != null) {
+				out.te_pm = {
+					pkts: +pm[1],
+					pol_drop: +pm[2],
+					tail_drop: +pm[3],
+					wred_y_drop: +pm[4],
+					wred_g_drop: +pm[5],
+					ce_mark: +pm[6]
+				};
+			}
+			continue;
+		}
+		if (substr(s, 0, 10) == 'wred_afgs=') {
+			let af = match(s, /^wred_afgs=\s*(.+)$/);
+			if (af != null)
+				out.wred_afgs = split(trim(af[1]), /\s+/);
+			continue;
+		}
+		if (substr(s, 0, 12) == 'dos_enabled=') {
+			let dosm = match(s, /^dos_enabled=([01])\s+dos_flood_l3=([0-9]+)\s+dos_flood_l2=([0-9]+)/);
+			if (dosm != null) {
+				out.dos_enabled = (dosm[1] == '1');
+				out.dos_flood_l3 = +dosm[2];
+				out.dos_flood_l2 = +dosm[3];
+			}
 		}
 	}
 
@@ -495,43 +517,53 @@ export function parse_dos(text) {
 		let s = trim(line);
 		if (s == '')
 			continue;
-		let l3f = match(s, /^l3_flood=([^ \t]+)\s+count=([0-9]+)/);
-		if (l3f != null) {
-			out.l3_flood_raw = l3f[1];
-			out.l3_flood_count = +l3f[2];
+		if (substr(s, 0, 1) == '[') {
+			let tm = match(s, /^\[\s*([0-9]+)\]\s+([^ \t]+)\s+l3_en=([01])\s+l3_pol=([^ \t]+)(\s+l3_th=([^ \t]+))?\s+l2_en=([01])(\s+l2_th=([^ \t]+))?(\s+l3_act=([^ \t]+)\s+l2_act=([^ \t]+))?/);
+			if (tm != null) {
+				push(out.types, {
+					idx: +tm[1],
+					name: tm[2],
+					l3_en: (tm[3] == '1'),
+					l3_pol: tm[4],
+					l3_th: tm[6] || null,
+					l2_en: (tm[7] == '1'),
+					l2_th: tm[9] || null,
+					l3_act: tm[11] || 'drop',
+					l2_act: tm[12] || 'drop'
+				});
+			}
 			continue;
 		}
-		let l2f = match(s, /^l2_flood=([^ \t]+)\s+count=([0-9]+)/);
-		if (l2f != null) {
-			out.l2_flood_raw = l2f[1];
-			out.l2_flood_count = +l2f[2];
+		if (substr(s, 0, 9) == 'l3_flood=') {
+			let l3f = match(s, /^l3_flood=([^ \t]+)\s+count=([0-9]+)/);
+			if (l3f != null) {
+				out.l3_flood_raw = l3f[1];
+				out.l3_flood_count = +l3f[2];
+			}
 			continue;
 		}
-		let te = match(s, /^l3_type_en=([^ \t]+)\s+l2_type_en=([^ \t]+)/);
-		if (te != null) {
-			out.l3_type_en = te[1];
-			out.l2_type_en = te[2];
+		if (substr(s, 0, 9) == 'l2_flood=') {
+			let l2f = match(s, /^l2_flood=([^ \t]+)\s+count=([0-9]+)/);
+			if (l2f != null) {
+				out.l2_flood_raw = l2f[1];
+				out.l2_flood_count = +l2f[2];
+			}
 			continue;
 		}
-		let pm = match(s, /^l3_port_mask=([^ \t]+)\s+l2_port_mask=([^ \t]+)/);
-		if (pm != null) {
-			out.l3_port_mask = pm[1];
-			out.l2_port_mask = pm[2];
+		if (substr(s, 0, 11) == 'l3_type_en=') {
+			let te = match(s, /^l3_type_en=([^ \t]+)\s+l2_type_en=([^ \t]+)/);
+			if (te != null) {
+				out.l3_type_en = te[1];
+				out.l2_type_en = te[2];
+			}
 			continue;
 		}
-		let tm = match(s, /^\[\s*([0-9]+)\]\s+([^ \t]+)\s+l3_en=([01])\s+l3_pol=([^ \t]+)(\s+l3_th=([^ \t]+))?\s+l2_en=([01])(\s+l2_th=([^ \t]+))?(\s+l3_act=([^ \t]+)\s+l2_act=([^ \t]+))?/);
-		if (tm != null) {
-			push(out.types, {
-				idx: +tm[1],
-				name: tm[2],
-				l3_en: (tm[3] == '1'),
-				l3_pol: tm[4],
-				l3_th: tm[6] || null,
-				l2_en: (tm[7] == '1'),
-				l2_th: tm[9] || null,
-				l3_act: tm[11] || 'drop',
-				l2_act: tm[12] || 'drop'
-			});
+		if (substr(s, 0, 13) == 'l3_port_mask=') {
+			let pm = match(s, /^l3_port_mask=([^ \t]+)\s+l2_port_mask=([^ \t]+)/);
+			if (pm != null) {
+				out.l3_port_mask = pm[1];
+				out.l2_port_mask = pm[2];
+			}
 		}
 	}
 
@@ -664,22 +696,37 @@ export function normalize_domain(raw) {
 	let s = lc(trim('' + raw));
 	if (s == '')
 		return null;
-	let rule_m = match(s, /^(domain-suffix|domain|host-suffix|host)\s*,\s*([^, \t\r\n#]+)/);
-	if (rule_m != null)
-		s = trim(rule_m[2]);
-	s = replace(s, /^[a-z][a-z0-9+.-]*:\/\//, '');
+	if (index(s, ',') >= 0) {
+		let rule_m = match(s, /^(domain-suffix|domain|host-suffix|host)\s*,\s*([^, \t\r\n#]+)/);
+		if (rule_m != null)
+			s = trim(rule_m[2]);
+	}
+	if (index(s, '://') >= 0)
+		s = replace(s, /^[a-z][a-z0-9+.-]*:\/\//, '');
 	let slash = index(s, '/');
 	if (slash >= 0)
 		s = substr(s, 0, slash);
 	let colon = index(s, ':');
 	if (colon >= 0)
 		s = substr(s, 0, colon);
-	s = replace(s, /^(\+\.|\*\.|\.+)/, '');
-	s = replace(s, /\.+$/, '');
-	if (length(s) < 3 || length(s) > 253 || index(s, '.') < 0)
+	let c0 = substr(s, 0, 1);
+	if (c0 == '+' || c0 == '*' || c0 == '.')
+		s = replace(s, /^(\+\.|\*\.|\.+)/, '');
+	if (substr(s, -1) == '.')
+		s = replace(s, /\.+$/, '');
+	let slen = length(s);
+	if (slen < 3 || slen > 253 || index(s, '.') < 0 || index(s, '..') >= 0)
 		return null;
-	if (!match(s, /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/))
+	if (!match(s, DOMAIN_CHARS_RE))
 		return null;
+	let labels = split(s, '.');
+	if (length(labels) < 2)
+		return null;
+	for (let lbl in labels) {
+		let l = length(lbl);
+		if (l < 1 || l > 63 || substr(lbl, 0, 1) == '-' || substr(lbl, -1) == '-')
+			return null;
+	}
 	return s;
 };
 
@@ -2176,6 +2223,53 @@ export function build_wred_commands(enabled, global_sec) {
 		push(cmds, `pie ${i} 0xffffffff`);
 	push(cmds, `wred-ctrl 1 ${ecn_en}`);
 	return cmds;
+};
+
+export function wred_matches_live(parsed, enabled, global_sec) {
+	if (!parsed || !parsed.available)
+		return false;
+	global_sec = global_sec || {};
+	let want_wred = enabled && is_truthy(global_sec.wred_enabled ?? '0');
+	if (!want_wred)
+		return !parsed.wred_hw_en && !parsed.wred_port_active && length(parsed.wred_queues || []) == 0;
+
+	let prof = parse_uint(global_sec.wred_profile ?? '1', 1, 31) ?? 1;
+	let want_ecn = is_truthy(global_sec.wred_ecn ?? '0');
+	let max_q = parse_uint(global_sec.wred_queues ?? '64', 1, 64) ?? 64;
+
+	if (!parsed.wred_hw_en || parsed.wred_ecn_hw_en != want_ecn)
+		return false;
+	if (parsed.wred_fast_decay !== false || parsed.wred_afgs_weight !== 2 || parsed.wred_sel_worst !== true)
+		return false;
+	let pie = parsed.pie_wred_port_en || [];
+	if (length(pie) != 4)
+		return false;
+	for (let w in pie) {
+		if (lc('' + w) != 'ffffffff')
+			return false;
+	}
+
+	let qmap = {};
+	for (let row in (parsed.wred_queues || []))
+		qmap[row.queue] = row.fields || [];
+	for (let q = 0; q < max_q; q++) {
+		let f = qmap[q];
+		if (!f || length(f) < 8)
+			return false;
+		let q_prof = prof;
+		let q_bulk = prof;
+		if (prof <= 3) {
+			let bank_off = (q < 16) ? 0 : ((q < 24) ? 3 : 6);
+			let bulk_idx = (prof < 3) ? (prof + 1) : 3;
+			q_prof = bank_off + prof;
+			q_bulk = bank_off + bulk_idx;
+		}
+		if (f[0] != q_bulk || f[1] != q_bulk ||
+		    f[2] != q_prof || f[3] != q_prof || f[4] != q_prof ||
+		    f[5] != 0 || f[6] != 0 || f[7] != 0)
+			return false;
+	}
+	return true;
 };
 
 export function build_mirror_commands(enabled, global_sec) {

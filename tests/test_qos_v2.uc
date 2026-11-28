@@ -122,5 +122,47 @@ assert_true('catalog_upsert_ok', up_res.ok === true && length(up_res.catalog_doc
 let del_res = q.delete_catalog_app(up_res.catalog_doc, 'c_custom1');
 assert_true('catalog_delete_ok', del_res.ok === true && length(del_res.catalog_doc.apps) == 2);
 
+/* 8. Fast domain normalizer, te_flow prefix parser, and WRED idempotency matcher */
+assert_eq('dom_basic', q.normalize_domain('GAME.SteamPowered.COM.'), 'game.steampowered.com');
+assert_eq('dom_clash', q.normalize_domain('DOMAIN-SUFFIX,*.pvp.qq.com'), 'pvp.qq.com');
+assert_eq('dom_url', q.normalize_domain('https://api.example.com:8443/v1'), 'api.example.com');
+assert_eq('dom_short', q.normalize_domain('a.b'), 'a.b');
+assert_eq('dom_bad_dash', q.normalize_domain('-bad.example.com'), null);
+assert_eq('dom_bad_dash2', q.normalize_domain('bad-.example.com'), null);
+assert_eq('dom_bad_dots', q.normalize_domain('a..b.com'), null);
+assert_eq('dom_bad_char', q.normalize_domain('bad_host.example.com'), null);
+assert_eq('dom_ok_63', q.normalize_domain('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.com'), 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.com');
+assert_eq('dom_bad_64', q.normalize_domain('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.com'), null);
+
+let tf_lines = [
+	'te_flow: dev=4f4300000.ethernet',
+	'group64_ready=1 group_cfg_depth=0',
+	'flow_slots=97/256 group_slots=1/64',
+	'pie_wred_port_en= ffffffff ffffffff ffffffff ffffffff',
+	'l3_glb_ctrl=0x0000000c (wred_en=1 ecn=0)',
+	'wred_ctrl=0x00000120 (fast_decay=0 weight=2 sel_worst=1 mark_ecn=0 arb_ecn=0)',
+	'te_pm: pkts=100 pol_drop=1 tail_drop=2 wred_y_drop=3 wred_g_drop=4 ce_mark=5',
+	'flow[5] cir=10000kbps pir=20000kbps cbs=2048 pbs=4095',
+	'flow[160] cir=32768523kbps pir=32768523kbps cbs=4095 pbs=4095',
+	'group[2] cir=5000kbps pir=10000kbps cbs=1024 pbs=2048'
+];
+for (let qid = 0; qid < 64; qid++) {
+	let off = (qid < 16) ? 0 : ((qid < 24) ? 3 : 6);
+	let b = off + 2;
+	let p = off + 1;
+	push(tf_lines, `wred-sel[${qid}] 00000000 00000000 fields=${b},${b},${p},${p},${p},0,0,0`);
+}
+push(tf_lines, 'dos_enabled=1 dos_flood_l3=12 dos_flood_l2=3');
+let tf_parsed = q.parse_te_flow(join('\n', tf_lines));
+assert_eq('tf_flow_slots', tf_parsed.flow_slots_used, 1);
+assert_eq('tf_flow_len', length(tf_parsed.flow_policers), 1);
+assert_eq('tf_group_len', length(tf_parsed.group_policers), 1);
+assert_eq('tf_wred_len', length(tf_parsed.wred_queues), 64);
+assert_eq('tf_dos_en', tf_parsed.dos_enabled, true);
+assert_eq('wred_match_yes', q.wred_matches_live(tf_parsed, true, { wred_enabled: '1', wred_profile: '1', wred_ecn: '0' }), true);
+assert_eq('wred_match_no_prof', q.wred_matches_live(tf_parsed, true, { wred_enabled: '1', wred_profile: '2', wred_ecn: '0' }), false);
+assert_eq('wred_match_no_ecn', q.wred_matches_live(tf_parsed, true, { wred_enabled: '1', wred_profile: '1', wred_ecn: '1' }), false);
+assert_eq('wred_match_no_off', q.wred_matches_live(tf_parsed, false, { wred_enabled: '1' }), false);
+
 print(`test_qos_v2: ${passed} passed, ${failed} failed\n`);
 exit(failed > 0 ? 1 : 0);

@@ -104,7 +104,9 @@ function inspect_ni_ports() {
 			continue;
 		}
 		let qdisc = trim(read_cmd_output(`${tc} -s qdisc show dev ${port.device}`));
-		let flt = trim(read_cmd_output(`${tc} -s filter show dev ${port.device} ingress`));
+		let flt = index(qdisc, 'clsact') >= 0
+			? trim(read_cmd_output(`${tc} -s filter show dev ${port.device} ingress`))
+			: '';
 		port.qdisc_raw = qdisc;
 		port.ingress_raw = flt;
 
@@ -583,7 +585,7 @@ const methods = {
 				ctx.set('rtl9617c_qos_v2', sid, 'egress_kbps', '' + egr);
 			}
 			ctx.commit('rtl9617c_qos_v2');
-			let rc = system(['/usr/libexec/rtl9617c-qos-v2-apply', 'apply']);
+			let rc = system(['/usr/libexec/rtl9617c-qos-v2-apply', 'hostpol-only']);
 			return { ok: rc == 0, code: rc, mac };
 		}
 	},
@@ -636,6 +638,7 @@ const methods = {
 
 			let ctx = cursor();
 			ctx.load('rtl9617c_qos_v2');
+			let was_enabled = qos.is_truthy(ctx.get('rtl9617c_qos_v2', 'global', 'enabled') ?? '1');
 			if (ctx.get('rtl9617c_qos_v2', 'global') == null)
 				ctx.set('rtl9617c_qos_v2', 'global', 'global');
 			ctx.set('rtl9617c_qos_v2', 'global', 'enabled', '1');
@@ -661,7 +664,7 @@ const methods = {
 				}
 			}
 			ctx.commit('rtl9617c_qos_v2');
-			let rc = system(['/usr/libexec/rtl9617c-qos-v2-apply', 'apply']);
+			let rc = system(['/usr/libexec/rtl9617c-qos-v2-apply', was_enabled ? 'ports-only' : 'apply']);
 			return { ok: rc == 0, code: rc, preset: pid, strict_bands: strict_n };
 		}
 	},

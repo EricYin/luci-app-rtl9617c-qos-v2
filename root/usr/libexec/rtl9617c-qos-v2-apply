@@ -86,7 +86,7 @@ function ensure_conntrack_acct() {
 }
 
 /* --- 1. Kernel First-Packet DPI Module Configuration & Rules --- */
-function apply_dpi(enabled, dpi_sec, global_sec, app_sections, console_sections) {
+function apply_dpi(enabled, dpi_sec, global_sec, app_sections, console_sections, catalog) {
 	dpi_sec = dpi_sec || {};
 	global_sec = global_sec || {};
 	let cfg_path = qos.dpi_proc_file('config');
@@ -136,7 +136,8 @@ function apply_dpi(enabled, dpi_sec, global_sec, app_sections, console_sections)
 	}
 
 	let oaf_loaded = qos.load_oaf_text();
-	let catalog = dpi_en ? qos.load_app_catalog() : null;
+	if (dpi_en && catalog == null)
+		catalog = qos.load_app_catalog();
 	let compiled = qos.build_dpi_rules_payload(dpi_en, app_sections, catalog, oaf_loaded.text, exempt_ips);
 	for (let w in compiled.warnings)
 		log_warn('OAF: ' + w);
@@ -293,7 +294,8 @@ function apply_policers_and_wred(enabled, global_sec, flow_policers, group_polic
 	let cmds = [...flow_plan.cmds, ...grp_plan.cmds];
 	let had_wred = length(parsed.wred_queues || []) > 0 || parsed.wred_hw_en || parsed.wred_port_active;
 	let want_wred = enabled && qos.is_truthy((global_sec || {}).wred_enabled ?? '0');
-	if (want_wred || had_wred) {
+	let wred_synced = !getenv('RTL9617C_DRY_RUN') && qos.wred_matches_live(parsed, enabled, global_sec);
+	if (!wred_synced && (want_wred || had_wred)) {
 		for (let c in qos.build_wred_commands(enabled, global_sec))
 			push(cmds, c);
 	}
@@ -417,9 +419,10 @@ function ensure_fw4_include(want_include) {
 	}
 }
 
-function apply_nftables(enabled, classify_sections, global_sec, app_sections, dpi_sec, console_sections) {
+function apply_nftables(enabled, classify_sections, global_sec, app_sections, dpi_sec, console_sections, catalog) {
 	let nft_out_path = getenv('RTL9617C_NFT_OUT') || qos.NFT_INCLUDE_PATH;
-	let catalog = (enabled && length(app_sections || []) > 0) ? qos.load_app_catalog() : null;
+	if (enabled && length(app_sections || []) > 0 && catalog == null)
+		catalog = qos.load_app_catalog();
 	let gen = qos.build_nft_rules_v2(enabled, classify_sections, global_sec, app_sections, catalog, dpi_sec, console_sections);
 	for (let w in gen.warnings)
 		log_warn(w);
@@ -438,37 +441,41 @@ function apply_nftables(enabled, classify_sections, global_sec, app_sections, dp
 		}
 	}
 
-	let tmp_path = nft_out_path + '.tmp';
-	if (writefile(tmp_path, gen.content) != null) {
-		chmod(tmp_path, 0644);
-		if (!rename(tmp_path, nft_out_path)) {
-			unlink(tmp_path);
-			return 1;
+	if (!getenv('RTL9617C_DRY_RUN') && readfile(nft_out_path) != gen.content) {
+		let tmp_path = nft_out_path + '.tmp';
+		if (writefile(tmp_path, gen.content) != null) {
+			chmod(tmp_path, 0644);
+			if (!rename(tmp_path, nft_out_path)) {
+				unlink(tmp_path);
+				return 1;
+			}
 		}
 	}
 
 	if (!getenv('RTL9617C_SKIP_FW_RELOAD') && !getenv('RTL9617C_DRY_RUN') && nft) {
-		system([nft, 'add', 'table', 'inet', 'fw4']);
-		system([nft, 'destroy', 'chain', 'inet', 'fw4', 'rtl9617c_qos_v2_mangle']);
-		if (gen.rule_count > 0) {
-			let apply_path = '/tmp/.rtl9617c-qos-v2-nft-apply';
-			if (writefile(apply_path, 'table inet fw4 {\n' + gen.content + '}\n') != null) {
-				let rc = system([nft, '-f', apply_path]);
-				unlink(apply_path);
-				if (rc != 0) {
-					log_warn('failed to load rtl9617c_qos_v2_mangle into table inet fw4');
-					return 1;
-				}
-			}
-		}
+		let batch = [
+			'add table inet fw4',
+			'destroy chain inet fw4 rtl9617c_qos_v2_mangle'
+		];
 		let active_map = {};
 		for (let c in (gen.active_cos_sets || []))
 			active_map['' + c] = true;
 		for (let c = 0; c <= qos.COS_MAX; c++) {
 			if (exists(active_map, '' + c))
 				continue;
-			system([nft, 'destroy', 'set', 'inet', 'fw4', `rtl9617c_qos_v2_app_c${c}_v4`]);
-			system([nft, 'destroy', 'set', 'inet', 'fw4', `rtl9617c_qos_v2_app_c${c}_v6`]);
+			push(batch, `destroy set inet fw4 rtl9617c_qos_v2_app_c${c}_v4`);
+			push(batch, `destroy set inet fw4 rtl9617c_qos_v2_app_c${c}_v6`);
+		}
+		if (gen.rule_count > 0)
+			push(batch, 'table inet fw4 {\n' + gen.content + '}');
+		let apply_path = '/tmp/.rtl9617c-qos-v2-nft-apply';
+		if (writefile(apply_path, join('\n', batch) + '\n') != null) {
+			let rc = system([nft, '-f', apply_path]);
+			unlink(apply_path);
+			if (rc != 0) {
+				log_warn('failed to load rtl9617c_qos_v2_mangle into table inet fw4');
+				return 1;
+			}
 		}
 	}
 	apply_dnsmasq_nftset(gen.dnsmasq_conf);
@@ -478,6 +485,26 @@ function apply_nftables(enabled, classify_sections, global_sec, app_sections, dp
 	ensure_fw4_include(want_gate);
 	apply_fw4_dpi_gate(want_gate);
 	return 0;
+}
+
+function port_root_matches(qdisc_out, plan) {
+	if (!qdisc_out || !plan || !plan.root_cmd)
+		return false;
+	if (plan.egress_mode != 'ets' && plan.egress_mode != 'sp')
+		return false;
+	let cmd = plan.root_cmd;
+	let expect = 'bands 8';
+	let strict_idx = index(cmd, 'strict');
+	let strict_n = (strict_idx >= 0 && strict_idx + 1 < length(cmd)) ? +cmd[strict_idx + 1] : 0;
+	if (strict_n > 0)
+		expect += ` strict ${strict_n}`;
+	let q_idx = index(cmd, 'quanta');
+	let p_idx = index(cmd, 'priomap');
+	if (q_idx >= 0 && p_idx > q_idx)
+		expect += ' quanta ' + join(' ', slice(cmd, q_idx + 1, p_idx));
+	if (p_idx >= 0)
+		expect += ' priomap ' + join(' ', slice(cmd, p_idx + 1));
+	return match(qdisc_out, /qdisc ets 1: root /) != null && index(qdisc_out, expect) >= 0;
 }
 
 function apply_single_port(sec, live_only) {
@@ -493,10 +520,12 @@ function apply_single_port(sec, live_only) {
 	let errors = 0;
 
 	if (plan.root_cmd != null) {
-		if (has_managed_root)
-			run_cmd(tc_with_bin(['tc', 'qdisc', 'del', 'dev', dev, 'root']), true);
-		if (run_cmd(tc_with_bin(plan.root_cmd), false) != 0)
-			errors++;
+		if (!port_root_matches(qdisc_out, plan)) {
+			if (has_managed_root)
+				run_cmd(tc_with_bin(['tc', 'qdisc', 'del', 'dev', dev, 'root']), true);
+			if (run_cmd(tc_with_bin(plan.root_cmd), false) != 0)
+				errors++;
+		}
 	} else if (has_managed_root) {
 		run_cmd(tc_with_bin(['tc', 'qdisc', 'del', 'dev', dev, 'root']), true);
 	}
@@ -574,37 +603,43 @@ let rc = 0;
 
 if (mode == 'apply') {
 	ensure_conntrack_acct();
-	rc += apply_dpi(cfg.enabled, cfg.dpi_sec, cfg.global_sec, cfg.app_rules, cfg.consoles);
+	let shared_catalog = (cfg.enabled && (qos.is_truthy(cfg.dpi_sec.enabled ?? '1') || length(cfg.app_rules) > 0))
+		? qos.load_app_catalog() : null;
+	rc += apply_dpi(cfg.enabled, cfg.dpi_sec, cfg.global_sec, cfg.app_rules, cfg.consoles, shared_catalog);
 	rc += apply_hostpol(cfg.enabled, cfg.hosts);
 	rc += apply_dos(cfg.enabled, cfg.global_sec);
 	rc += apply_policers_and_wred(cfg.enabled, cfg.global_sec, cfg.flow_policers, cfg.group_policers);
 	rc += apply_mirror(cfg.enabled, cfg.global_sec);
 	rc += apply_tx_offload(cfg.enabled, cfg.global_sec);
-	rc += apply_nftables(cfg.enabled, cfg.classifies, cfg.global_sec, cfg.app_rules, cfg.dpi_sec, cfg.consoles);
+	rc += apply_nftables(cfg.enabled, cfg.classifies, cfg.global_sec, cfg.app_rules, cfg.dpi_sec, cfg.consoles, shared_catalog);
 	rc += apply_ports(cfg.enabled, cfg.ports, null);
 } else if (mode == 'nft-only') {
-	rc += apply_nftables(cfg.enabled, cfg.classifies, cfg.global_sec, cfg.app_rules, cfg.dpi_sec, cfg.consoles);
+	rc += apply_nftables(cfg.enabled, cfg.classifies, cfg.global_sec, cfg.app_rules, cfg.dpi_sec, cfg.consoles, null);
 } else if (mode == 'gate-only') {
 	let want_gate = cfg.enabled && qos.is_truthy((cfg.dpi_sec || {}).enabled ?? '1') &&
 			qos.is_truthy((cfg.dpi_sec || {}).delay_offload ?? '1');
 	rc += apply_fw4_dpi_gate(want_gate);
 } else if (mode == 'dpi-only') {
-	rc += apply_dpi(cfg.enabled, cfg.dpi_sec, cfg.global_sec, cfg.app_rules, cfg.consoles);
+	rc += apply_dpi(cfg.enabled, cfg.dpi_sec, cfg.global_sec, cfg.app_rules, cfg.consoles, null);
+} else if (mode == 'ports-only') {
+	rc += apply_ports(cfg.enabled, cfg.ports, null);
+} else if (mode == 'hostpol-only') {
+	rc += apply_hostpol(cfg.enabled, cfg.hosts);
 } else if (mode == 'stop') {
-	rc += apply_dpi(false, {}, {}, [], []);
+	rc += apply_dpi(false, {}, {}, [], [], null);
 	rc += apply_hostpol(false, []);
 	rc += apply_dos(false, {});
 	rc += apply_policers_and_wred(false, {}, [], []);
 	rc += apply_mirror(false, {});
 	rc += apply_tx_offload(false, cfg.global_sec);
-	rc += apply_nftables(false, [], {}, [], {}, []);
+	rc += apply_nftables(false, [], {}, [], {}, [], null);
 	rc += apply_ports(false, [], null);
 } else if (mode == 'iface') {
 	if (!target_dev || !qos.valid_netdev_name(target_dev))
 		exit(1);
 	rc += apply_ports(cfg.enabled, cfg.ports, target_dev);
 } else {
-	warn('usage: rtl9617c-qos-v2-apply [apply|stop|nft-only|dpi-only|iface <dev>]\n');
+	warn('usage: rtl9617c-qos-v2-apply [apply|stop|nft-only|dpi-only|gate-only|ports-only|hostpol-only|iface <dev>]\n');
 	exit(2);
 }
 
