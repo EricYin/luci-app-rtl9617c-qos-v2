@@ -28,6 +28,19 @@
 }
 html[data-vt-look-theme] .rtlqos,
 html[data-vt-look-theme] .rq-cat-modal { --rq-border-soft: var(--v-line); }
+html[data-argon-mode] .rtlqos,
+html[data-argon-mode] .rq-cat-modal {
+	--rq-border: var(--border-color, #e2e8f0);
+	--rq-border-2: var(--control-border, #d5dce6);
+	--rq-border-soft: rgba(50, 50, 93, .08);
+	--rq-shadow: 0 2px 10px rgba(20, 32, 60, .05), 0 1px 2px rgba(20, 32, 60, .03);
+	--rq-btn-bg: #ffffff;
+	--rq-btn-hover: #f6f9fc;
+	--rq-btn-text: var(--text-strong, #32325d);
+	--rq-btn-border: #d5dce6;
+	--rq-thead-bg: #f8fafc;
+	--rq-row-hover: #f6f9fc;
+}
 .rtlqos *, .rtlqos *::before, .rtlqos *::after,
 .rq-cat-modal *, .rq-cat-modal *::before, .rq-cat-modal *::after { box-sizing: border-box; }
 
@@ -43,6 +56,17 @@ html[data-vt-look-theme] .rq-cat-modal { --rq-border-soft: var(--v-line); }
 		--rq-text: var(--v-text, var(--text-strong, #e6e6e6));
 		--rq-shadow: var(--v-shadow, var(--section-shadow, 0 3px 12px rgba(0, 0, 0, .35)));
 	}
+	html[data-argon-mode="normal"] .rtlqos,
+	html[data-argon-mode="normal"] .rq-cat-modal {
+		--rq-border-soft: rgba(255, 255, 255, .08);
+		--rq-shadow: 0 2px 12px rgba(0, 0, 0, .35);
+		--rq-btn-bg: #2f3136;
+		--rq-btn-hover: #3a3d45;
+		--rq-btn-text: var(--text-strong, #e6e6e6);
+		--rq-btn-border: #4a4d55;
+		--rq-thead-bg: #2b2d30;
+		--rq-row-hover: rgba(255, 255, 255, .035);
+	}
 }
 :root[data-darkmode="true"] .rtlqos,
 :root[data-darkmode="true"] .rq-cat-modal,
@@ -57,11 +81,41 @@ html[data-vt-look-theme] .rq-cat-modal { --rq-border-soft: var(--v-line); }
 	--rq-text: var(--v-text, var(--text-strong, #e6e6e6));
 	--rq-shadow: var(--v-shadow, var(--section-shadow, 0 3px 12px rgba(0, 0, 0, .35)));
 }
+html[data-argon-mode="dark"] .rtlqos,
+html[data-argon-mode="dark"] .rq-cat-modal {
+	--rq-border-soft: rgba(255, 255, 255, .08);
+	--rq-shadow: 0 2px 12px rgba(0, 0, 0, .35);
+	--rq-btn-bg: #2f3136;
+	--rq-btn-hover: #3a3d45;
+	--rq-btn-text: var(--text-strong, #e6e6e6);
+	--rq-btn-border: #4a4d55;
+	--rq-thead-bg: #2b2d30;
+	--rq-row-hover: rgba(255, 255, 255, .035);
+}
 
 /* Header & Toolbar */
 .rtlqos .rq-header {
 	display: flex; align-items: flex-start; justify-content: space-between;
 	flex-wrap: wrap; gap: 14px; margin: 6px 0 18px;
+}
+/* Argon paints a 2rem header::after primary banner behind #maincontent; elevate hero into a native card. */
+html[data-argon-mode] .rtlqos .rq-header {
+	margin: 0 0 18px;
+	padding: 18px 22px;
+	border: 1px solid var(--rq-border);
+	border-radius: var(--rq-radius);
+	background: var(--rq-surface);
+	box-shadow: var(--rq-shadow);
+}
+html[data-argon-mode] :is(.rtlqos, .rq-cat-modal) :is(.cbi-button, .btn):not(.cbi-button-apply):not(.cbi-button-action):not(.cbi-button-positive):not(.cbi-button-add):not(.cbi-button-save):not(.cbi-button-remove):not(.cbi-button-negative):not(.cbi-button-reset):not(.cbi-button-success):not(.cbi-button-download):not(.cbi-button-edit):not(.cbi-button-reload):not(.cbi-button-link):not(.primary):not(.danger):not(.btn-danger) {
+	background-color: var(--rq-btn-bg);
+	color: var(--rq-btn-text);
+	border: 1px solid var(--rq-btn-border);
+}
+html[data-argon-mode] :is(.rtlqos, .rq-cat-modal) :is(.cbi-button, .btn):not(.cbi-button-apply):not(.cbi-button-action):not(.cbi-button-positive):not(.cbi-button-add):not(.cbi-button-save):not(.cbi-button-remove):not(.cbi-button-negative):not(.cbi-button-reset):not(.cbi-button-success):not(.cbi-button-download):not(.cbi-button-edit):not(.cbi-button-reload):not(.cbi-button-link):not(.primary):not(.danger):not(.btn-danger):hover:not(:disabled) {
+	background-color: var(--rq-btn-hover);
+	border-color: var(--rq-accent-line);
+	color: var(--rq-accent);
 }
 .rtlqos .rq-header > div:first-child { flex: 1 1 280px; min-width: 0; }
 .rtlqos .rq-header h2 {
@@ -96,10 +150,10 @@ html[data-vt-look-theme] .rtlqos .rq-header h2 { letter-spacing: -.02em; line-he
 	display: inline-flex; align-items: center; justify-content: center;
 	height: auto; min-height: 24px; padding: 2px 7px; font-size: 11px; font-weight: 600;
 	border-radius: var(--v-r-sm, 5px); border: 1px solid var(--rq-border-2);
-	background: var(--rq-inset); color: var(--rq-text); cursor: pointer;
-	line-height: 1.2; white-space: nowrap; transition: border-color .15s, background .15s;
+	background: var(--rq-btn-bg, var(--rq-inset)); color: var(--rq-text); cursor: pointer;
+	line-height: 1.2; white-space: nowrap; transition: border-color .15s, background .15s, color .15s;
 }
-.rtlqos .rq-btn-xs:hover { border-color: var(--rq-accent-line); color: var(--rq-accent); }
+.rtlqos .rq-btn-xs:hover { border-color: var(--rq-accent-line); background: var(--rq-btn-hover, var(--rq-inset)); color: var(--rq-accent); }
 .rtlqos .rq-btn-xs.is-on {
 	background: var(--rq-accent-fill); border-color: var(--rq-accent-line); color: var(--rq-accent-ink);
 }
@@ -237,17 +291,35 @@ html[data-vt-look-theme] .rtlqos .rq-card.rq-preset-card { background: var(--rq-
 	background: var(--rq-inset); color: var(--rq-text);
 	border: 1px solid var(--rq-border-2); border-radius: var(--rq-radius-ctl);
 }
+.rtlqos .rq-oaf-area:focus {
+	outline: none; border-color: var(--rq-accent-line);
+	box-shadow: 0 0 0 2px var(--rq-accent-soft);
+}
 
 .rtlqos .rq-table-wrap, .rq-cat-modal .rq-table-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .rtlqos table.rq-table, .rq-cat-modal table.rq-table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .rtlqos table.rq-table th, .rtlqos table.rq-table td,
 .rq-cat-modal table.rq-table th, .rq-cat-modal table.rq-table td {
-	text-align: left; padding: 8px 9px; border-bottom: 1px solid var(--rq-border);
+	text-align: left; padding: 8px 9px; border-top: 0; border-bottom: 1px solid var(--rq-border);
 	vertical-align: middle; white-space: nowrap;
 }
 .rtlqos table.rq-table th, .rq-cat-modal table.rq-table th { color: var(--rq-muted); font-weight: 600; font-size: 11.5px; }
-html[data-vt-look-theme] .rtlqos table.rq-table th { font-size: var(--v-fs-micro, 10.5px); letter-spacing: .05em; text-transform: uppercase; border-bottom-color: var(--v-line-2); }
-html[data-vt-look-theme] .rtlqos table.rq-table tbody tr:hover td { background: var(--v-hover, color-mix(in srgb, var(--v-surface-3) 55%, transparent)); }
+html[data-argon-mode] :is(.rtlqos, .rq-cat-modal) table.rq-table th {
+	background: var(--rq-thead-bg); border-top: 0; border-bottom: 1px solid var(--rq-border);
+	padding: 8px 9px;
+}
+html[data-argon-mode] :is(.rtlqos, .rq-cat-modal) table.rq-table td {
+	border-top: 0; padding: 8px 9px;
+}
+html[data-argon-mode] :is(.rtlqos, .rq-cat-modal) table.rq-table tbody tr { background: transparent; }
+html[data-argon-mode] :is(.rtlqos, .rq-cat-modal) table.rq-table tbody tr:hover td { background: var(--rq-row-hover); }
+html[data-argon-mode] :is(.rtlqos, .rq-cat-modal) table.rq-table tbody tr:last-child td { border-bottom: 0; }
+html[data-vt-look-theme] .rtlqos table.rq-table th,
+html[data-vt-look-theme] .rq-cat-modal table.rq-table th { font-size: var(--v-fs-micro, 10.5px); letter-spacing: .05em; text-transform: uppercase; border-bottom-color: var(--v-line-2); }
+html[data-vt-look-theme] .rtlqos table.rq-table tbody tr:hover td,
+html[data-vt-look-theme] .rq-cat-modal table.rq-table tbody tr:hover td { background: var(--v-hover, color-mix(in srgb, var(--v-surface-3) 55%, transparent)); }
+html[data-vt-look-theme] .rtlqos table.rq-table tbody tr:last-child td,
+html[data-vt-look-theme] .rq-cat-modal table.rq-table tbody tr:last-child td { border-bottom: 0; }
 .rtlqos table.rq-table td.rq-wrap { white-space: normal; min-width: 150px; }
 .rtlqos .rq-inline-acts { display: inline-flex; flex-wrap: nowrap; align-items: center; gap: 4px; }
 
@@ -259,6 +331,10 @@ html[data-vt-look-theme] .rtlqos table.rq-table tbody tr:hover td { background: 
 	border: 1px solid var(--rq-border-2); border-radius: var(--rq-radius-ctl);
 }
 .rtlqos .rq-form .cbi-section { border-radius: var(--rq-radius); }
+html[data-argon-mode] .rtlqos .rq-form .cbi-section {
+	border: 1px solid var(--rq-border); box-shadow: var(--rq-shadow);
+}
+html[data-argon-mode] .rtlqos .rq-form .cbi-tabmenu { display: flex; flex-wrap: wrap; gap: 4px; }
 .rtlqos .rq-form .cbi-section-table, .rtlqos .rq-form .table.cbi-section-table { width: 100%; }
 .rtlqos details.rq-fold { margin-top: 10px; }
 .rtlqos details.rq-fold summary { cursor: pointer; font-size: 12px; color: var(--rq-muted); }
@@ -360,12 +436,21 @@ html[data-vt-look-theme] .rq-cat-editor { background: var(--rq-surface-2); }
 
 @media (max-width: 768px) {
 	.rtlqos .rq-header { gap: 10px; margin: 4px 0 14px; }
+	html[data-argon-mode] .rtlqos .rq-header { margin: 0 0 14px; padding: 14px 16px; }
 	.rtlqos .rq-controls { width: 100%; justify-content: space-between; gap: 8px; }
 	.rtlqos .rq-controls .rq-updated { width: 100%; }
 	.rtlqos .rq-card { padding: 14px; border-radius: var(--v-r-lg, 10px); margin-bottom: 14px; }
 	.rtlqos .rq-q-row { grid-template-columns: 44px 1fr 90px; }
 	.rtlqos .rq-q-row .rq-q-name { display: none; }
 	.rtlqos .rq-table-wrap { border: 1px solid var(--rq-border); border-radius: var(--v-r-lg, 8px); }
+	html[data-argon-mode] .rtlqos .rq-form .cbi-value { display: flex; flex-direction: column; align-items: stretch; padding: 10px 0; }
+	html[data-argon-mode] .rtlqos .rq-form .cbi-value-title { float: none !important; width: auto !important; max-width: 100% !important; text-align: left !important; padding: 0 0 6px !important; line-height: 1.4; }
+	html[data-argon-mode] .rtlqos .rq-form .cbi-value-field { margin-left: 0 !important; width: 100% !important; min-width: 0; }
+	html[data-argon-mode] .rtlqos .rq-form .cbi-value-field input:not([type="checkbox"]):not([type="radio"]):not(.cbi-button),
+	html[data-argon-mode] .rtlqos .rq-form .cbi-value-field select,
+	html[data-argon-mode] .rtlqos .rq-form .cbi-value-field .cbi-dropdown { width: 100% !important; max-width: 100% !important; }
+	html[data-argon-mode] .rtlqos .rq-form .cbi-section-table-row,
+	html[data-argon-mode] .rtlqos .rq-form .cbi-section-node { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 	.rq-cat-toolbar select,
 	.rq-cat-toolbar input,
 	.rq-cat-toolbar .cbi-button { width: 100% !important; flex: 1 1 100%; }
