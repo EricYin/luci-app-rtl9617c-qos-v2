@@ -2471,3 +2471,267 @@ msgstr "硬件 RSS（%d 队列）"
 
 msgid "HW 4-Queue RSS active (%d RX queues) · LAN RPS: 0x%s · PON RPS: 0x%s"
 msgstr "硬件多队列 RSS 已启用（%d RX 队列）· LAN RPS: 0x%s · PON RPS: 0x%s"
+
+msgid "OAF Priority"
+msgstr "OAF 优先命中"
+
+msgid "OAF"
+msgstr "OAF"
+
+msgid "Port Rule"
+msgstr "端口规则"
+
+msgid "DNS Set"
+msgstr "DNS 集合"
+
+msgid "SNI Domain"
+msgstr "SNI 域名"
+
+msgid "+%d more"
+msgstr "+%d 项"
+
+msgid "Loading live hit details…"
+msgstr "正在加载实时命中明细…"
+
+msgid "Matched Apps (%d)"
+msgstr "命中应用明细（%d）"
+
+msgid "Live Flows & Domains (%d)"
+msgstr "命中连接与域名（%d）"
+
+msgid "DNS Cached IPs (%d)"
+msgstr "DNS 缓存 IP（%d）"
+
+msgid "nftables Sub-Rules (%d/%d hit)"
+msgstr "nftables 子规则（%d/%d 命中）"
+
+msgid "nftables Sub-Rules (%d)"
+msgstr "nftables 子规则（%d）"
+
+msgid "%d byte/port sigs"
+msgstr "%d 条字节/端口特征"
+
+msgid "Matched first by custom_oaf.cfg rule sharing overlapping domains"
+msgstr "由 custom_oaf.cfg 中存在重叠域名的规则优先命中"
+
+msgid "Dynamic"
+msgstr "动态保护"
+
+msgid "%d DPI"
+msgstr "%d 次 DPI"
+
+msgid "%d port flows"
+msgstr "%d 条端口流"
+
+msgid "No matched apps fit the current search filter."
+msgstr "当前筛选条件下无匹配的应用命中记录。"
+
+msgid "No DPI app hits recorded for this rule yet. Traffic matched via DNS cache or ports can be checked in the adjacent tabs."
+msgstr "该规则暂未记录到 DPI 应用命中。通过 DNS 集合或端口规则命中的流量可在相邻标签页查看。"
+
+msgid "Engine"
+msgstr "识别引擎"
+
+msgid "Hits"
+msgstr "命中数"
+
+msgid "+%d"
+msgstr "+%d"
+
+msgid "Hit"
+msgstr "已命中"
+
+msgid "%d port"
+msgstr "%d 条端口"
+
+msgid "%d dom · %d port"
+msgstr "%d 域名 · %d 端口"
+
+msgid "No matching applications in this rule."
+msgstr "该规则内没有符合筛选条件的应用。"
+
+msgid "Rules"
+msgstr "特征数"
+
+msgid "Sample Domains"
+msgstr "示例域名"
+
+msgid "Recent %s"
+msgstr "近期 %s"
+
+msgid "Inspect ↗"
+msgstr "查看连接 ↗"
+
+msgid "No matching connections fit the current search filter."
+msgstr "当前筛选条件下无匹配的连接记录。"
+
+msgid "No active or recent connections matched this rule right now. Generate traffic for this app/rule and click Refresh."
+msgstr "当前暂无活跃或近期连接命中此规则，请产生对应应用流量后点击「刷新」。"
+
+msgid "Remote Endpoint / Matched App & SNI"
+msgstr "远端地址 / 命中应用与 SNI 域名"
+
+msgid "Queue / Match Way"
+msgstr "硬件队列 / 命中方式"
+
+msgid "%d active"
+msgstr "%d 条活跃"
+
+msgid "No DNS-learned IPs cached in this queue set yet (populated automatically when LAN clients resolve domains via dnsmasq)."
+msgstr "该队列 DNS 集合暂未缓存到 IP（局域网设备通过 dnsmasq 解析规则域名后会自动写入）。"
+
+msgid "Showing most recently refreshed %d IPv4 / %d IPv6 out of %d IPv4 / %d IPv6 cached entries."
+msgstr "已按最新活跃度展示 %d 条 IPv4 / %d 条 IPv6（共缓存 %d 条 IPv4 / %d 条 IPv6）。"
+
+msgid "Learned IP Address"
+msgstr "已学习 IP 地址"
+
+msgid "Family"
+msgstr "地址族"
+
+msgid "Active Flows"
+msgstr "活跃连接"
+
+msgid "Remaining TTL"
+msgstr "剩余有效期"
+
+msgid "No nftables sub-rules with non-zero hits yet. Uncheck \"Hits only\" to inspect all compiled rules."
+msgstr "暂无命中计数大于 0 的 nftables 子规则，取消勾选「仅看有命中」可查看全部已编译规则。"
+
+msgid "No nftables sub-rules bound directly to this item."
+msgstr "该条目未直接绑定独立 nftables 子规则。"
+
+msgid "nftables Match Expression"
+msgstr "nftables 匹配表达式"
+
+msgid "Filter apps, domains, IPs, ports, or LAN hosts…"
+msgstr "按应用名、SNI 域名、IP、端口或局域网设备筛选…"
+
+msgid "Hit Only (%d)"
+msgstr "仅看已命中（%d）"
+
+msgid "All Covered (%d)"
+msgstr "全部涵盖应用（%d）"
+
+msgid "Hits only"
+msgstr "仅看有命中"
+
+msgid "Kernel DPI Hits"
+msgstr "内核 DPI 命中"
+
+msgid "%d hits"
+msgstr "%d 次命中"
+
+msgid "nftables Sub-Rules"
+msgstr "nftables 子规则"
+
+msgid "Matched Apps"
+msgstr "命中应用数"
+
+msgid "Active rule instances"
+msgstr "已编译生效条数"
+
+msgid "Per-app breakdown"
+msgstr "按具体应用统计"
+
+msgid "Matched Connections"
+msgstr "关联实时连接"
+
+msgid "Active & recent DPI flows"
+msgstr "活跃连接与近期 DPI 记录"
+
+msgid "nftables / DNS Cache"
+msgstr "nftables / DNS 缓存"
+
+msgid "%s · %d v4 / %d v6"
+msgstr "%s · %d v4 / %d v6"
+
+msgid "Updated %s"
+msgstr "更新于 %s"
+
+msgid "Auto 4s"
+msgstr "4秒自动刷新"
+
+msgid "Refreshing…"
+msgstr "刷新中…"
+
+msgid "Refresh"
+msgstr "刷新"
+
+msgid "Live hardware/kernel counters combine First-Packet DPI (/proc/rtl9617c_dpi), conntrack, and fw4 nftables."
+msgstr "实时数据综合自内核首包 DPI (/proc/rtl9617c_dpi)、连接追踪 (conntrack) 与 fw4 nftables 规则计数器。"
+
+msgid "Open Connection Inspector ↗"
+msgstr "前往实时连接审计 ↗"
+
+msgid "Failed to load hit details"
+msgstr "加载实时命中明细失败"
+
+msgid "Failed to load hit details: %s"
+msgstr "加载实时命中明细失败：%s"
+
+msgid "Live Rule Hit Details · %s"
+msgstr "规则实时命中明细 · %s"
+
+msgid "Details ▸"
+msgstr "明细 ▸"
+
+msgid "Click to inspect matched apps, domains, IPs, and active flows"
+msgstr "点击下钻查看具体命中应用、TLS SNI 域名、DNS 缓存 IP 与实时连接"
+
+msgid "%d pkts (DNS)"
+msgstr "%d 包 (DNS)"
+
+msgid "%d DPI (%d apps)"
+msgstr "%d 次 DPI（%d 应用）"
+
+msgid "%d IPv4 · %d IPv6 cached"
+msgstr "已缓存 %d 条 IPv4 · %d 条 IPv6"
+
+msgid "0 hits (click to inspect)"
+msgstr "0 命中（点击查看）"
+
+msgid "OpenAppFilter (feature.cfg)"
+msgstr "OpenAppFilter 特征引擎 (feature.cfg)"
+
+msgid "%d apps · %d domains · %d byte/port sigs"
+msgstr "%d 应用 · %d 域名 · %d 条字节/端口特征"
+
+msgid "Per-Rule @Q"
+msgstr "按规则 @Q"
+
+msgid "0 DPI hits"
+msgstr "0 次 DPI 命中"
+
+msgid "Dynamic DPI Protection (BT / Elephant / PPS)"
+msgstr "内核动态 DPI 保护（反 BT / 大象流 / 游戏限速保护）"
+
+msgid "Anti-BT %d · Elephant %d · PPS Guard %d · Manual %d"
+msgstr "反 BT %d · 大象流降级 %d · 游戏防刷 %d · 手动指定 %d"
+
+msgid "Click any rule row or \"Details ▸\" to drill down into matched apps, TLS SNI domains, DNS-cached IPs, live connections, and per-rule nftables hit counters."
+msgstr "点击任意规则行或右侧「明细 ▸」，即可下钻查看具体命中的应用、TLS SNI / HTTP 域名、DNS 缓存 IP、活跃连接与逐条 nftables 命中计数。"
+
+msgid "Match & Hit Preview"
+msgstr "匹配特征与实时命中预览"
+
+msgid "Hits / Packets"
+msgstr "命中 / 包数"
+
+msgid "BitTorrent / DHT / uTP"
+msgstr "BitTorrent / DHT / uTP 下载"
+
+msgid "Manual Cockpit Pin"
+msgstr "手动连接队列锁定"
+
+msgid "invalid queue cos"
+msgstr "无效的队列编号"
+
+msgid "app_rule section not found"
+msgstr "未找到对应的应用分级规则配置"
+
+msgid "console_game section not found"
+msgstr "未找到对应的主机游戏加速规则配置"
+
+msgid "classify section not found"
+msgstr "未找到对应的自定义分级规则配置"

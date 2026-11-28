@@ -522,6 +522,73 @@ const methods = {
 		}
 	},
 
+	rule_hits_detail: {
+		args: { kind: '', id: '', cos: -1 },
+		call: function(req) {
+			let kind = '' + (req.args.kind || '');
+			let id = '' + (req.args.id || '');
+			let cos_arg = req.args.cos != null ? +req.args.cos : -1;
+
+			let ctx_uci = cursor();
+			ctx_uci.load('rtl9617c_qos_v2');
+			let sec = null;
+			if ((kind == 'app_rule' || kind == 'console' || kind == 'classify') && id != '')
+				sec = ctx_uci.get_all('rtl9617c_qos_v2', id);
+
+			let nft = access('/usr/sbin/nft', 'x') ? '/usr/sbin/nft' : (access('/sbin/nft', 'x') ? '/sbin/nft' : null);
+			let nft_by_key = nft ? qos.parse_nft_mangle_rules_detail(read_cmd_output(`${nft} list chain inet fw4 rtl9617c_qos_v2_mangle`)) : {};
+
+			let target_cos = cos_arg;
+			if (kind == 'app_dom')
+				target_cos = qos.parse_uint(id, 0, qos.COS_MAX) ?? cos_arg;
+			else if (sec && sec.cos != null)
+				target_cos = qos.parse_uint(sec.cos, 0, qos.COS_MAX) ?? cos_arg;
+
+			let set_elems = null;
+			if (nft && target_cos >= 0 && target_cos <= 7 && (kind == 'app_dom' || kind == 'app_rule')) {
+				let s4 = qos.parse_nft_set_elements(read_cmd_output(`${nft} -j list set inet fw4 rtl9617c_qos_v2_app_c${target_cos}_v4`), 50);
+				let s6 = qos.parse_nft_set_elements(read_cmd_output(`${nft} -j list set inet fw4 rtl9617c_qos_v2_app_c${target_cos}_v6`), 50);
+				set_elems = {
+					cos: target_cos,
+					v4_total: s4.total,
+					v6_total: s6.total,
+					v4: s4.items,
+					v6: s6.items
+				};
+			}
+
+			let dpi_status = qos.parse_dpi_status(readfile(qos.dpi_proc_file('status')));
+			let dpi_apps = qos.parse_dpi_apps(readfile(qos.dpi_proc_file('apps')));
+			let dpi_flows = qos.parse_dpi_flows(readfile(qos.dpi_proc_file('flows')));
+			let ct_raw = readfile('/proc/net/nf_conntrack') || '';
+			let ip_to_mac = read_ip_to_mac_map();
+			let ct_flows = qos.parse_conntrack_lines(ct_raw, dpi_flows.by_key, ip_to_mac, 300);
+
+			let catalog = (kind == 'app_rule' || kind == 'app_dom') ? qos.load_app_catalog() : null;
+			let oaf_loaded = (kind == 'app_rule' || kind == 'app_dom' || kind == 'oaf') ? qos.load_oaf_text() : { text: '' };
+			let oaf_parsed = qos.parse_oaf_config(oaf_loaded.text || '', 5);
+
+			let res = qos.build_rule_hits_detail(
+				{ kind, id, cos: target_cos },
+				{
+					section: sec,
+					dpi_status,
+					dpi_apps,
+					dpi_flows,
+					ct_flows,
+					ip_to_mac,
+					nft_by_key,
+					set_elems,
+					catalog,
+					oaf_parsed
+				}
+			);
+			res.uptime_ms = uptime_ms();
+			res.queried_at = time();
+			return res;
+		}
+	},
+
 	reclassify_flow: {
 		args: { family: 4, proto: 6, src: '', sport: 0, dst: '', dport: 0, cos: '' },
 		call: function(req) {

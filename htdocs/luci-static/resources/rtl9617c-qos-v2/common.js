@@ -18,6 +18,7 @@ function decl(method, params, reject) {
 
 var callStatusRpc = decl('status');
 var callConntrackRpc = decl('conntrack_flows', ['limit']);
+var callRuleHitsDetailRpc = decl('rule_hits_detail', ['kind', 'id', 'cos']);
 var callReclassifyRpc = decl('reclassify_flow', ['family', 'proto', 'src', 'sport', 'dst', 'dport', 'cos']);
 var callQuickHostLimitRpc = decl('quick_host_limit', ['mac', 'name', 'ingress_kbps', 'egress_kbps', 'remove']);
 var callQuickConsoleBoostRpc = decl('quick_console_boost', ['ip', 'mac', 'name', 'cos', 'remove']);
@@ -52,7 +53,7 @@ function ensureCss() {
 	document.head.appendChild(E('link', {
 		id: id,
 		rel: 'stylesheet',
-		href: L.resource('rtl9617c-qos-v2/common.css') + '?v=20261128d'
+		href: L.resource('rtl9617c-qos-v2/common.css') + '?v=20261128e'
 	}));
 }
 
@@ -72,8 +73,13 @@ function sourceLabel(src) {
 		tls_sni: _('TLS SNI'),
 		http_host: _('HTTP Host'),
 		oaf_bytes: _('OAF Bytes'),
+		oaf_overlap: _('OAF Priority'),
+		oaf: _('OAF'),
 		bt_dpi: _('Anti-BT DPI'),
 		port_sig: _('Port Sig'),
+		port_rule: _('Port Rule'),
+		dns_set: _('DNS Set'),
+		sni_dom: _('SNI Domain'),
 		elephant: _('Elephant'),
 		pps_guard: _('PPS Guard'),
 		manual: _('Manual Pin'),
@@ -262,6 +268,7 @@ function setupLivePage(title, subtitle, liveMount, onData, formNode, opts) {
 return baseclass.extend({
 	callStatus: callStatusRpc,
 	callConntrack: callConntrackRpc,
+	callRuleHitsDetail: callRuleHitsDetailRpc,
 	callReclassify: callReclassifyRpc,
 	callQuickHostLimit: callQuickHostLimitRpc,
 	callQuickConsoleBoost: callQuickConsoleBoostRpc,

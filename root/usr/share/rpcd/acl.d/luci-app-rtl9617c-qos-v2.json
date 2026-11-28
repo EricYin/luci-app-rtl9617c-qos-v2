@@ -7,6 +7,7 @@
 				"luci.rtl9617c-qos-v2": [
 					"status",
 					"conntrack_flows",
+					"rule_hits_detail",
 					"oaf_get",
 					"app_catalog",
 					"app_catalog_full"

@@ -1009,6 +1009,7 @@ export function parse_conntrack_lines(ct_text, dpi_map, ip_to_mac, limit) {
 		};
 		if (is_manual) rec.manual = true;
 		if (is_bt) rec.bt = true;
+		if (drec && drec.app_id != '') rec.app_id = drec.app_id;
 		if (drec && drec.app_name != '') rec.app_name = drec.app_name;
 		if (drec && drec.host != '') rec.host = drec.host;
 		if (client_mac != '') rec.mac = client_mac;
@@ -1036,4 +1037,708 @@ export function parse_autorate_state(text) {
 			return obj;
 	} catch (e) {}
 	return { running: false };
+};
+
+/**
+ * Parse `nft -j list set inet fw4 <set>` JSON into { total, items: [{ ip, expires }] },
+ * sorted by largest remaining TTL (most recently DNS-refreshed first).
+ */
+export function parse_nft_set_elements(raw_json, limit) {
+	let max_n = limit || 50;
+	let out = { total: 0, items: [] };
+	if (raw_json == null || raw_json == '')
+		return out;
+	let parsed;
+	try { parsed = json(raw_json); } catch (e) { return out; }
+	if (type(parsed) != 'object' || type(parsed.nftables) != 'array')
+		return out;
+
+	let all = [];
+	for (let entry in parsed.nftables) {
+		if (type(entry.set) != 'object' || type(entry.set.elem) != 'array')
+			continue;
+		for (let el in entry.set.elem) {
+			if (type(el) == 'string') {
+				push(all, { ip: el, expires: null });
+			} else if (type(el) == 'object' && type(el.elem) == 'object' && el.elem.val != null) {
+				push(all, {
+					ip: '' + el.elem.val,
+					expires: el.elem.expires != null ? +el.elem.expires : null
+				});
+			}
+		}
+	}
+	out.total = length(all);
+	sort(all, (a, b) => {
+		let ea = a.expires != null ? a.expires : -1;
+		let eb = b.expires != null ? b.expires : -1;
+		if (eb != ea) return eb - ea;
+		return a.ip < b.ip ? -1 : (a.ip > b.ip ? 1 : 0);
+	});
+	out.items = length(all) > max_n ? slice(all, 0, max_n) : all;
+	return out;
+};
+
+/**
+ * Parse `nft list chain inet fw4 rtl9617c_qos_v2_mangle` text into a map:
+ *   comment_key -> [ { expr, packets, bytes }, ... ] (sorted by packets desc).
+ */
+export function parse_nft_mangle_rules_detail(text) {
+	let by_key = {};
+	if (text == null || text == '')
+		return by_key;
+	for (let line in split(text, '\n')) {
+		let s = trim(line);
+		if (s == '' || index(s, 'comment "rtl9617c-qos-v2:') < 0)
+			continue;
+		let m = match(s, /^(.*?)\s*counter\s+packets\s+([0-9]+)\s+bytes\s+([0-9]+)\s+.*comment\s+"rtl9617c-qos-v2:([^"]+)"$/);
+		if (m == null)
+			continue;
+		let expr = trim(m[1]);
+		expr = trim(replace(expr, /\s*ct mark set\b.*$/, ''));
+		if (expr == '')
+			expr = '(any)';
+		let pkts = +m[2];
+		let bytes = +m[3];
+		let key = m[4];
+		if (!exists(by_key, key))
+			by_key[key] = [];
+		push(by_key[key], { expr, packets: pkts, bytes });
+	}
+	for (let k in keys(by_key)) {
+		sort(by_key[k], (a, b) => b.packets != a.packets ? (b.packets - a.packets) : (b.bytes - a.bytes));
+	}
+	return by_key;
+};
+
+function domain_matches_suffix(host, dom) {
+	if (!host || !dom)
+		return false;
+	let h = lc(host);
+	let d = lc(dom);
+	if (h == d)
+		return true;
+	let hlen = length(h), dlen = length(d);
+	if (hlen <= dlen)
+		return false;
+	return substr(h, hlen - dlen) == d && substr(h, hlen - dlen - 1, 1) == '.';
+}
+
+function parse_port_ranges(spec_list) {
+	let out = [];
+	if (type(spec_list) == 'string') {
+		let s = trim(spec_list);
+		if (substr(s, 0, 2) == '!=') s = trim(substr(s, 2));
+		else if (substr(s, 0, 1) == '!') s = trim(substr(s, 1));
+		spec_list = split(s, /[\s,;]+/);
+	}
+	for (let tok in (spec_list || [])) {
+		let t = trim('' + tok);
+		if (t == '') continue;
+		let rm = match(t, /^([0-9]+)-([0-9]+)$/);
+		if (rm != null) {
+			let lo = +rm[1], hi = +rm[2];
+			if (lo >= 1 && hi <= 65535 && lo <= hi)
+				push(out, [lo, hi]);
+		} else if (match(t, /^[0-9]+$/)) {
+			let p = +t;
+			if (p >= 1 && p <= 65535)
+				push(out, [p, p]);
+		}
+	}
+	return out;
+}
+
+function port_in_ranges(port, ranges) {
+	if (!port || !length(ranges))
+		return false;
+	for (let r in ranges) {
+		if (port >= r[0] && port <= r[1])
+			return true;
+	}
+	return false;
+}
+
+function ip_matches_rule_str(ip_str, rule_ip_str) {
+	if (!ip_str || !rule_ip_str)
+		return true;
+	let ip_l = lc(trim(ip_str));
+	let r_l = lc(trim(rule_ip_str));
+	let slash = index(r_l, '/');
+	if (slash < 0)
+		return ip_l == r_l;
+	let base = trim(substr(r_l, 0, slash));
+	let mask = trim(substr(r_l, slash + 1));
+	if (mask == '32' || mask == '128')
+		return ip_l == base;
+	/* For IPv6 suffix masks like ::1234/::ffff:ffff:ffff:ffff, match suffix token */
+	if (index(mask, ':') >= 0 && substr(base, 0, 2) == '::') {
+		let suf = substr(base, 2);
+		return suf != '' && index(ip_l, suf) >= 0;
+	}
+	/* Simple IPv4 /24 or /16 prefix check */
+	if (mask == '24') {
+		let p1 = split(ip_l, '.'), p2 = split(base, '.');
+		return length(p1) == 4 && length(p2) == 4 && p1[0] == p2[0] && p1[1] == p2[1] && p1[2] == p2[2];
+	}
+	if (mask == '16') {
+		let p1 = split(ip_l, '.'), p2 = split(base, '.');
+		return length(p1) == 4 && length(p2) == 4 && p1[0] == p2[0] && p1[1] == p2[1];
+	}
+	return ip_l == base;
+}
+
+function merge_unified_flows(ct_flows, dpi_flows_obj, ip_to_mac) {
+	let merged = [];
+	let seen = {};
+	let by_key = (dpi_flows_obj && dpi_flows_obj.by_key) || {};
+
+	for (let f in (ct_flows || [])) {
+		let k = `${f.family}|${f.proto_num}|${f.src}|${f.sport}|${f.dst}|${f.dport}`;
+		seen[k] = true;
+		let d = by_key[k];
+		push(merged, {
+			family: f.family,
+			proto: f.proto,
+			proto_num: f.proto_num,
+			src: f.src,
+			sport: f.sport,
+			dst: f.dst,
+			dport: f.dport,
+			mac: f.mac || '',
+			cos: f.cos,
+			source: f.source || 'none',
+			app_id: f.app_id || (d ? d.app_id : ''),
+			app_name: f.app_name || (d ? d.app_name : ''),
+			host: f.host || (d ? d.host : ''),
+			pkts: f.pkts_total || 0,
+			bytes: f.bytes_total || 0,
+			offloaded: !!f.offloaded,
+			active: true,
+			age_s: d ? d.age_s : 0,
+			bt: !!f.bt,
+			manual: !!f.manual
+		});
+	}
+
+	for (let d in ((dpi_flows_obj && dpi_flows_obj.items) || [])) {
+		let k = `${d.family}|${d.proto}|${d.src}|${d.sport}|${d.dst}|${d.dport}`;
+		if (exists(seen, k))
+			continue;
+		if (d.app_id == '' && d.host == '' && d.source == 'none')
+			continue;
+		seen[k] = true;
+		let mac = (ip_to_mac && (ip_to_mac[d.src] || ip_to_mac[d.dst])) || '';
+		push(merged, {
+			family: d.family,
+			proto: d.proto == 17 ? 'udp' : 'tcp',
+			proto_num: d.proto,
+			src: d.src,
+			sport: d.sport,
+			dst: d.dst,
+			dport: d.dport,
+			mac,
+			cos: d.cos,
+			source: d.source || 'none',
+			app_id: d.app_id || '',
+			app_name: d.app_name || '',
+			host: d.host || '',
+			pkts: d.pkts || 0,
+			bytes: d.bytes || 0,
+			offloaded: false,
+			active: false,
+			age_s: d.age_s || 0,
+			bt: (d.flags & 2) != 0,
+			manual: (d.flags & 4) != 0
+		});
+	}
+
+	return merged;
+}
+
+/**
+ * Pure drill-down builder for the Rules page ("Active App & Classification Rules").
+ *
+ * Supported kinds:
+ *   - 'app_dom'     : queue domain set (__app_dom_c<cos> + __dpi_q<cos> + DNS IPs + DPI apps)
+ *   - 'app_rule'    : UCI app_rule section (category or single app)
+ *   - 'oaf'         : OpenAppFilter custom_oaf.cfg engine (oaf_* apps + matched flows)
+ *   - 'dpi_dynamic' : Kernel dynamic protections (Anti-BT / Elephant / PPS Guard / Manual)
+ *   - 'console'     : UCI console_game section
+ *   - 'classify'    : UCI classify section
+ */
+export function build_rule_hits_detail(req, ctx) {
+	let kind = '' + (req.kind || '');
+	let id = '' + (req.id || '');
+	let req_cos = req.cos != null ? +req.cos : -1;
+
+	let dpi_status = ctx.dpi_status || {};
+	let dpi_apps = ctx.dpi_apps || [];
+	let nft_by_key = ctx.nft_by_key || {};
+	let set_elems = ctx.set_elems || null;
+	let catalog = ctx.catalog || { categories: [], apps: [], by_id: {}, by_cat: {} };
+	let oaf_parsed = ctx.oaf_parsed || { doms: [], sigs: [], apps: [] };
+	let unified = merge_unified_flows(ctx.ct_flows || [], ctx.dpi_flows || { items: [], by_key: {} }, ctx.ip_to_mac || {});
+
+	let dpi_app_by_id = {};
+	for (let a in dpi_apps)
+		dpi_app_by_id[a.app_id] = a;
+
+	/* Map OAF app_id -> { domains[], sig_count, cos, name } for overlap correlation */
+	let oaf_doms_by_app = {};
+	let oaf_sigs_by_app = {};
+	let oaf_meta_by_id = {};
+	for (let oa in (oaf_parsed.apps || []))
+		oaf_meta_by_id[oa.id] = oa;
+	for (let od in (oaf_parsed.doms || [])) {
+		if (!exists(oaf_doms_by_app, od.app_id))
+			oaf_doms_by_app[od.app_id] = [];
+		push(oaf_doms_by_app[od.app_id], od.domain);
+	}
+	for (let os in (oaf_parsed.sigs || []))
+		oaf_sigs_by_app[os.app_id] = (oaf_sigs_by_app[os.app_id] || 0) + 1;
+
+	let title = id;
+	let cos = req_cos;
+	let matched_apps = [];
+	let catalog_apps = [];
+	let matched_flows = [];
+	let nft_rules = [];
+	let dpi_hits_total = 0;
+	let dpi_bytes_total = 0;
+	let nft_packets = 0;
+	let nft_bytes = 0;
+	let apps_total = 0;
+
+	let push_nft_key = (k) => {
+		for (let r in (nft_by_key[k] || [])) {
+			nft_packets += r.packets;
+			nft_bytes += r.bytes;
+			if (length(nft_rules) < 40)
+				push(nft_rules, r);
+		}
+	};
+
+	let sort_and_cap_flows = (list) => {
+		sort(list, (a, b) => {
+			if (a.active != b.active) return a.active ? -1 : 1;
+			if (b.bytes != a.bytes) return b.bytes - a.bytes;
+			return (a.age_s || 0) - (b.age_s || 0);
+		});
+		return length(list) > 60 ? slice(list, 0, 60) : list;
+	};
+
+	if (kind == 'app_dom') {
+		let c = parse_uint(id, 0, COS_MAX);
+		if (c == null) c = parse_uint('' + req_cos, 0, COS_MAX);
+		if (c == null)
+			return { ok: false, error: 'invalid queue cos' };
+		cos = c;
+		title = `Q${c}`;
+		push_nft_key('__app_dom_c' + c);
+		push_nft_key('__dpi_q' + c);
+
+		let set_ip_map = {};
+		if (set_elems) {
+			for (let e in (set_elems.v4 || [])) set_ip_map[lc(e.ip)] = 'v4';
+			for (let e in (set_elems.v6 || [])) set_ip_map[lc(e.ip)] = 'v6';
+		}
+
+		for (let a in dpi_apps) {
+			if (a.cos != c) continue;
+			let is_oaf = substr(a.app_id, 0, 4) == 'oaf_';
+			let is_cat = substr(a.app_id, 0, 4) == 'cat_';
+			let raw_id = (is_cat || is_oaf) ? substr(a.app_id, 4) : a.app_id;
+			let cap = is_cat ? catalog.by_id[raw_id] : null;
+			dpi_hits_total += a.hits;
+			dpi_bytes_total += a.bytes;
+			push(matched_apps, {
+				app_id: a.app_id,
+				raw_id,
+				app_name: a.app_name || (cap ? cap.name : a.app_id),
+				cat: cap ? cap.cat : (is_oaf ? 'oaf' : ''),
+				cos: a.cos,
+				source: a.source,
+				hits: a.hits,
+				bytes: a.bytes,
+				origin: is_oaf ? 'oaf' : (is_cat ? 'catalog' : 'dpi'),
+				domains: cap ? slice(cap.domains || [], 0, 5) : slice(oaf_doms_by_app[a.app_id] || [], 0, 5)
+			});
+		}
+		apps_total = length(matched_apps);
+
+		/* Also mark which cached DNS IPs currently have active connections */
+		let active_ip_hits = {};
+		for (let f in unified) {
+			let d_hit = (f.cos == c && (f.app_id != '' || f.source == 'tls_sni' || f.source == 'http_host' || f.source == 'oaf_bytes' || f.source == 'port_sig'));
+			let s_hit = exists(set_ip_map, lc(f.dst)) || exists(set_ip_map, lc(f.src));
+			if (!d_hit && !s_hit)
+				continue;
+			if (exists(set_ip_map, lc(f.dst))) active_ip_hits[lc(f.dst)] = (active_ip_hits[lc(f.dst)] || 0) + 1;
+			if (exists(set_ip_map, lc(f.src))) active_ip_hits[lc(f.src)] = (active_ip_hits[lc(f.src)] || 0) + 1;
+			let rec = { ...f, match_via: d_hit ? (f.source || 'dpi') : 'dns_set' };
+			push(matched_flows, rec);
+		}
+		if (set_elems) {
+			for (let e in (set_elems.v4 || [])) e.flows = active_ip_hits[lc(e.ip)] || 0;
+			for (let e in (set_elems.v6 || [])) e.flows = active_ip_hits[lc(e.ip)] || 0;
+		}
+	} else if (kind == 'app_rule') {
+		let sec = ctx.section;
+		if (!sec)
+			return { ok: false, error: 'app_rule section not found' };
+		let sec_key = sec['.name'] || id;
+		let mtype = sec.match_type == 'app' ? 'app' : 'category';
+		cos = parse_uint(sec.cos ?? '6', 0, COS_MAX) ?? 6;
+		push_nft_key('__app_' + sec_key);
+
+		let target_apps = [];
+		if (mtype == 'app') {
+			let ap = catalog.by_id[sec.app_id || ''];
+			title = ap ? ap.name : (sec.app_id || id);
+			if (ap) push(target_apps, ap);
+		} else {
+			let cat_id = sec.category || '';
+			title = cat_id;
+			for (let cobj in (catalog.categories || [])) {
+				if (cobj.id == cat_id) { title = cobj.name || cat_id; break; }
+			}
+			target_apps = catalog.by_cat[cat_id] || [];
+		}
+		apps_total = length(target_apps);
+
+		/* Build domain & port reverse indexes for this rule's apps */
+		let rule_doms = {};
+		let rule_app_ids = {};
+		let tcp_port_apps = [];
+		let udp_port_apps = [];
+		let port_flow_hits = {}; /* raw app.id -> active port-matched flow count */
+
+		for (let ap in target_apps) {
+			let dpi_id = sanitize_token('cat_' + ap.id, 30);
+			rule_app_ids[dpi_id] = ap;
+			for (let d in (ap.domains || [])) {
+				let nd = hw.normalize_domain(d);
+				if (nd != null) rule_doms[nd] = ap;
+			}
+			let tr = parse_port_ranges(ap.tcp || []);
+			if (length(tr)) push(tcp_port_apps, { app: ap, ranges: tr });
+			let ur = parse_port_ranges(ap.udp || []);
+			if (length(ur)) push(udp_port_apps, { app: ap, ranges: ur });
+		}
+
+		/* Check OAF rules whose domains overlap with this rule's catalog domains (OAF takes priority in DPI) */
+		let overlap_oaf_ids = {};
+		for (let oaid in keys(oaf_doms_by_app)) {
+			let od_list = oaf_doms_by_app[oaid];
+			let overlapped = false;
+			for (let od in od_list) {
+				if (exists(rule_doms, od)) { overlapped = true; break; }
+				for (let rd in keys(rule_doms)) {
+					if (domain_matches_suffix(od, rd) || domain_matches_suffix(rd, od)) {
+						overlapped = true;
+						break;
+					}
+				}
+				if (overlapped) break;
+			}
+			if (overlapped)
+				overlap_oaf_ids[oaid] = true;
+		}
+
+		/* 1. Collect matching live flows (DPI app_id, OAF overlap, SNI domain, or port rule) */
+		for (let f in unified) {
+			let via = null;
+			let port_app_names = [];
+
+			if (f.app_id != '' && exists(rule_app_ids, f.app_id)) {
+				via = f.source || 'tls_sni';
+			} else if (f.app_id != '' && exists(overlap_oaf_ids, f.app_id)) {
+				via = 'oaf_overlap';
+			} else if (f.host != '') {
+				for (let rd in keys(rule_doms)) {
+					if (domain_matches_suffix(f.host, rd)) {
+						via = 'sni_dom';
+						break;
+					}
+				}
+			}
+
+			if (via == null && f.cos == cos) {
+				let plist = f.proto_num == 17 ? udp_port_apps : tcp_port_apps;
+				for (let pa in plist) {
+					if (port_in_ranges(f.dport, pa.ranges) || port_in_ranges(f.sport, pa.ranges)) {
+						via = 'port_rule';
+						port_flow_hits[pa.app.id] = (port_flow_hits[pa.app.id] || 0) + 1;
+						if (length(port_app_names) < 3)
+							push(port_app_names, pa.app.name || pa.app.id);
+					}
+				}
+			}
+
+			if (via != null) {
+				let rec = { ...f, match_via: via };
+				if (length(port_app_names))
+					rec.port_apps = port_app_names;
+				push(matched_flows, rec);
+			}
+		}
+
+		/* 2. Collect per-app DPI hits + port-active apps + full compact catalog list */
+		let cat_rows = [];
+		for (let ap in target_apps) {
+			let dpi_id = sanitize_token('cat_' + ap.id, 30);
+			let st = dpi_app_by_id[dpi_id];
+			let p_flows = port_flow_hits[ap.id] || 0;
+			let hits = st ? st.hits : 0;
+			let bytes = st ? st.bytes : 0;
+			if (hits > 0 || bytes > 0 || p_flows > 0) {
+				dpi_hits_total += hits;
+				dpi_bytes_total += bytes;
+				push(matched_apps, {
+					app_id: dpi_id,
+					raw_id: ap.id,
+					app_name: ap.name || ap.id,
+					cat: ap.cat || '',
+					cos: st ? st.cos : cos,
+					source: st ? st.source : 'port_rule',
+					hits,
+					bytes,
+					port_flows: p_flows,
+					origin: 'catalog',
+					domains: slice(ap.domains || [], 0, 5),
+					tcp: slice(ap.tcp || [], 0, 4),
+					udp: slice(ap.udp || [], 0, 4)
+				});
+			}
+			push(cat_rows, {
+				id: ap.id,
+				name: ap.name || ap.id,
+				hits,
+				bytes,
+				port_flows: p_flows,
+				d_cnt: length(ap.domains || []),
+				p_cnt: length(ap.tcp || []) + length(ap.udp || []),
+				domains: slice(ap.domains || [], 0, 3)
+			});
+		}
+
+		/* Include overlapping OAF apps that hit (with clear origin='oaf_overlap' tag) */
+		for (let oaid in keys(overlap_oaf_ids)) {
+			let st = dpi_app_by_id[oaid];
+			if (!st || (st.hits <= 0 && st.bytes <= 0))
+				continue;
+			dpi_hits_total += st.hits;
+			dpi_bytes_total += st.bytes;
+			push(matched_apps, {
+				app_id: oaid,
+				raw_id: substr(oaid, 4),
+				app_name: st.app_name || oaid,
+				cat: 'oaf',
+				cos: st.cos,
+				source: st.source,
+				hits: st.hits,
+				bytes: st.bytes,
+				origin: 'oaf_overlap',
+				domains: slice(oaf_doms_by_app[oaid] || [], 0, 5)
+			});
+		}
+
+		sort(matched_apps, (a, b) => {
+			if (b.hits != a.hits) return b.hits - a.hits;
+			if ((b.port_flows || 0) != (a.port_flows || 0)) return (b.port_flows || 0) - (a.port_flows || 0);
+			return b.bytes - a.bytes;
+		});
+		sort(cat_rows, (a, b) => {
+			let sa = a.hits * 1000 + (a.port_flows || 0);
+			let sb = b.hits * 1000 + (b.port_flows || 0);
+			if (sb != sa) return sb - sa;
+			return a.name < b.name ? -1 : (a.name > b.name ? 1 : 0);
+		});
+		catalog_apps = length(cat_rows) > 140 ? slice(cat_rows, 0, 140) : cat_rows;
+	} else if (kind == 'oaf') {
+		title = 'OpenAppFilter (feature.cfg)';
+		apps_total = length(oaf_parsed.apps || []);
+		let seen_oaf = {};
+		for (let oa in (oaf_parsed.apps || [])) {
+			seen_oaf[oa.id] = true;
+			let st = dpi_app_by_id[oa.id];
+			let hits = st ? st.hits : 0;
+			let bytes = st ? st.bytes : 0;
+			dpi_hits_total += hits;
+			dpi_bytes_total += bytes;
+			if (hits > 0 || bytes > 0) {
+				push(matched_apps, {
+					app_id: oa.id,
+					raw_id: substr(oa.id, 4),
+					app_name: oa.name || oa.id,
+					cat: oa.class_name || 'oaf',
+					cos: st ? st.cos : oa.cos,
+					source: st ? st.source : 'oaf_bytes',
+					hits,
+					bytes,
+					origin: 'oaf',
+					domains: slice(oaf_doms_by_app[oa.id] || [], 0, 5),
+					sig_cnt: oaf_sigs_by_app[oa.id] || 0
+				});
+			}
+			push(catalog_apps, {
+				id: oa.id,
+				name: oa.name || oa.id,
+				cos: oa.cos,
+				hits,
+				bytes,
+				d_cnt: length(oaf_doms_by_app[oa.id] || []),
+				p_cnt: oaf_sigs_by_app[oa.id] || 0,
+				domains: slice(oaf_doms_by_app[oa.id] || [], 0, 4)
+			});
+		}
+		for (let a in dpi_apps) {
+			if (substr(a.app_id, 0, 4) == 'oaf_' && !exists(seen_oaf, a.app_id)) {
+				dpi_hits_total += a.hits;
+				dpi_bytes_total += a.bytes;
+				push(matched_apps, {
+					app_id: a.app_id, raw_id: substr(a.app_id, 4),
+					app_name: a.app_name || a.app_id, cat: 'oaf',
+					cos: a.cos, source: a.source, hits: a.hits, bytes: a.bytes,
+					origin: 'oaf', domains: []
+				});
+			}
+		}
+		sort(matched_apps, (a, b) => b.hits != a.hits ? (b.hits - a.hits) : (b.bytes - a.bytes));
+		sort(catalog_apps, (a, b) => b.hits != a.hits ? (b.hits - a.hits) : (a.name < b.name ? -1 : 1));
+
+		for (let f in unified) {
+			if (substr(f.app_id, 0, 4) == 'oaf_' || f.source == 'oaf_bytes' || f.source == 'port_sig')
+				push(matched_flows, { ...f, match_via: f.source || 'oaf' });
+		}
+	} else if (kind == 'dpi_dynamic') {
+		title = 'Dynamic DPI Protection';
+		for (let c = 7; c >= 0; c--)
+			push_nft_key('__dpi_q' + c);
+
+		let dyn_defs = [
+			{ id: 'bt_dpi', name: 'BitTorrent / DHT / uTP', cos: dpi_status.bt_cos ?? 0, source: 'bt_dpi', hits: dpi_status.bt_hits || 0 },
+			{ id: 'elephant', name: 'Elephant Flow Auto-Demotion', cos: dpi_status.elephant_cos ?? 1, source: 'elephant', hits: dpi_status.elephant_hits || 0 },
+			{ id: 'pps_guard', name: 'Game Queue PPS Guard', cos: dpi_status.pps_guard_cos ?? 2, source: 'pps_guard', hits: dpi_status.pps_guard_hits || 0 },
+			{ id: 'manual', name: 'Manual Cockpit Pin', cos: -1, source: 'manual', hits: dpi_status.manual_overrides || 0 }
+		];
+		apps_total = length(dyn_defs);
+		for (let dd in dyn_defs) {
+			dpi_hits_total += dd.hits;
+			push(matched_apps, {
+				app_id: dd.id, raw_id: dd.id, app_name: dd.name,
+				cat: 'dynamic', cos: dd.cos, source: dd.source,
+				hits: dd.hits, bytes: 0, origin: 'dynamic', domains: []
+			});
+		}
+		for (let f in unified) {
+			if (f.bt || f.manual || f.source == 'bt_dpi' || f.source == 'elephant' || f.source == 'pps_guard' || f.source == 'manual')
+				push(matched_flows, { ...f, match_via: f.bt ? 'bt_dpi' : (f.manual ? 'manual' : f.source) });
+		}
+	} else if (kind == 'console') {
+		let sec = ctx.section;
+		if (!sec)
+			return { ok: false, error: 'console_game section not found' };
+		let sec_key = sec['.name'] || id;
+		cos = parse_uint(sec.cos ?? '6', 0, COS_MAX) ?? 6;
+		title = sec.name || sec.ip || sec.mac || id;
+		push_nft_key('__console_' + sec_key);
+
+		let excl_str = trim('' + (sec.exclude_ports ?? '!=80,443'));
+		let negate = substr(excl_str, 0, 1) == '!';
+		let pranges = parse_port_ranges(excl_str);
+		let want_mac = sec.mac ? lc(sec.mac) : '';
+		let want_ip = sec.ip || '';
+
+		for (let f in unified) {
+			if (f.proto_num != 17) continue;
+			let host_ok = false;
+			if (want_ip != '' && (ip_matches_rule_str(f.src, want_ip) || ip_matches_rule_str(f.dst, want_ip)))
+				host_ok = true;
+			if (want_mac != '' && f.mac != '' && lc(f.mac) == want_mac)
+				host_ok = true;
+			if (!host_ok) continue;
+			if (length(pranges)) {
+				let in_p = port_in_ranges(f.dport, pranges) || port_in_ranges(f.sport, pranges);
+				if (negate ? in_p : !in_p) continue;
+			}
+			push(matched_flows, { ...f, match_via: 'nft_rule' });
+		}
+	} else if (kind == 'classify') {
+		let sec = ctx.section;
+		if (!sec)
+			return { ok: false, error: 'classify section not found' };
+		let sec_key = sec['.name'] || id;
+		cos = parse_uint(sec.cos ?? '6', 0, COS_MAX) ?? 6;
+		title = sec.name || id;
+		push_nft_key(sec_key);
+
+		let proto = lc(sec.proto || 'any');
+		let dp_raw = trim('' + (sec.dst_port ?? ''));
+		let dp_neg = substr(dp_raw, 0, 1) == '!';
+		let dp_ranges = parse_port_ranges(dp_raw);
+		let sp_raw = trim('' + (sec.src_port ?? ''));
+		let sp_neg = substr(sp_raw, 0, 1) == '!';
+		let sp_ranges = parse_port_ranges(sp_raw);
+		let want_mac = sec.src_mac ? lc(sec.src_mac) : '';
+
+		for (let f in unified) {
+			if (proto == 'tcp' && f.proto_num != 6) continue;
+			if (proto == 'udp' && f.proto_num != 17) continue;
+			if (proto == 'icmp') continue;
+			if (sec.src_ip && !ip_matches_rule_str(f.src, sec.src_ip) && !ip_matches_rule_str(f.dst, sec.src_ip))
+				continue;
+			if (sec.dst_ip && !ip_matches_rule_str(f.dst, sec.dst_ip) && !ip_matches_rule_str(f.src, sec.dst_ip))
+				continue;
+			if (want_mac != '' && lc(f.mac || '') != want_mac)
+				continue;
+			if (length(dp_ranges)) {
+				let hit = port_in_ranges(f.dport, dp_ranges) || port_in_ranges(f.sport, dp_ranges);
+				if (dp_neg ? hit : !hit) continue;
+			}
+			if (length(sp_ranges)) {
+				let hit = port_in_ranges(f.sport, sp_ranges) || port_in_ranges(f.dport, sp_ranges);
+				if (sp_neg ? hit : !hit) continue;
+			}
+			push(matched_flows, { ...f, match_via: 'nft_rule' });
+		}
+	} else {
+		return { ok: false, error: 'unknown drill-down kind: ' + kind };
+	}
+
+	let flows_total = length(matched_flows);
+	matched_flows = sort_and_cap_flows(matched_flows);
+	let dpi_apps_hit = 0;
+	for (let ma in matched_apps) {
+		if ((ma.hits || 0) > 0 || (ma.port_flows || 0) > 0)
+			dpi_apps_hit++;
+	}
+	if (length(matched_apps) > 80)
+		matched_apps = slice(matched_apps, 0, 80);
+
+	return {
+		ok: true,
+		kind,
+		id,
+		title,
+		cos,
+		summary: {
+			dpi_hits: dpi_hits_total,
+			dpi_bytes: dpi_bytes_total,
+			dpi_apps_hit,
+			dpi_apps_total: apps_total,
+			nft_packets,
+			nft_bytes,
+			set_v4_total: set_elems ? (set_elems.v4_total || 0) : 0,
+			set_v6_total: set_elems ? (set_elems.v6_total || 0) : 0,
+			flows_total,
+			subrules_count: length(nft_rules)
+		},
+		matched_apps,
+		catalog_apps,
+		flows: matched_flows,
+		nft_rules,
+		set_elems
+	};
 };

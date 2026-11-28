@@ -12,7 +12,12 @@ return view.extend({
 	render: function(rawHints) {
 		var hints = qos.normalizeHints(rawHints);
 		var liveMount = E('div');
-		var searchQuery = '';
+		var initQuery = '';
+		try {
+			var sp = new URLSearchParams(window.location.search || '');
+			initQuery = sp.get('q') || '';
+		} catch (e) {}
+		var searchQuery = initQuery;
 		var queueFilter = 'all';
 		var sortBy = 'rate';
 		var prevBytes = {};
@@ -115,6 +120,7 @@ return view.extend({
 
 		var searchInput = E('input', {
 			type: 'search',
+			value: initQuery,
 			placeholder: _('Multi-token filter: IP, port, SNI, app, MAC, Q6, hw, bt…'),
 			input: function(ev) { searchQuery = ev.target.value; if (lastData) renderTable(lastData); }
 		});

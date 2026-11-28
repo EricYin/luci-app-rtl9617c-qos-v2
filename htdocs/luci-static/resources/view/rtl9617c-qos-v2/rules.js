@@ -822,34 +822,805 @@ function openCatalogManager(initialTab, onDirtyClose) {
 	reloadCatalog();
 }
 
-function renderActiveRulesTable(data, catIndex) {
+function formatTtl(sec) {
+	if (sec == null || !isFinite(Number(sec)) || Number(sec) < 0)
+		return '—';
+	var s = Math.floor(Number(sec));
+	var h = Math.floor(s / 3600);
+	var m = Math.floor((s % 3600) / 60);
+	var rem = s % 60;
+	if (h > 0)
+		return h + 'h ' + m + 'm';
+	if (m > 0)
+		return m + 'm ' + rem + 's';
+	return rem + 's';
+}
+
+function formatAge(sec) {
+	if (sec == null || !isFinite(Number(sec)) || Number(sec) < 0)
+		return '—';
+	var s = Math.floor(Number(sec));
+	if (s < 60)
+		return s + 's';
+	return Math.floor(s / 60) + 'm ' + (s % 60) + 's';
+}
+
+function buildDpiRollup(data, catIndex) {
+	var appById = (catIndex && catIndex.appById) || {};
+	var out = {
+		byRawApp: {},
+		byCat: {},
+		byCos: {},
+		oaf: { hits: 0, bytes: 0, apps: [] }
+	};
+	var list = (data && data.dpi_apps) || [];
+
+	for (var i = 0; i < list.length; i++) {
+		var a = list[i];
+		if (!a) continue;
+		var aid = String(a.app_id || '');
+		var cosKey = String(a.cos != null ? a.cos : '');
+		if (cosKey !== '') {
+			if (!out.byCos[cosKey])
+				out.byCos[cosKey] = { hits: 0, bytes: 0, apps: [] };
+			out.byCos[cosKey].hits += Number(a.hits || 0);
+			out.byCos[cosKey].bytes += Number(a.bytes || 0);
+			out.byCos[cosKey].apps.push(a);
+		}
+		if (aid.indexOf('cat_') === 0) {
+			var rawId = aid.slice(4);
+			out.byRawApp[rawId] = a;
+			var meta = appById[rawId];
+			if (meta && meta.cat) {
+				if (!out.byCat[meta.cat])
+					out.byCat[meta.cat] = { hits: 0, bytes: 0, apps: [] };
+				out.byCat[meta.cat].hits += Number(a.hits || 0);
+				out.byCat[meta.cat].bytes += Number(a.bytes || 0);
+				out.byCat[meta.cat].apps.push(a);
+			}
+		} else if (aid.indexOf('oaf_') === 0) {
+			out.oaf.hits += Number(a.hits || 0);
+			out.oaf.bytes += Number(a.bytes || 0);
+			out.oaf.apps.push(a);
+		}
+	}
+	return out;
+}
+
+function renderMiniHitChips(apps, maxChips) {
+	if (!apps || !apps.length)
+		return null;
+	var lim = maxChips || 3;
+	var sorted = apps.slice().sort(function(a, b) {
+		return (Number(b.hits || 0) - Number(a.hits || 0)) || (Number(b.bytes || 0) - Number(a.bytes || 0));
+	});
+	var nodes = sorted.slice(0, lim).map(function(a) {
+		var label = a.app_name ? _(a.app_name) : (a.app_id || '');
+		return E('span', { class: 'rq-hit-mini', title: (a.app_id || '') + ' · ' + qos.sourceLabel(a.source) + ' · ' + qos.formatBytes(a.bytes) }, [
+			label,
+			E('em', {}, [String(a.hits || 0)])
+		]);
+	});
+	if (sorted.length > lim) {
+		nodes.push(E('span', { class: 'rq-hit-mini' }, [
+			_('+%d more').format(sorted.length - lim)
+		]));
+	}
+	return E('div', { class: 'rq-hit-sub' }, nodes);
+}
+
+function openRuleDrilldownModal(spec, hints) {
+	var state = {
+		data: null,
+		error: null,
+		loading: true,
+		tab: null,
+		query: '',
+		showAllApps: false,
+		hitOnlyNft: false,
+		autoRefresh: true,
+		timer: null,
+		closed: false
+	};
+
+	var modalRoot = E('div', { class: 'rq-cat-modal' }, [
+		E('p', { class: 'rq-note' }, [_('Loading live hit details…')])
+	]);
+
+	function stopTimer() {
+		if (state.timer != null) {
+			window.clearInterval(state.timer);
+			state.timer = null;
+		}
+	}
+
+	function closeModal() {
+		state.closed = true;
+		stopTimer();
+		ui.hideModal();
+	}
+
+	function resolveClient(flow) {
+		var srcIp = String(flow.src || '').toLowerCase();
+		var dstIp = String(flow.dst || '').toLowerCase();
+		var mac = String(flow.mac || '').toLowerCase();
+		var rec = (mac && hints && hints[mac]) ||
+			(hints && hints._byIp && (hints._byIp[srcIp] || hints._byIp[dstIp])) || null;
+		return {
+			mac: mac || (rec ? rec.mac : ''),
+			name: (rec && rec.name) ? rec.name : ''
+		};
+	}
+
+	function availableTabs(d) {
+		var tabs = [];
+		var hasApps = (d.kind === 'app_rule' || d.kind === 'app_dom' || d.kind === 'oaf' || d.kind === 'dpi_dynamic');
+		var hasIps = !!(d.set_elems && ((d.set_elems.v4_total || 0) + (d.set_elems.v6_total || 0) > 0 || d.kind === 'app_dom'));
+		var hasNft = (d.nft_rules && d.nft_rules.length > 0) || d.kind === 'console' || d.kind === 'classify';
+
+		if (hasApps) {
+			tabs.push({
+				id: 'apps',
+				label: _('Matched Apps (%d)').format((d.matched_apps || []).length),
+				hasData: (d.matched_apps || []).length > 0
+			});
+		}
+		tabs.push({
+			id: 'flows',
+			label: _('Live Flows & Domains (%d)').format((d.flows || []).length),
+			hasData: (d.flows || []).length > 0
+		});
+		if (hasIps) {
+			var ipTot = (d.set_elems.v4_total || 0) + (d.set_elems.v6_total || 0);
+			tabs.push({
+				id: 'ips',
+				label: _('DNS Cached IPs (%d)').format(ipTot),
+				hasData: ipTot > 0
+			});
+		}
+		if (hasNft) {
+			var hitSub = (d.nft_rules || []).filter(function(r) { return (r.packets || 0) > 0; }).length;
+			tabs.push({
+				id: 'nft',
+				label: hitSub > 0
+					? _('nftables Sub-Rules (%d/%d hit)').format(hitSub, (d.nft_rules || []).length)
+					: _('nftables Sub-Rules (%d)').format((d.nft_rules || []).length),
+				hasData: hitSub > 0
+			});
+		}
+		return tabs;
+	}
+
+	function pickDefaultTab(tabs) {
+		for (var i = 0; i < tabs.length; i++) {
+			if (tabs[i].hasData)
+				return tabs[i].id;
+		}
+		return tabs.length ? tabs[0].id : 'flows';
+	}
+
+	function renderAppsTab(d, listMount) {
+		var qLower = (state.query || '').trim().toLowerCase();
+		var showAll = state.showAllApps && (d.catalog_apps || []).length > 0;
+		var rows = [];
+
+		if (!showAll) {
+			var items = (d.matched_apps || []).filter(function(a) {
+				if (!qLower) return true;
+				var hay = [
+					a.app_name, a.app_name ? _(a.app_name) : '',
+					a.app_id, a.raw_id, a.source,
+					(a.domains || []).join(' '),
+					(a.tcp || []).join(' '),
+					(a.udp || []).join(' ')
+				].join(' ').toLowerCase();
+				return hay.indexOf(qLower) >= 0;
+			});
+
+			rows = items.map(function(a) {
+				var sigChips = [];
+				(a.domains || []).forEach(function(domStr) {
+					sigChips.push(E('span', { class: 'rq-cat-chip rq-mono' }, [domStr]));
+				});
+				if (a.tcp && a.tcp.length)
+					sigChips.push(E('span', { class: 'rq-cat-chip rq-mono' }, ['TCP: ' + a.tcp.join(',')]));
+				if (a.udp && a.udp.length)
+					sigChips.push(E('span', { class: 'rq-cat-chip rq-mono' }, ['UDP: ' + a.udp.join(',')]));
+				if (a.sig_cnt > 0)
+					sigChips.push(E('span', { class: 'rq-cat-chip' }, [_('%d byte/port sigs').format(a.sig_cnt)]));
+
+				var originTag = null;
+				if (a.origin === 'oaf_overlap')
+					originTag = E('span', { class: 'rq-drill-tag is-warn', title: _('Matched first by custom_oaf.cfg rule sharing overlapping domains') }, [_('OAF Priority')]);
+				else if (a.origin === 'oaf')
+					originTag = E('span', { class: 'rq-drill-tag is-accent' }, ['OAF']);
+				else if (a.origin === 'dynamic')
+					originTag = E('span', { class: 'rq-drill-tag is-accent' }, [_('Dynamic')]);
+
+				var hitText = [];
+				if ((a.hits || 0) > 0)
+					hitText.push(_('%d DPI').format(a.hits));
+				if ((a.port_flows || 0) > 0)
+					hitText.push(_('%d port flows').format(a.port_flows));
+				if (!hitText.length)
+					hitText.push('0');
+
+				return E('tr', {}, [
+					E('td', { class: 'rq-wrap' }, [
+						E('strong', {}, [a.app_name ? _(a.app_name) : a.app_id]),
+						E('div', { class: 'rq-note', style: 'margin:2px 0 0;display:flex;flex-wrap:wrap;gap:5px;align-items:center' }, [
+							E('span', { class: 'rq-mono' }, [a.app_id]),
+							originTag
+						])
+					]),
+					E('td', {}, [
+						E('span', { class: 'rq-drill-tag is-good' }, [qos.sourceLabel(a.source)])
+					]),
+					E('td', {}, [a.cos >= 0 ? qos.queueTag(a.cos) : E('span', { class: 'rq-note', style: 'margin:0' }, ['—'])]),
+					E('td', { class: 'rq-mono' }, [hitText.join(' · ')]),
+					E('td', { class: 'rq-mono' }, [a.bytes > 0 ? qos.formatBytes(a.bytes) : '—']),
+					E('td', { class: 'rq-wrap' }, [
+						sigChips.length
+							? E('div', { class: 'rq-cat-chips' }, sigChips)
+							: E('span', { class: 'rq-note', style: 'margin:0' }, ['—'])
+					])
+				]);
+			});
+
+			if (!rows.length) {
+				rows.push(E('tr', {}, [
+					E('td', { colspan: 6, class: 'rq-note' }, [
+						qLower
+							? _('No matched apps fit the current search filter.')
+							: _('No DPI app hits recorded for this rule yet. Traffic matched via DNS cache or ports can be checked in the adjacent tabs.')
+					])
+				]));
+			}
+
+			dom.content(listMount, [
+				E('table', { class: 'rq-table' }, [
+					E('thead', {}, [E('tr', {}, [
+						E('th', {}, [_('Application')]),
+						E('th', {}, [_('Engine')]),
+						E('th', {}, [_('Queue')]),
+						E('th', {}, [_('Hits')]),
+						E('th', {}, [_('Traffic')]),
+						E('th', {}, [_('Signatures')])
+					])]),
+					E('tbody', {}, rows)
+				])
+			]);
+		} else {
+			var allItems = (d.catalog_apps || []).filter(function(a) {
+				if (!qLower) return true;
+				var hay = [a.name, a.name ? _(a.name) : '', a.id, (a.domains || []).join(' ')].join(' ').toLowerCase();
+				return hay.indexOf(qLower) >= 0;
+			});
+
+			rows = allItems.map(function(a) {
+				var hasHit = (a.hits || 0) > 0 || (a.port_flows || 0) > 0;
+				var chips = (a.domains || []).map(function(domStr) {
+					return E('span', { class: 'rq-cat-chip rq-mono' }, [domStr]);
+				});
+				if ((a.d_cnt || 0) > (a.domains || []).length)
+					chips.push(E('span', { class: 'rq-cat-chip' }, [_('+%d').format(a.d_cnt - a.domains.length)]));
+				return E('tr', {}, [
+					E('td', { class: 'rq-wrap' }, [
+						E('strong', {}, [a.name ? _(a.name) : a.id]),
+						E('div', { class: 'rq-mono rq-note', style: 'margin:2px 0 0' }, [a.id])
+					]),
+					E('td', {}, [
+						hasHit ? qos.badge(_('Hit'), 'good') : qos.badge(_('Idle'), '')
+					]),
+					E('td', { class: 'rq-mono' }, [
+						(a.hits || 0) > 0 ? _('%d DPI').format(a.hits) : ((a.port_flows || 0) > 0 ? _('%d port').format(a.port_flows) : '0')
+					]),
+					E('td', { class: 'rq-mono' }, [a.bytes > 0 ? qos.formatBytes(a.bytes) : '—']),
+					E('td', { class: 'rq-mono' }, [_('%d dom · %d port').format(a.d_cnt || 0, a.p_cnt || 0)]),
+					E('td', { class: 'rq-wrap' }, [chips.length ? E('div', { class: 'rq-cat-chips' }, chips) : '—'])
+				]);
+			});
+
+			if (!rows.length) {
+				rows.push(E('tr', {}, [
+					E('td', { colspan: 6, class: 'rq-note' }, [_('No matching applications in this rule.')])
+				]));
+			}
+
+			dom.content(listMount, [
+				E('table', { class: 'rq-table' }, [
+					E('thead', {}, [E('tr', {}, [
+						E('th', {}, [_('Application')]),
+						E('th', {}, [_('Status')]),
+						E('th', {}, [_('Hits')]),
+						E('th', {}, [_('Traffic')]),
+						E('th', {}, [_('Rules')]),
+						E('th', {}, [_('Sample Domains')])
+					])]),
+					E('tbody', {}, rows)
+				])
+			]);
+		}
+	}
+
+	function renderFlowsTab(d, listMount) {
+		var qLower = (state.query || '').trim().toLowerCase();
+		var items = (d.flows || []).filter(function(f) {
+			if (!qLower) return true;
+			var cli = resolveClient(f);
+			var hay = [
+				f.proto, f.src, f.sport, f.dst, f.dport,
+				cli.name, cli.mac, f.app_name, f.app_id, f.host,
+				f.match_via, (f.port_apps || []).join(' ')
+			].join(' ').toLowerCase();
+			return hay.indexOf(qLower) >= 0;
+		});
+
+		var rows = items.map(function(f) {
+			var cli = resolveClient(f);
+			var appBits = [];
+			if (f.app_name)
+				appBits.push(E('strong', {}, [_(f.app_name)]));
+			else if (f.port_apps && f.port_apps.length)
+				appBits.push(E('strong', {}, [f.port_apps.map(function(n) { return _(n); }).join(' / ')]));
+			if (f.host)
+				appBits.push(E('span', { class: 'rq-mono', style: 'color:var(--rq-accent)' }, [f.host]));
+
+			var badges = [
+				f.cos >= 0 ? qos.queueTag(f.cos) : null,
+				E('span', { class: 'rq-drill-tag is-accent' }, [qos.sourceLabel(f.match_via || f.source)]),
+				f.offloaded ? qos.badge('HW', 'good') : null,
+				!f.active ? E('span', { class: 'rq-drill-tag' }, [_('Recent %s').format(formatAge(f.age_s))]) : null
+			];
+
+			var ctQuery = f.host || f.app_name || f.dst || f.src || '';
+			return E('tr', {}, [
+				E('td', { class: 'rq-wrap' }, [
+					E('div', { style: 'font-weight:600' }, [cli.name || f.src]),
+					E('div', { class: 'rq-mono rq-note', style: 'margin:0' }, [
+						f.src + ':' + f.sport + (cli.mac ? (' · ' + cli.mac) : '')
+					])
+				]),
+				E('td', { class: 'rq-wrap' }, [
+					E('div', { class: 'rq-mono' }, [String(f.proto || '').toUpperCase() + ' ' + f.dst + ':' + f.dport]),
+					appBits.length ? E('div', { style: 'display:flex;flex-wrap:wrap;gap:6px;margin-top:2px;font-size:11.5px' }, appBits) : null
+				]),
+				E('td', {}, [
+					E('div', { style: 'display:flex;flex-wrap:wrap;gap:4px;align-items:center' }, badges)
+				]),
+				E('td', { class: 'rq-mono' }, [
+					E('div', { style: 'font-weight:600' }, [qos.formatBytes(f.bytes || 0)]),
+					E('div', { class: 'rq-note', style: 'margin:0' }, [_('%d pkts').format(f.pkts || 0)])
+				]),
+				E('td', {}, [
+					E('a', {
+						href: L.url('admin/network/rtl9617c_qos_v2/conntrack') + (ctQuery ? ('?q=' + encodeURIComponent(ctQuery)) : ''),
+						class: 'btn cbi-button rq-btn-sm'
+					}, [_('Inspect ↗')])
+				])
+			]);
+		});
+
+		if (!rows.length) {
+			rows.push(E('tr', {}, [
+				E('td', { colspan: 5, class: 'rq-note' }, [
+					qLower
+						? _('No matching connections fit the current search filter.')
+						: _('No active or recent connections matched this rule right now. Generate traffic for this app/rule and click Refresh.')
+				])
+			]));
+		}
+
+		dom.content(listMount, [
+			E('table', { class: 'rq-table' }, [
+				E('thead', {}, [E('tr', {}, [
+					E('th', {}, [_('LAN Client')]),
+					E('th', {}, [_('Remote Endpoint / Matched App & SNI')]),
+					E('th', {}, [_('Queue / Match Way')]),
+					E('th', {}, [_('Traffic')]),
+					E('th', {}, [_('Action')])
+				])]),
+				E('tbody', {}, rows)
+			])
+		]);
+	}
+
+	function renderIpsTab(d, listMount) {
+		var qLower = (state.query || '').trim().toLowerCase();
+		var se = d.set_elems || { v4: [], v6: [], v4_total: 0, v6_total: 0 };
+		var combined = [];
+		(se.v4 || []).forEach(function(e) { combined.push({ fam: 'IPv4', ip: e.ip, expires: e.expires, flows: e.flows || 0 }); });
+		(se.v6 || []).forEach(function(e) { combined.push({ fam: 'IPv6', ip: e.ip, expires: e.expires, flows: e.flows || 0 }); });
+
+		combined.sort(function(a, b) {
+			if (b.flows !== a.flows) return b.flows - a.flows;
+			return (Number(b.expires || 0) - Number(a.expires || 0));
+		});
+
+		var filtered = combined.filter(function(e) {
+			if (!qLower) return true;
+			return (e.ip.toLowerCase().indexOf(qLower) >= 0) || (e.fam.toLowerCase().indexOf(qLower) >= 0);
+		});
+
+		var rows = filtered.map(function(e) {
+			return E('tr', {}, [
+				E('td', { class: 'rq-mono' }, [e.ip]),
+				E('td', {}, [E('span', { class: 'rq-drill-tag' }, [e.fam])]),
+				E('td', { class: 'rq-mono' }, [
+					e.flows > 0 ? qos.badge(_('%d active').format(e.flows), 'good') : E('span', { class: 'rq-note', style: 'margin:0' }, ['0'])
+				]),
+				E('td', { class: 'rq-mono' }, [formatTtl(e.expires)]),
+				E('td', {}, [
+					E('a', {
+						href: L.url('admin/network/rtl9617c_qos_v2/conntrack') + '?q=' + encodeURIComponent(e.ip),
+						class: 'btn cbi-button rq-btn-sm'
+					}, [_('Inspect ↗')])
+				])
+			]);
+		});
+
+		if (!rows.length) {
+			rows.push(E('tr', {}, [
+				E('td', { colspan: 5, class: 'rq-note' }, [
+					_('No DNS-learned IPs cached in this queue set yet (populated automatically when LAN clients resolve domains via dnsmasq).')
+				])
+			]));
+		}
+
+		var capNote = ((se.v4_total || 0) > (se.v4 || []).length || (se.v6_total || 0) > (se.v6 || []).length)
+			? E('p', { class: 'rq-note', style: 'padding:6px 10px;margin:0' }, [
+				_('Showing most recently refreshed %d IPv4 / %d IPv6 out of %d IPv4 / %d IPv6 cached entries.').format(
+					(se.v4 || []).length, (se.v6 || []).length, se.v4_total || 0, se.v6_total || 0)
+			])
+			: null;
+
+		dom.content(listMount, [
+			E('table', { class: 'rq-table' }, [
+				E('thead', {}, [E('tr', {}, [
+					E('th', {}, [_('Learned IP Address')]),
+					E('th', {}, [_('Family')]),
+					E('th', {}, [_('Active Flows')]),
+					E('th', {}, [_('Remaining TTL')]),
+					E('th', {}, [_('Action')])
+				])]),
+				E('tbody', {}, rows)
+			]),
+			capNote
+		]);
+	}
+
+	function renderNftTab(d, listMount) {
+		var qLower = (state.query || '').trim().toLowerCase();
+		var items = (d.nft_rules || []).filter(function(r) {
+			if (state.hitOnlyNft && !(r.packets > 0)) return false;
+			if (!qLower) return true;
+			return String(r.expr || '').toLowerCase().indexOf(qLower) >= 0;
+		});
+
+		var rows = items.map(function(r) {
+			return E('tr', {}, [
+				E('td', { class: 'rq-drill-expr' }, [r.expr || '—']),
+				E('td', { class: 'rq-mono' }, [
+					(r.packets || 0) > 0
+						? E('strong', { style: 'color:var(--rq-accent)' }, [_('%d pkts').format(r.packets)])
+						: _('%d pkts').format(0)
+				]),
+				E('td', { class: 'rq-mono' }, [qos.formatBytes(r.bytes || 0)])
+			]);
+		});
+
+		if (!rows.length) {
+			rows.push(E('tr', {}, [
+				E('td', { colspan: 3, class: 'rq-note' }, [
+					state.hitOnlyNft
+						? _('No nftables sub-rules with non-zero hits yet. Uncheck "Hits only" to inspect all compiled rules.')
+						: _('No nftables sub-rules bound directly to this item.')
+				])
+			]));
+		}
+
+		dom.content(listMount, [
+			E('table', { class: 'rq-table' }, [
+				E('thead', {}, [E('tr', {}, [
+					E('th', {}, [_('nftables Match Expression')]),
+					E('th', {}, [_('Packets')]),
+					E('th', {}, [_('Traffic')])
+				])]),
+				E('tbody', {}, rows)
+			])
+		]);
+	}
+
+	function renderModal() {
+		if (state.closed)
+			return;
+		if (state.error) {
+			dom.content(modalRoot, [
+				E('div', { class: 'rq-cat-result is-error' }, [state.error]),
+				E('div', { class: 'rq-cat-footer' }, [
+					E('span'),
+					E('button', { type: 'button', class: 'btn cbi-button', click: closeModal }, [_('Close')])
+				])
+			]);
+			return;
+		}
+		var d = state.data;
+		if (!d) {
+			dom.content(modalRoot, [
+				E('p', { class: 'rq-note' }, [_('Loading live hit details…')])
+			]);
+			return;
+		}
+
+		var tabs = availableTabs(d);
+		if (!state.tab || !tabs.some(function(t) { return t.id === state.tab; }))
+			state.tab = pickDefaultTab(tabs);
+
+		var sm = d.summary || {};
+		var listMount = E('div', { class: 'rq-cat-list-wrap' });
+		var composing = false;
+
+		function renderActiveList() {
+			if (state.tab === 'apps') renderAppsTab(d, listMount);
+			else if (state.tab === 'ips') renderIpsTab(d, listMount);
+			else if (state.tab === 'nft') renderNftTab(d, listMount);
+			else renderFlowsTab(d, listMount);
+		}
+
+		var searchInput = E('input', {
+			type: 'search',
+			value: state.query,
+			placeholder: _('Filter apps, domains, IPs, ports, or LAN hosts…'),
+			compositionstart: function() { composing = true; },
+			compositionend: function(ev) {
+				composing = false;
+				state.query = ev.target.value;
+				renderActiveList();
+			},
+			input: function(ev) {
+				if (composing) return;
+				state.query = ev.target.value;
+				renderActiveList();
+			}
+		});
+
+		var extraControls = [];
+		if (state.tab === 'apps' && (d.catalog_apps || []).length > 0) {
+			extraControls.push(E('button', {
+				type: 'button',
+				class: 'btn cbi-button rq-btn-sm' + (!state.showAllApps ? ' cbi-button-apply' : ''),
+				click: function() { state.showAllApps = false; renderModal(); }
+			}, [_('Hit Only (%d)').format((d.matched_apps || []).length)]));
+			extraControls.push(E('button', {
+				type: 'button',
+				class: 'btn cbi-button rq-btn-sm' + (state.showAllApps ? ' cbi-button-apply' : ''),
+				click: function() { state.showAllApps = true; renderModal(); }
+			}, [_('All Covered (%d)').format((d.catalog_apps || []).length)]));
+		}
+		if (state.tab === 'nft' && (d.nft_rules || []).length > 0) {
+			var chk = E('input', {
+				type: 'checkbox',
+				checked: state.hitOnlyNft ? 'checked' : null,
+				change: function(ev) { state.hitOnlyNft = !!ev.target.checked; renderActiveList(); }
+			});
+			extraControls.push(E('label', { class: 'rq-drill-check' }, [chk, _('Hits only')]));
+		}
+
+		var kpiNodes = [
+			E('div', { class: 'rq-drill-kpi' }, [
+				E('div', { class: 'rq-drill-kpi-lbl' }, [_('Kernel DPI Hits')]),
+				E('div', { class: 'rq-drill-kpi-val' }, [_('%d hits').format(sm.dpi_hits || 0)]),
+				E('div', { class: 'rq-drill-kpi-sub' }, [sm.dpi_bytes > 0 ? qos.formatBytes(sm.dpi_bytes) : '—'])
+			]),
+			E('div', { class: 'rq-drill-kpi' }, [
+				E('div', { class: 'rq-drill-kpi-lbl' }, [
+					(d.kind === 'console' || d.kind === 'classify') ? _('nftables Sub-Rules') : _('Matched Apps')
+				]),
+				E('div', { class: 'rq-drill-kpi-val' }, [
+					(d.kind === 'console' || d.kind === 'classify')
+						? String(sm.subrules_count || 0)
+						: (sm.dpi_apps_total > 0 ? (String(sm.dpi_apps_hit || 0) + ' / ' + String(sm.dpi_apps_total)) : String(sm.dpi_apps_hit || 0))
+				]),
+				E('div', { class: 'rq-drill-kpi-sub' }, [
+					(d.kind === 'console' || d.kind === 'classify') ? _('Active rule instances') : _('Per-app breakdown')
+				])
+			]),
+			E('div', { class: 'rq-drill-kpi' }, [
+				E('div', { class: 'rq-drill-kpi-lbl' }, [_('Matched Connections')]),
+				E('div', { class: 'rq-drill-kpi-val' }, [String(sm.flows_total || 0)]),
+				E('div', { class: 'rq-drill-kpi-sub' }, [_('Active & recent DPI flows')])
+			]),
+			E('div', { class: 'rq-drill-kpi' }, [
+				E('div', { class: 'rq-drill-kpi-lbl' }, [_('nftables / DNS Cache')]),
+				E('div', { class: 'rq-drill-kpi-val' }, [_('%d pkts').format(sm.nft_packets || 0)]),
+				E('div', { class: 'rq-drill-kpi-sub' }, [
+					((sm.set_v4_total || 0) + (sm.set_v6_total || 0) > 0)
+						? _('%s · %d v4 / %d v6').format(qos.formatBytes(sm.nft_bytes || 0), sm.set_v4_total || 0, sm.set_v6_total || 0)
+						: qos.formatBytes(sm.nft_bytes || 0)
+				])
+			])
+		];
+
+		var updatedStr = new Date().toTimeString().slice(0, 8);
+		var autoChk = E('input', {
+			type: 'checkbox',
+			checked: state.autoRefresh ? 'checked' : null,
+			change: function(ev) {
+				state.autoRefresh = !!ev.target.checked;
+				if (state.autoRefresh) startTimer();
+				else stopTimer();
+			}
+		});
+
+		var prevListWrap = modalRoot.querySelector('.rq-cat-list-wrap');
+		var prevScrollTop = prevListWrap ? prevListWrap.scrollTop : 0;
+
+		renderActiveList();
+
+		dom.content(modalRoot, [
+			E('div', { class: 'rq-cat-topbar' }, [
+				E('div', { class: 'rq-cat-meta' }, [
+					d.cos >= 0 ? qos.queueTag(d.cos) : null,
+					E('strong', {}, [spec.title || d.title || '']),
+					spec.subtitle ? E('span', { class: 'rq-note', style: 'margin:0' }, [spec.subtitle]) : null
+				]),
+				E('div', { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap' }, [
+					E('span', { class: 'rq-note', style: 'margin:0' }, [_('Updated %s').format(updatedStr)]),
+					E('label', { class: 'rq-drill-check' }, [autoChk, _('Auto 4s')]),
+					E('button', {
+						type: 'button',
+						class: 'btn cbi-button rq-btn-sm',
+						disabled: state.loading ? 'disabled' : null,
+						click: function() { loadDetail(true); }
+					}, [state.loading ? _('Refreshing…') : _('Refresh')])
+				])
+			]),
+			E('div', { class: 'rq-drill-kpis' }, kpiNodes),
+			E('div', { class: 'rq-cat-tabs' }, tabs.map(function(t) {
+				return E('button', {
+					type: 'button',
+					class: 'rq-cat-tab' + (state.tab === t.id ? ' is-active' : ''),
+					click: function() { state.tab = t.id; renderModal(); }
+				}, [t.label]);
+			})),
+			E('div', { class: 'rq-cat-toolbar' }, [searchInput].concat(extraControls)),
+			listMount,
+			E('div', { class: 'rq-cat-footer' }, [
+				E('span', { class: 'rq-note', style: 'margin:0' }, [
+					_('Live hardware/kernel counters combine First-Packet DPI (/proc/rtl9617c_dpi), conntrack, and fw4 nftables.')
+				]),
+				E('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, [
+					E('a', {
+						href: L.url('admin/network/rtl9617c_qos_v2/conntrack') + (d.cos >= 0 ? ('?q=q' + d.cos) : ''),
+						class: 'btn cbi-button rq-btn-sm'
+					}, [_('Open Connection Inspector ↗')]),
+					E('button', { type: 'button', class: 'btn cbi-button cbi-button-action rq-btn-sm', click: closeModal }, [_('Close')])
+				])
+			])
+		]);
+		if (prevScrollTop > 0)
+			listMount.scrollTop = prevScrollTop;
+	}
+
+	function loadDetail(manual) {
+		if (state.closed)
+			return;
+		if (!document.body.contains(modalRoot)) {
+			state.closed = true;
+			stopTimer();
+			return;
+		}
+		if (manual)
+			state.loading = true;
+		qos.callRuleHitsDetail(spec.kind, String(spec.id != null ? spec.id : ''), spec.cos != null ? Number(spec.cos) : -1)
+			.then(function(res) {
+				state.loading = false;
+				if (state.closed || !document.body.contains(modalRoot)) {
+					stopTimer();
+					return;
+				}
+				if (!res || !res.ok) {
+					state.error = (res && res.error) ? _(res.error) : _('Failed to load hit details');
+				} else {
+					state.error = null;
+					state.data = res;
+				}
+				renderModal();
+			})
+			.catch(function(err) {
+				state.loading = false;
+				if (state.closed) return;
+				state.error = _('Failed to load hit details: %s').format(err && err.message ? err.message : String(err));
+				renderModal();
+			});
+	}
+
+	function startTimer() {
+		stopTimer();
+		state.timer = window.setInterval(function() {
+			if (state.closed || !document.body.contains(modalRoot)) {
+				stopTimer();
+				return;
+			}
+			var activeEl = document.activeElement;
+			if (activeEl && modalRoot.contains(activeEl) && activeEl.tagName === 'INPUT' && activeEl.type === 'search')
+				return;
+			loadDetail(false);
+		}, 4000);
+	}
+
+	ui.showModal(_('Live Rule Hit Details · %s').format(spec.title || ''), [modalRoot]);
+	loadDetail(true);
+	if (state.autoRefresh)
+		startTimer();
+}
+
+function renderActiveRulesTable(data, catIndex, oafMeta, hints) {
 	var nft = (data && data.nft) || { active: false, rules: {}, app_sets: {}, app_ip_total: 0 };
+	var dpi = (data && data.dpi) || {};
 	var ruleMap = nft.rules || {};
 	var appSets = nft.app_sets || {};
 	var catById = (catIndex && catIndex.catById) || {};
 	var appById = (catIndex && catIndex.appById) || {};
+	var rollup = buildDpiRollup(data, catIndex);
 	var rows = [];
 
-	/* Dynamic dnsmasq nftset domain sets */
+	function makeRow(cells, drillSpec) {
+		var openFn = function(ev) {
+			if (ev) ev.stopPropagation();
+			openRuleDrilldownModal(drillSpec, hints);
+		};
+		var btn = E('button', {
+			type: 'button',
+			class: 'btn cbi-button rq-btn-sm',
+			click: openFn
+		}, [_('Details ▸')]);
+		return E('tr', {
+			class: 'rq-row-drill',
+			title: _('Click to inspect matched apps, domains, IPs, and active flows'),
+			click: openFn
+		}, cells.concat([E('td', {}, [btn])]));
+	}
+
+	/* 1. Dynamic dnsmasq nftset domain sets (per queue) */
 	for (var c = 7; c >= 0; c--) {
 		var dk = '__app_dom_c' + String(c);
 		var ds = ruleMap[dk];
 		if (!ds || !ds.instances)
 			continue;
 		var sc = appSets['c' + String(c)] || { v4: 0, v6: 0 };
-		rows.push(E('tr', {}, [
-			E('td', {}, [E('strong', {}, [_('App Domain Set (Q%d)').format(c)])]),
+		var dpiQ = ruleMap['__dpi_q' + String(c)] || { packets: 0, bytes: 0 };
+		var cosRoll = rollup.byCos[String(c)] || { hits: 0, bytes: 0, apps: [] };
+		var domTitle = _('App Domain Set (Q%d)').format(c);
+		var pktParts = [];
+		if ((ds.packets || 0) > 0 || !cosRoll.hits)
+			pktParts.push(_('%d pkts (DNS)').format(ds.packets || 0));
+		if (cosRoll.hits > 0)
+			pktParts.push(_('%d DPI (%d apps)').format(cosRoll.hits, cosRoll.apps.length));
+		var totBytes = Number(ds.bytes || 0) + Number(dpiQ.bytes || 0);
+
+		rows.push(makeRow([
+			E('td', {}, [E('strong', {}, [domTitle])]),
 			E('td', {}, [qos.badge(_('Active'), 'good')]),
 			E('td', {}, [qos.queueTag(c)]),
-			E('td', { class: 'rq-mono rq-wrap' }, [
-				_('%d IPv4 · %d IPv6 (12h cache) + Kernel TLS SNI').format(sc.v4 || 0, sc.v6 || 0)
+			E('td', { class: 'rq-wrap' }, [
+				E('div', { class: 'rq-mono' }, [
+					_('%d IPv4 · %d IPv6 (12h cache) + Kernel TLS SNI').format(sc.v4 || 0, sc.v6 || 0)
+				]),
+				renderMiniHitChips(cosRoll.apps, 3)
 			]),
-			E('td', { class: 'rq-mono' }, [_('%d pkts').format(ds.packets || 0)]),
-			E('td', { class: 'rq-mono' }, [qos.formatBytes(ds.bytes || 0)])
-		]));
+			E('td', { class: 'rq-mono' }, [pktParts.join(' · ')]),
+			E('td', { class: 'rq-mono' }, [totBytes > 0 ? qos.formatBytes(totBytes) : qos.formatBytes(cosRoll.bytes || 0)])
+		], {
+			kind: 'app_dom',
+			id: String(c),
+			cos: c,
+			title: domTitle,
+			subtitle: _('%d IPv4 · %d IPv6 cached').format(sc.v4 || 0, sc.v6 || 0)
+		}));
 	}
 
-	/* Per-rule app_rule entries */
+	/* 2. Per-rule app_rule entries */
 	uci.sections('rtl9617c_qos_v2', 'app_rule', function(sec) {
 		var id = sec['.name'];
 		var enabled = sec.enabled !== '0';
@@ -857,7 +1628,7 @@ function renderActiveRulesTable(data, catIndex) {
 		var mtype = sec.match_type === 'app' ? 'app' : 'category';
 		var st = ruleMap['__app_' + id] || { packets: 0, bytes: 0, instances: 0 };
 		var domLive = !!(ruleMap['__app_dom_c' + cos] && ruleMap['__app_dom_c' + cos].instances > 0);
-		var title, detail;
+		var title, detail, dpiHitCnt = 0, dpiHitBytes = 0, hitApps = [];
 
 		if (mtype === 'app') {
 			var ap = appById[sec.app_id];
@@ -865,16 +1636,38 @@ function renderActiveRulesTable(data, catIndex) {
 			detail = ap
 				? _('%d domains · %d TCP · %d UDP').format(ap.d_cnt, ap.t_cnt, ap.u_cnt)
 				: _('App ID: %s').format(sec.app_id || _('Not selected'));
+			var aHit = rollup.byRawApp[sec.app_id];
+			if (aHit) {
+				dpiHitCnt = Number(aHit.hits || 0);
+				dpiHitBytes = Number(aHit.bytes || 0);
+				hitApps = [aHit];
+			}
 		} else {
 			var ct = catById[sec.category];
 			title = _('Category: %s').format(ct ? (ct.name ? _(ct.name) : ct.id) : (sec.category || id));
 			detail = ct
 				? _('%d apps (TLS SNI + DNS nftset + ports)').format(ct.count)
 				: _('Category: %s').format(sec.category || _('Not selected'));
+			var cRoll = rollup.byCat[sec.category];
+			if (cRoll) {
+				dpiHitCnt = cRoll.hits;
+				dpiHitBytes = cRoll.bytes;
+				hitApps = cRoll.apps;
+			}
 		}
 
-		var isLive = st.instances > 0 || domLive;
-		rows.push(E('tr', {}, [
+		var isLive = st.instances > 0 || domLive || dpiHitCnt > 0;
+		var hitSummary = [];
+		if (dpiHitCnt > 0)
+			hitSummary.push(_('%d DPI (%d apps)').format(dpiHitCnt, hitApps.length));
+		if (st.instances > 0)
+			hitSummary.push(_('%d pkts (ports)').format(st.packets || 0));
+		if (!hitSummary.length)
+			hitSummary.push(_('0 hits (click to inspect)'));
+
+		var combinedBytes = Number(dpiHitBytes || 0) + Number(st.bytes || 0);
+
+		rows.push(makeRow([
 			E('td', {}, [E('strong', {}, [title])]),
 			E('td', {}, [
 				enabled
@@ -882,39 +1675,107 @@ function renderActiveRulesTable(data, catIndex) {
 					: qos.badge(_('Disabled'), '')
 			]),
 			E('td', {}, [qos.queueTag(cos)]),
-			E('td', { class: 'rq-mono rq-wrap' }, [detail]),
-			E('td', { class: 'rq-mono' }, [
-				st.instances > 0 ? _('%d pkts (ports)').format(st.packets || 0) : _('Counted in DPI / domain set')
+			E('td', { class: 'rq-wrap' }, [
+				E('div', { class: 'rq-mono' }, [detail]),
+				renderMiniHitChips(hitApps, 3)
 			]),
-			E('td', { class: 'rq-mono' }, [
-				st.instances > 0 ? qos.formatBytes(st.bytes || 0) : '—'
-			])
-		]));
+			E('td', { class: 'rq-mono' }, [hitSummary.join(' · ')]),
+			E('td', { class: 'rq-mono' }, [combinedBytes > 0 ? qos.formatBytes(combinedBytes) : '—'])
+		], {
+			kind: 'app_rule',
+			id: id,
+			cos: Number(cos),
+			title: title,
+			subtitle: detail
+		}));
 	});
 
-	/* Console game boost entries */
+	/* 3. Native OpenAppFilter (custom_oaf.cfg) engine row */
+	var oafAppsCnt = (oafMeta && oafMeta.app_count) || 0;
+	var oafDomCnt = (oafMeta && oafMeta.dom_count) || 0;
+	var oafSigCnt = (oafMeta && oafMeta.sig_count) || 0;
+	if (oafAppsCnt > 0 || oafDomCnt > 0 || oafSigCnt > 0 || rollup.oaf.hits > 0) {
+		var oafTitle = _('OpenAppFilter (feature.cfg)');
+		var oafDetail = _('%d apps · %d domains · %d byte/port sigs').format(oafAppsCnt, oafDomCnt, oafSigCnt);
+		rows.push(makeRow([
+			E('td', {}, [E('strong', {}, [oafTitle])]),
+			E('td', {}, [dpi.available && dpi.enabled ? qos.badge(_('Active'), 'good') : qos.badge(_('Paused'), 'warn')]),
+			E('td', {}, [E('span', { class: 'rq-drill-tag is-accent' }, [_('Per-Rule @Q')])]),
+			E('td', { class: 'rq-wrap' }, [
+				E('div', { class: 'rq-mono' }, [oafDetail]),
+				renderMiniHitChips(rollup.oaf.apps, 4)
+			]),
+			E('td', { class: 'rq-mono' }, [
+				rollup.oaf.hits > 0
+					? _('%d DPI (%d apps)').format(rollup.oaf.hits, rollup.oaf.apps.length)
+					: _('0 DPI hits')
+			]),
+			E('td', { class: 'rq-mono' }, [rollup.oaf.bytes > 0 ? qos.formatBytes(rollup.oaf.bytes) : '—'])
+		], {
+			kind: 'oaf',
+			id: 'oaf',
+			cos: -1,
+			title: oafTitle,
+			subtitle: oafDetail
+		}));
+	}
+
+	/* 4. Kernel Dynamic Protection (Anti-BT / Elephant / PPS Guard / Manual) */
+	if (dpi.available && dpi.enabled) {
+		var dynHits = (dpi.bt_hits || 0) + (dpi.elephant_hits || 0) + (dpi.pps_guard_hits || 0) + (dpi.manual_overrides || 0);
+		var dynBytes = 0;
+		[dpi.bt_cos != null ? dpi.bt_cos : 0, dpi.elephant_cos != null ? dpi.elephant_cos : 1].forEach(function(qIdx) {
+			var r = ruleMap['__dpi_q' + String(qIdx)];
+			if (r) dynBytes += Number(r.bytes || 0);
+		});
+		var dynTitle = _('Dynamic DPI Protection (BT / Elephant / PPS)');
+		var dynDetail = _('Anti-BT %d · Elephant %d · PPS Guard %d · Manual %d').format(
+			dpi.bt_hits || 0, dpi.elephant_hits || 0, dpi.pps_guard_hits || 0, dpi.manual_overrides || 0);
+		rows.push(makeRow([
+			E('td', {}, [E('strong', {}, [dynTitle])]),
+			E('td', {}, [qos.badge(_('Active'), 'good')]),
+			E('td', {}, [E('span', { class: 'rq-drill-tag' }, ['Q0/Q1/Q2'])]),
+			E('td', { class: 'rq-mono rq-wrap' }, [dynDetail]),
+			E('td', { class: 'rq-mono' }, [_('%d hits').format(dynHits)]),
+			E('td', { class: 'rq-mono' }, [dynBytes > 0 ? qos.formatBytes(dynBytes) : '—'])
+		], {
+			kind: 'dpi_dynamic',
+			id: 'dpi_dynamic',
+			cos: -1,
+			title: dynTitle,
+			subtitle: dynDetail
+		}));
+	}
+
+	/* 5. Console game boost entries */
 	uci.sections('rtl9617c_qos_v2', 'console_game', function(sec) {
 		var id = sec['.name'];
 		var enabled = sec.enabled !== '0';
 		var cos = String(sec.cos != null ? sec.cos : '6');
 		var st = ruleMap['__console_' + id] || { packets: 0, bytes: 0, instances: 0 };
-		rows.push(E('tr', {}, [
-			E('td', {}, [E('strong', {}, [_('Console: %s').format(sec.name || sec.ip || sec.mac || id)])]),
+		var conTitle = _('Console: %s').format(sec.name || sec.ip || sec.mac || id);
+		var conDetail = (sec.ip || sec.mac || '') + ' · UDP ' + (sec.exclude_ports || '!=80,443');
+		rows.push(makeRow([
+			E('td', {}, [E('strong', {}, [conTitle])]),
 			E('td', {}, [
 				enabled
 					? (st.instances > 0 ? qos.badge(_('Active'), 'good') : qos.badge(_('Pending Apply'), 'warn'))
 					: qos.badge(_('Disabled'), '')
 			]),
 			E('td', {}, [qos.queueTag(cos)]),
-			E('td', { class: 'rq-mono rq-wrap' }, [
-				(sec.ip || sec.mac || '') + ' · UDP ' + (sec.exclude_ports || '!=80,443')
-			]),
+			E('td', { class: 'rq-mono rq-wrap' }, [conDetail]),
 			E('td', { class: 'rq-mono' }, [_('%d pkts').format(st.packets || 0)]),
 			E('td', { class: 'rq-mono' }, [qos.formatBytes(st.bytes || 0)])
-		]));
+		], {
+			kind: 'console',
+			id: id,
+			cos: Number(cos),
+			title: conTitle,
+			subtitle: conDetail
+		}));
 	});
 
-	/* Custom classify entries */
+	/* 6. Custom classify entries */
 	uci.sections('rtl9617c_qos_v2', 'classify', function(sec) {
 		var id = sec['.name'];
 		var enabled = sec.enabled !== '0';
@@ -924,23 +1785,31 @@ function renderActiveRulesTable(data, catIndex) {
 		if (sec.proto && sec.proto !== 'any') parts.push(sec.proto.toUpperCase());
 		if (sec.src_ip) parts.push('src ' + sec.src_ip);
 		if (sec.dst_port) parts.push('dport ' + sec.dst_port);
-		rows.push(E('tr', {}, [
-			E('td', {}, [E('strong', {}, [sec.name ? _(sec.name) : id])]),
+		var clsTitle = sec.name ? _(sec.name) : id;
+		var clsDetail = parts.length ? parts.join(' · ') : '—';
+		rows.push(makeRow([
+			E('td', {}, [E('strong', {}, [clsTitle])]),
 			E('td', {}, [
 				enabled
 					? (st.instances > 0 ? qos.badge(_('Active'), 'good') : qos.badge(_('Pending Apply'), 'warn'))
 					: qos.badge(_('Disabled'), '')
 			]),
 			E('td', {}, [qos.queueTag(cos)]),
-			E('td', { class: 'rq-mono rq-wrap' }, [parts.length ? parts.join(' · ') : '—']),
+			E('td', { class: 'rq-mono rq-wrap' }, [clsDetail]),
 			E('td', { class: 'rq-mono' }, [_('%d pkts').format(st.packets || 0)]),
 			E('td', { class: 'rq-mono' }, [qos.formatBytes(st.bytes || 0)])
-		]));
+		], {
+			kind: 'classify',
+			id: id,
+			cos: Number(cos),
+			title: clsTitle,
+			subtitle: clsDetail
+		}));
 	});
 
 	if (!rows.length) {
 		rows.push(E('tr', {}, [
-			E('td', { colspan: 6, class: 'rq-note' }, [
+			E('td', { colspan: 7, class: 'rq-note' }, [
 				_('No app signature or custom rules applied yet. Click "Apply Full Catalog" above or add rules in the tables below.')
 			])
 		]));
@@ -949,6 +1818,9 @@ function renderActiveRulesTable(data, catIndex) {
 	return qos.card(_('Active App & Classification Rules (Live Hits)'),
 		qos.badge(_('%d rules').format(rows.length), nft.active ? 'good' : ''),
 		[
+			E('p', { class: 'rq-note', style: 'margin:0 0 8px' }, [
+				_('Click any rule row or "Details ▸" to drill down into matched apps, TLS SNI domains, DNS-cached IPs, live connections, and per-rule nftables hit counters.')
+			]),
 			E('div', { class: 'rq-table-wrap' }, [
 				E('table', { class: 'rq-table' }, [
 					E('thead', {}, [
@@ -956,9 +1828,10 @@ function renderActiveRulesTable(data, catIndex) {
 							E('th', {}, [_('Rule')]),
 							E('th', {}, [_('Status')]),
 							E('th', {}, [_('Queue')]),
-							E('th', {}, [_('Match')]),
-							E('th', {}, [_('Packets')]),
-							E('th', {}, [_('Traffic')])
+							E('th', {}, [_('Match & Hit Preview')]),
+							E('th', {}, [_('Hits / Packets')]),
+							E('th', {}, [_('Traffic')]),
+							E('th', {}, [_('Action')])
 						])
 					]),
 					E('tbody', {}, rows)
@@ -1006,10 +1879,19 @@ return view.extend({
 				: _('Active file: built-in defaults (saving creates /etc/rtl9617c-qos-v2/custom_oaf.cfg)')
 		]);
 
+		var oafMeta = {
+			dom_count: oafInit.dom_count || 0,
+			sig_count: oafInit.sig_count || 0,
+			app_count: oafInit.app_count || 0
+		};
+
 		function saveOaf() {
 			qos.callOafSave(oafArea.value).then(function(res) {
 				if (res && res.ok) {
-					oafBadge.textContent = _('%d domains · %d byte sigs · %d apps').format(res.dom_count || 0, res.sig_count || 0, res.app_count || 0);
+					oafMeta.dom_count = res.dom_count || 0;
+					oafMeta.sig_count = res.sig_count || 0;
+					oafMeta.app_count = res.app_count || 0;
+					oafBadge.textContent = _('%d domains · %d byte sigs · %d apps').format(oafMeta.dom_count, oafMeta.sig_count, oafMeta.app_count);
 					oafMsg.textContent = (res.warnings && res.warnings.length)
 						? _('Hot-reloaded with warnings: %s').format(res.warnings.slice(0, 3).join(' | '))
 						: _('Hot-reloaded into kmod-rtl9617c-dpi cleanly with zero connection drops.');
@@ -1133,7 +2015,7 @@ return view.extend({
 
 			dom.content(statusMount, [
 				E('div', { class: 'rq-grid' }, [catCard, dpiCard]),
-				renderActiveRulesTable(data, catIndex)
+				renderActiveRulesTable(data, catIndex, oafMeta, hints)
 			]);
 		}
 

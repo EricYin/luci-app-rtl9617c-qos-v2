@@ -164,5 +164,126 @@ assert_eq('wred_match_no_prof', q.wred_matches_live(tf_parsed, true, { wred_enab
 assert_eq('wred_match_no_ecn', q.wred_matches_live(tf_parsed, true, { wred_enabled: '1', wred_profile: '1', wred_ecn: '1' }), false);
 assert_eq('wred_match_no_off', q.wred_matches_live(tf_parsed, false, { wred_enabled: '1' }), false);
 
+/* 9. Rule Hit Drill-Down parsers & builder (all 6 rule kinds + OAF overlap + port match) */
+let nft_set_raw = '{"nftables":[{"set":{"name":"rtl9617c_qos_v2_app_c4_v4","elem":[{"elem":{"val":"111.63.135.42","expires":43100}},{"elem":{"val":"36.152.44.95","expires":1200}}]}}]}';
+let set_p = q.parse_nft_set_elements(nft_set_raw, 10);
+assert_eq('set_elem_total', set_p.total, 2);
+assert_eq('set_elem_top_ip', set_p.items[0].ip, '111.63.135.42');
+assert_eq('set_elem_top_exp', set_p.items[0].expires, 43100);
+
+let nft_chain_raw = join('\n', [
+	'table inet fw4 {',
+	'\tchain rtl9617c_qos_v2_mangle {',
+	'\t\tip daddr @rtl9617c_qos_v2_app_c4_v4 ct mark set ct mark | 0x80000000 counter packets 15 bytes 12000 meta priority set 0:4 return comment "rtl9617c-qos-v2:__app_dom_c4"',
+	'\t\tct mark & 0x0f000000 == 0x0c000000 counter packets 42 bytes 88000 meta priority set 0:4 return comment "rtl9617c-qos-v2:__dpi_q4"',
+	'\t\tudp dport { 17005, 10000-10150 } ct mark set ct mark | 0x80000000 counter packets 99 bytes 45000 meta priority set 0:6 return comment "rtl9617c-qos-v2:__app_cfg_mg"',
+	'\t\tip saddr 192.168.2.88 udp dport != { 80, 443 } ct mark set ct mark | 0x80000000 counter packets 34 bytes 11000 meta priority set 0:6 return comment "rtl9617c-qos-v2:__console_ps5"',
+	'\t\ttcp dport 22 ct mark set ct mark | 0x80000000 counter packets 21 bytes 3200 meta priority set 0:5 return comment "rtl9617c-qos-v2:cfg_ssh"',
+	'\t}',
+	'}'
+]);
+let nft_det = q.parse_nft_mangle_rules_detail(nft_chain_raw);
+assert_eq('nft_det_dom_c4_cnt', length(nft_det['__app_dom_c4'] || []), 1);
+assert_eq('nft_det_dom_c4_pkts', nft_det['__app_dom_c4'][0].packets, 15);
+assert_eq('nft_det_app_mg_pkts', nft_det['__app_cfg_mg'][0].packets, 99);
+
+let drill_cat = {
+	categories: [
+		{ id: 'video_live', name: 'Video & Live', default_cos: 4, desc: '', count: 2 },
+		{ id: 'mobile_game', name: 'Mobile Games', default_cos: 6, desc: '', count: 1 }
+	],
+	apps: [
+		{ id: '04001', name: '抖音', cat: 'video_live', domains: ['douyinvod.com', 'byteimg.com'], tcp: [], udp: [] },
+		{ id: '04002', name: '哔哩哔哩', cat: 'video_live', domains: ['bilibili.com'], tcp: [], udp: [] },
+		{ id: '12019', name: '王者荣耀', cat: 'mobile_game', domains: ['pvp.qq.com'], tcp: ['31003'], udp: ['17005'] }
+	],
+	by_id: {
+		'04001': { id: '04001', name: '抖音', cat: 'video_live', domains: ['douyinvod.com', 'byteimg.com'], tcp: [], udp: [] },
+		'04002': { id: '04002', name: '哔哩哔哩', cat: 'video_live', domains: ['bilibili.com'], tcp: [], udp: [] },
+		'12019': { id: '12019', name: '王者荣耀', cat: 'mobile_game', domains: ['pvp.qq.com'], tcp: ['31003'], udp: ['17005'] }
+	},
+	by_cat: {
+		'video_live': [
+			{ id: '04001', name: '抖音', cat: 'video_live', domains: ['douyinvod.com', 'byteimg.com'], tcp: [], udp: [] },
+			{ id: '04002', name: '哔哩哔哩', cat: 'video_live', domains: ['bilibili.com'], tcp: [], udp: [] }
+		],
+		'mobile_game': [
+			{ id: '12019', name: '王者荣耀', cat: 'mobile_game', domains: ['pvp.qq.com'], tcp: ['31003'], udp: ['17005'] }
+		]
+	}
+};
+let drill_dpi_apps = [
+	{ app_id: 'oaf_22001', app_name: 'Douyin', cos: 4, source: 'tls_sni', hits: 35, bytes: 27908 },
+	{ app_id: 'cat_04001', app_name: '抖音', cos: 4, source: 'tls_sni', hits: 32, bytes: 34648 },
+	{ app_id: 'oaf_29001', app_name: 'Thunder', cos: 0, source: 'oaf_bytes', hits: 2, bytes: 900 }
+];
+let drill_dpi_flows = q.parse_dpi_flows(join('\n', [
+	'4\t6\t192.168.2.129\t51234\t111.63.135.42\t443\t4\ttls_sni\toaf_22001\tDouyin\tv13.douyinvod.com\t12\t15000\t120\t0x11\t3',
+	'4\t6\t192.168.2.129\t51235\t111.63.135.43\t443\t4\ttls_sni\tcat_04001\t抖音\tp3.byteimg.com\t20\t22000\t140\t0x11\t5',
+	'4\t17\t192.168.2.88\t40001\t8.8.8.8\t17005\t6\tnone\t-\t-\t-\t50\t40000\t200\t0x01\t1',
+	'4\t6\t192.168.2.10\t55555\t1.1.1.1\t22\t5\tnone\t-\t-\t-\t10\t2000\t10\t0x01\t2',
+	'4\t17\t192.168.2.20\t60000\t5.5.5.5\t6881\t0\tbt_dpi\t-\t-\t-\t80\t90000\t50\t0x03\t4'
+]));
+let drill_ct = [
+	{ family: 4, proto: 'udp', proto_num: 17, src: '192.168.2.88', sport: 40001, dst: '8.8.8.8', dport: 17005, mac: 'aa:bb:cc:dd:ee:88', cos: 6, source: 'none', app_id: '', app_name: '', host: '', pkts_total: 50, bytes_total: 40000, offloaded: true, bt: false, manual: false },
+	{ family: 4, proto: 'tcp', proto_num: 6, src: '192.168.2.10', sport: 55555, dst: '1.1.1.1', dport: 22, mac: 'aa:bb:cc:dd:ee:10', cos: 5, source: 'none', app_id: '', app_name: '', host: '', pkts_total: 10, bytes_total: 2000, offloaded: false, bt: false, manual: false }
+];
+let drill_ctx = {
+	dpi_status: { bt_hits: 3, bt_cos: 0, elephant_hits: 1, elephant_cos: 1, pps_guard_hits: 0, pps_guard_cos: 2, manual_overrides: 0 },
+	dpi_apps: drill_dpi_apps,
+	dpi_flows: drill_dpi_flows,
+	ct_flows: drill_ct,
+	ip_to_mac: { '192.168.2.129': 'aa:bb:cc:dd:ee:29' },
+	nft_by_key: nft_det,
+	catalog: drill_cat,
+	oaf_parsed: oaf
+};
+
+/* 9a. app_dom Q4 */
+let d_dom = q.build_rule_hits_detail({ kind: 'app_dom', id: '4', cos: 4 }, { ...drill_ctx, set_elems: { v4: set_p.items, v6: [], v4_total: 2, v6_total: 0 } });
+assert_eq('drill_dom_ok', d_dom.ok, true);
+assert_eq('drill_dom_dpi_hits', d_dom.summary.dpi_hits, 67);
+assert_eq('drill_dom_nft_pkts', d_dom.summary.nft_packets, 57);
+assert_eq('drill_dom_set_ip_active', d_dom.set_elems.v4[0].flows, 1);
+
+/* 9b. app_rule category (video_live): detects cat_04001 AND overlapping OAF oaf_22001 */
+let d_cat = q.build_rule_hits_detail({ kind: 'app_rule', id: 'cfg_vl', cos: 4 }, { ...drill_ctx, section: { '.name': 'cfg_vl', match_type: 'category', category: 'video_live', cos: '4' } });
+assert_eq('drill_cat_ok', d_cat.ok, true);
+assert_eq('drill_cat_apps_hit', d_cat.summary.dpi_apps_hit, 2);
+assert_eq('drill_cat_dpi_hits', d_cat.summary.dpi_hits, 67);
+assert_eq('drill_cat_oaf_overlap', d_cat.matched_apps[0].origin, 'oaf_overlap');
+assert_eq('drill_cat_flows', d_cat.summary.flows_total, 2);
+
+/* 9c. app_rule category (mobile_game): detects port-matched UDP/17005 flow */
+let d_mg = q.build_rule_hits_detail({ kind: 'app_rule', id: 'cfg_mg', cos: 6 }, { ...drill_ctx, section: { '.name': 'cfg_mg', match_type: 'category', category: 'mobile_game', cos: '6' } });
+assert_eq('drill_mg_ok', d_mg.ok, true);
+assert_eq('drill_mg_port_apps', d_mg.summary.dpi_apps_hit, 1);
+assert_eq('drill_mg_port_flows', d_mg.matched_apps[0].port_flows, 1);
+assert_eq('drill_mg_nft_pkts', d_mg.summary.nft_packets, 99);
+
+/* 9d. oaf */
+let d_oaf = q.build_rule_hits_detail({ kind: 'oaf', id: 'oaf', cos: -1 }, drill_ctx);
+assert_eq('drill_oaf_ok', d_oaf.ok, true);
+assert_eq('drill_oaf_hits', d_oaf.summary.dpi_hits, 37);
+assert_eq('drill_oaf_apps_hit', d_oaf.summary.dpi_apps_hit, 2);
+
+/* 9e. dpi_dynamic */
+let d_dyn = q.build_rule_hits_detail({ kind: 'dpi_dynamic', id: 'dpi_dynamic', cos: -1 }, drill_ctx);
+assert_eq('drill_dyn_ok', d_dyn.ok, true);
+assert_eq('drill_dyn_hits', d_dyn.summary.dpi_hits, 4);
+assert_eq('drill_dyn_apps_hit', d_dyn.summary.dpi_apps_hit, 2);
+assert_eq('drill_dyn_flows', d_dyn.summary.flows_total, 1);
+
+/* 9f. console & classify */
+let d_con = q.build_rule_hits_detail({ kind: 'console', id: 'ps5', cos: 6 }, { ...drill_ctx, section: { '.name': 'ps5', name: 'PS5', ip: '192.168.2.88', cos: '6', exclude_ports: '!=80,443' } });
+assert_eq('drill_con_ok', d_con.ok, true);
+assert_eq('drill_con_flows', d_con.summary.flows_total, 1);
+assert_eq('drill_con_nft_pkts', d_con.summary.nft_packets, 34);
+
+let d_cls = q.build_rule_hits_detail({ kind: 'classify', id: 'cfg_ssh', cos: 5 }, { ...drill_ctx, section: { '.name': 'cfg_ssh', name: 'SSH', proto: 'tcp', dst_port: '22', cos: '5' } });
+assert_eq('drill_cls_ok', d_cls.ok, true);
+assert_eq('drill_cls_flows', d_cls.summary.flows_total, 1);
+assert_eq('drill_cls_nft_pkts', d_cls.summary.nft_packets, 21);
+
 print(`test_qos_v2: ${passed} passed, ${failed} failed\n`);
 exit(failed > 0 ? 1 : 0);
