@@ -275,6 +275,7 @@ u16 dpi_find_or_add_app(const char *app_id, const char *app_name, u8 cos,
 void dpi_record_app_hit(u16 app_slot, u64 bytes);
 void dpi_reset_stats_all(void);
 void dpi_clear_all_flows(void);
+void dpi_rebind_flows_ruleset(const struct dpi_ruleset *rs);
 void dpi_clear_audit_ring(void);
 void dpi_audit_emit(const struct dpi_tuple_key *key, const u8 *lan_mac,
 		    bool has_mac, u8 cos, u8 source, u8 audit_grp,
@@ -286,6 +287,8 @@ void dpi_ct_mark_update(struct nf_conn *ct, u32 set_bits, u32 clear_bits);
 
 /* dpi_parse.c helpers */
 u32 dpi_domain_hash(const char *s, size_t len);
+const struct dpi_dom_rule *dpi_lookup_domain_suffix(const struct dpi_ruleset *rs,
+						    const char *host, size_t len);
 bool dpi_is_exempt_rcu(const struct dpi_ruleset *rs, const struct dpi_tuple_key *key);
 size_t dpi_extract_dns_qname(const u8 *data, size_t len, char *out, size_t out_cap);
 void dpi_inspect_payload(const struct dpi_ruleset *rs,

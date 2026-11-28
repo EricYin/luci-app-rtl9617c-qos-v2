@@ -279,7 +279,17 @@ return view.extend({
 				function(next, prev) {
 					renderLiveHosts(liveMount, next, prev, hints);
 				},
-				formNode
+				formNode,
+				{
+					extraControls: [
+						function() {
+							return E('a', {
+								href: L.url('admin/network/rtl9617c_qos_v2/applimit'),
+								class: 'btn cbi-button rq-btn-sm'
+							}, [_('App & Domain Limits ↗')]);
+						}
+					]
+				}
 			);
 		});
 	}

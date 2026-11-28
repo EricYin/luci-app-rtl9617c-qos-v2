@@ -511,10 +511,178 @@ function norm_audit_label_key(lbl) {
 	return s;
 }
 
+export function parse_domain_list(raw) {
+	let out = [];
+	let seen = {};
+	if (raw == null)
+		return out;
+	let raw_lines = (type(raw) == 'array') ? raw : split('' + raw, /\r?\n/);
+	for (let ln in raw_lines) {
+		let line = trim('' + (ln ?? ''));
+		if (line == '' || substr(line, 0, 1) == '#')
+			continue;
+		for (let tok in split(line, /[[:space:],;]+/)) {
+			let s = trim(tok);
+			if (s == '' || substr(s, 0, 1) == '#')
+				continue;
+			let u = uc(s);
+			if (u == 'DOMAIN-SUFFIX' || u == 'DOMAIN-KEYWORD' || u == 'DOMAIN' || u == 'HOST-SUFFIX' || u == 'HOST')
+				continue;
+			s = replace(s, /^https?:\/\//i, '');
+			let slash = index(s, '/');
+			if (slash >= 0)
+				s = substr(s, 0, slash);
+			let colon = index(s, ':');
+			if (colon >= 0)
+				s = substr(s, 0, colon);
+			s = replace(s, /^(\*\.|\+\.|\.)+/, '');
+			let nd = hw.normalize_domain(s);
+			if (nd != null && !exists(seen, nd)) {
+				seen[nd] = true;
+				push(out, nd);
+			}
+		}
+	}
+	return out;
+};
+
+function parse_port_specs(port_list) {
+	let out = [];
+	let seen = {};
+	for (let p in (port_list || [])) {
+		let s = trim('' + (p ?? ''));
+		let pmin = 0, pmax = 0;
+		let rm = match(s, /^([0-9]+)-([0-9]+)$/);
+		if (rm != null) {
+			let a = parse_uint(rm[1], 1, 65535);
+			let b = parse_uint(rm[2], 1, 65535);
+			if (a != null && b != null && a <= b) {
+				pmin = a;
+				pmax = b;
+			}
+		} else {
+			let n = parse_uint(s, 1, 65535);
+			if (n != null) {
+				pmin = n;
+				pmax = n;
+			}
+		}
+		/* Never match common HTTP/HTTPS/DNS ports with port-only signatures */
+		if (pmin == 0 || (pmin == pmax && (pmin == 53 || pmin == 80 || pmin == 443 || pmin == 853)))
+			continue;
+		let k = `${pmin}-${pmax}`;
+		if (!exists(seen, k)) {
+			seen[k] = true;
+			push(out, { pmin, pmax });
+		}
+	}
+	return out;
+}
+
+export function normalize_app_limit_rule(sec, catalog) {
+	sec = sec || {};
+	let id = trim('' + (sec['.name'] ?? sec.id ?? ''));
+	let enabled = hw.is_truthy(sec.enabled ?? '1');
+	let ul_kbps = parse_uint(sec.ul_kbps ?? '0', 0, HOSTPOL_RATE_MAX_KBPS) ?? 0;
+	let dl_kbps = parse_uint(sec.dl_kbps ?? '0', 0, HOSTPOL_RATE_MAX_KBPS) ?? 0;
+	let raw_mt = trim('' + (sec.match_type ?? ''));
+	let app_ids = [];
+	let app_seen = {};
+	let raw_apps = (type(sec.app_ids) == 'array') ? sec.app_ids : split(trim('' + (sec.app_ids ?? '')), /[[:space:],;]+/);
+	for (let a in raw_apps) {
+		let aid = trim('' + a);
+		if (aid != '' && !exists(app_seen, aid)) {
+			app_seen[aid] = true;
+			push(app_ids, aid);
+		}
+	}
+	let domains = parse_domain_list(sec.domains);
+	let category = trim('' + (sec.category ?? ''));
+	let dynamic_type = trim('' + (sec.dynamic_type ?? ''));
+	let legacy_label = trim('' + (sec.label ?? ''));
+
+	let match_type = raw_mt;
+	if (match_type != 'domain' && match_type != 'apps' && match_type != 'category' && match_type != 'dynamic') {
+		if (length(app_ids) > 0) match_type = 'apps';
+		else if (length(domains) > 0) match_type = 'domain';
+		else if (category != '') match_type = 'category';
+		else if (dynamic_type != '') match_type = 'dynamic';
+		else match_type = 'legacy';
+	}
+
+	let resolved_domains = [];
+	let dom_seen = {};
+	let resolved_tcp = [];
+	let resolved_udp = [];
+	let app_names = [];
+
+	if (match_type == 'apps') {
+		for (let aid in app_ids) {
+			let ap = (catalog && catalog.by_id) ? catalog.by_id[aid] : null;
+			if (!ap)
+				continue;
+			push(app_names, ap.name || aid);
+			for (let d in (ap.domains || [])) {
+				let nd = hw.normalize_domain(d);
+				if (nd != null && !exists(dom_seen, nd)) {
+					dom_seen[nd] = true;
+					push(resolved_domains, nd);
+				}
+			}
+			for (let tp in (ap.tcp || []))
+				push(resolved_tcp, tp);
+			for (let up in (ap.udp || []))
+				push(resolved_udp, up);
+		}
+	}
+	if (match_type == 'domain' || match_type == 'apps') {
+		for (let nd in domains) {
+			if (!exists(dom_seen, nd)) {
+				dom_seen[nd] = true;
+				push(resolved_domains, nd);
+			}
+		}
+	}
+
+	let name = trim('' + (sec.name ?? ''));
+	if (name == '') {
+		if (match_type == 'apps' && length(app_names) > 0)
+			name = join(' + ', slice(app_names, 0, 3)) + (length(app_names) > 3 ? ` (+${length(app_names) - 3})` : '');
+		else if (match_type == 'domain' && length(domains) > 0)
+			name = domains[0] + (length(domains) > 1 ? ` (+${length(domains) - 1})` : '');
+		else if (match_type == 'category' && category != '')
+			name = category;
+		else if (match_type == 'dynamic' && dynamic_type != '')
+			name = dynamic_type == 'bt_dpi' ? 'BitTorrent / P2P' : 'Elephant Bulk Transfers';
+		else if (legacy_label != '')
+			name = legacy_label;
+		else
+			name = id != '' ? id : 'App Limit';
+	}
+
+	return {
+		id,
+		enabled,
+		name,
+		match_type,
+		app_ids,
+		app_names,
+		domains,
+		resolved_domains,
+		resolved_tcp: parse_port_specs(resolved_tcp),
+		resolved_udp: parse_port_specs(resolved_udp),
+		category,
+		dynamic_type,
+		legacy_label,
+		ul_kbps,
+		dl_kbps
+	};
+};
+
 /**
- * Assign deterministic bidirectional L3TE POL2 hardware audit & app rate-limit groups (1..31):
+ * Assign deterministic bidirectional L3TE POL2 hardware audit & QoS app/domain rate-limit groups (1..31):
  *   1..10 : Built-in 10 App Signature Categories
- *  11..24 : Rate-limited single apps -> OpenAppFilter (custom_oaf.cfg) -> other single-app rules
+ *  11..24 : Dedicated QoS App/Domain rate-limit rules (up to 14) -> rate-limited single apps -> OAF -> other apps
  *  25..28 : Dynamic DPI protections (BT / Elephant / PPS Guard / Manual)
  *  29..30 : Console Game / Custom Classify
  *  31     : Unclassified / Other Internet traffic
@@ -524,6 +692,8 @@ export function build_audit_group_plan(app_sections, catalog, oaf_parsed, dpi_se
 	let cat_to_grp = {};
 	let oaf_to_grp = {};
 	let app_to_grp = {};
+	let limit_to_grp = {};
+	let custom_limits = [];
 	let rates = {};
 
 	let parse_rate = (v) => {
@@ -556,8 +726,45 @@ export function build_audit_group_plan(app_sections, catalog, oaf_parsed, dpi_se
 		labels['' + g] = cat_names[cid];
 	}
 
+	let norm_limits = [];
+	for (let lsec in (app_limit_sections || []))
+		push(norm_limits, normalize_app_limit_rule(lsec, catalog));
+
 	let next_slot = 11;
-	/* Priority 1: Single-app rules that carry an explicit hardware rate limit */
+
+	/* Priority 1a: Active custom QoS App/Domain rate-limit rules (with UL or DL limit) */
+	/* Priority 1b: Active custom QoS App/Domain monitoring-only rules (0/0) */
+	for (let pass = 0; pass < 2; pass++) {
+		for (let i = 0; i < length(norm_limits); i++) {
+			if (next_slot > 24)
+				break;
+			let lr = norm_limits[i];
+			if (!lr.enabled || (lr.match_type != 'domain' && lr.match_type != 'apps'))
+				continue;
+			let has_cap = (lr.ul_kbps > 0 || lr.dl_kbps > 0);
+			if ((pass == 0 && !has_cap) || (pass == 1 && has_cap))
+				continue;
+			if (!length(lr.resolved_domains) && !length(lr.resolved_tcp) && !length(lr.resolved_udp))
+				continue;
+			let key_id = lr.id != '' ? lr.id : ('rule_' + (i + 1));
+			if (exists(limit_to_grp, key_id))
+				continue;
+			let lbl = sanitize_token('lim_' + key_id, 30);
+			limit_to_grp[key_id] = next_slot;
+			labels['' + next_slot] = lbl;
+			push(custom_limits, {
+				...lr,
+				id: key_id,
+				grp: next_slot,
+				label: lbl
+			});
+			if (has_cap)
+				set_rate(next_slot, lr.ul_kbps, lr.dl_kbps);
+			next_slot++;
+		}
+	}
+
+	/* Priority 2: Legacy single-app app_rule entries that carry an explicit hardware rate limit */
 	for (let sec in (app_sections || [])) {
 		if (next_slot > 24)
 			break;
@@ -574,7 +781,7 @@ export function build_audit_group_plan(app_sections, catalog, oaf_parsed, dpi_se
 		labels['' + next_slot] = sanitize_token('app:' + aid, 30);
 		next_slot++;
 	}
-	/* Priority 2: OpenAppFilter (custom_oaf.cfg) apps */
+	/* Priority 3: OpenAppFilter (custom_oaf.cfg) apps */
 	for (let oa in ((oaf_parsed && oaf_parsed.apps) || [])) {
 		if (next_slot > 24)
 			break;
@@ -584,7 +791,7 @@ export function build_audit_group_plan(app_sections, catalog, oaf_parsed, dpi_se
 		labels['' + next_slot] = sanitize_token('oaf:' + (oa.name || oa.id), 30);
 		next_slot++;
 	}
-	/* Priority 3: Remaining single-app rules */
+	/* Priority 4: Remaining single-app rules */
 	for (let sec in (app_sections || [])) {
 		if (next_slot > 24)
 			break;
@@ -611,7 +818,7 @@ export function build_audit_group_plan(app_sections, catalog, oaf_parsed, dpi_se
 	for (let gk in keys(labels))
 		lbl_to_grp[norm_audit_label_key(labels[gk])] = +gk;
 
-	/* Source 1: app_rule UL/DL hardware rate limits */
+	/* Source 1: Legacy app_rule UL/DL hardware rate limits */
 	for (let sec in (app_sections || [])) {
 		if (!hw.is_truthy(sec.enabled ?? '1'))
 			continue;
@@ -644,17 +851,35 @@ export function build_audit_group_plan(app_sections, catalog, oaf_parsed, dpi_se
 			set_rate(26, el_ul, el_dl);
 	}
 
-	/* Source 3: Explicit UCI app_limit overrides (OAF apps, Audit quick limits, etc.) */
-	for (let lsec in (app_limit_sections || [])) {
-		if (!hw.is_truthy(lsec.enabled ?? '1'))
+	/* Source 3: Dedicated QoS app_limit rules (category / dynamic / legacy label overrides) */
+	for (let i = 0; i < length(norm_limits); i++) {
+		let lr = norm_limits[i];
+		if (!lr.enabled)
 			continue;
-		let lk = norm_audit_label_key(lsec.label);
-		if (lk == '' || !exists(lbl_to_grp, lk))
-			continue;
-		let ul = parse_rate(lsec.ul_kbps);
-		let dl = parse_rate(lsec.dl_kbps);
-		if (ul > 0 || dl > 0)
-			set_rate(lbl_to_grp[lk], ul, dl);
+		let key_id = lr.id != '' ? lr.id : ('rule_' + (i + 1));
+		if (lr.match_type == 'category') {
+			let g = cat_to_grp[lr.category] || 0;
+			if (g > 0) {
+				limit_to_grp[key_id] = g;
+				if (lr.ul_kbps > 0 || lr.dl_kbps > 0)
+					set_rate(g, lr.ul_kbps, lr.dl_kbps);
+			}
+		} else if (lr.match_type == 'dynamic') {
+			let g = lr.dynamic_type == 'bt_dpi' ? 25 : (lr.dynamic_type == 'elephant' ? 26 : 0);
+			if (g > 0) {
+				limit_to_grp[key_id] = g;
+				if (lr.ul_kbps > 0 || lr.dl_kbps > 0)
+					set_rate(g, lr.ul_kbps, lr.dl_kbps);
+			}
+		} else if (lr.match_type == 'legacy') {
+			let lk = norm_audit_label_key(lr.legacy_label);
+			if (lk != '' && exists(lbl_to_grp, lk)) {
+				let g = lbl_to_grp[lk];
+				limit_to_grp[key_id] = g;
+				if (lr.ul_kbps > 0 || lr.dl_kbps > 0)
+					set_rate(g, lr.ul_kbps, lr.dl_kbps);
+			}
+		}
 	}
 
 	return {
@@ -662,16 +887,25 @@ export function build_audit_group_plan(app_sections, catalog, oaf_parsed, dpi_se
 		cat_to_grp,
 		oaf_to_grp,
 		app_to_grp,
+		limit_to_grp,
+		custom_limits,
+		custom_slots_used: length(custom_limits),
+		custom_slots_max: 14,
 		rates,
-		has_rate_limits: length(keys(rates)) > 0
+		has_rate_limits: length(keys(rates)) > 0,
+		has_custom_limits: length(custom_limits) > 0
 	};
 };
 
 /**
- * Compile both UCI app_rules (from catalog) + custom_oaf.cfg + exempt IPs
+ * Compile QoS App/Domain rate-limit rules + custom_oaf.cfg + UCI app_rules + exempt IPs
  * into a transactional /proc/rtl9617c_dpi/rules payload.
- * When audit_enabled is true and QoS enabled is false, loads the full catalog +
- * OAF dictionary with audit_grp tags for passive hardware behavior auditing.
+ * Precedence (highest first in domain hash table):
+ *   1. Custom QoS App/Domain rate-limit rules (app_limit: domain / apps) — preserves QoS CoS if matched
+ *   2. Native OpenAppFilter (custom_oaf.cfg) rules
+ *   3. Single-app UCI app_rule entries (overrides category rules)
+ *   4. Category UCI app_rule entries
+ *   5. Remaining catalog apps (when hardware behavior audit is enabled, cos=255)
  */
 export function build_dpi_rules_payload(enabled, app_sections, catalog, oaf_text, exempt_ips, audit_enabled, dpi_sec, app_limit_sections) {
 	let lines = ['begin'];
@@ -683,9 +917,16 @@ export function build_dpi_rules_payload(enabled, app_sections, catalog, oaf_text
 
 	let eff_app_secs = enabled ? app_sections : [];
 	let eff_dpi_sec = enabled ? dpi_sec : null;
-	let has_explicit_limits = length(app_limit_sections || []) > 0;
+	let eff_limits = enabled ? (app_limit_sections || []) : [];
+	let has_explicit_limits = false;
+	for (let lsec in eff_limits) {
+		if (hw.is_truthy(lsec.enabled ?? '1')) {
+			has_explicit_limits = true;
+			break;
+		}
+	}
 
-	if (!enabled && !audit_enabled && !has_explicit_limits) {
+	if (!enabled && !audit_enabled) {
 		push(lines, 'commit');
 		return {
 			payload: join('\n', lines) + '\n',
@@ -694,15 +935,85 @@ export function build_dpi_rules_payload(enabled, app_sections, catalog, oaf_text
 		};
 	}
 
-	/* 1. Native OAF custom rules take highest priority for domains & byte offsets */
 	let oaf = parse_oaf_config(oaf_text || '', 5);
 	for (let w in oaf.warnings)
 		push(warnings, w);
 
 	if (catalog == null)
 		catalog = hw.load_app_catalog();
-	let audit_plan = build_audit_group_plan(eff_app_secs, catalog, oaf, eff_dpi_sec, app_limit_sections);
+	let audit_plan = build_audit_group_plan(eff_app_secs, catalog, oaf, eff_dpi_sec, eff_limits);
 
+	/* Pre-compute desired QoS CoS by domain/app so POL2 rate-limit rules preserve VoQ priority */
+	let cos_by_dom = {};
+	let cos_by_app = {};
+	if (enabled) {
+		for (let sec in (eff_app_secs || [])) {
+			if (!hw.is_truthy(sec.enabled ?? '1') || sec.match_type == 'app')
+				continue;
+			let cos = hw.parse_uint(sec.cos, 0, COS_MAX);
+			if (cos == null) continue;
+			let cid = trim('' + (sec.category ?? ''));
+			for (let app in ((catalog && catalog.by_cat && catalog.by_cat[cid]) || [])) {
+				cos_by_app[app.id] = cos;
+				for (let dom in (app.domains || [])) {
+					let nd = hw.normalize_domain(dom);
+					if (nd != null) cos_by_dom[nd] = cos;
+				}
+			}
+		}
+		for (let sec in (eff_app_secs || [])) {
+			if (!hw.is_truthy(sec.enabled ?? '1') || sec.match_type != 'app')
+				continue;
+			let cos = hw.parse_uint(sec.cos, 0, COS_MAX);
+			if (cos == null) continue;
+			let aid = trim('' + (sec.app_id ?? ''));
+			let app = (catalog && catalog.by_id) ? catalog.by_id[aid] : null;
+			if (!app) continue;
+			cos_by_app[app.id] = cos;
+			for (let dom in (app.domains || [])) {
+				let nd = hw.normalize_domain(dom);
+				if (nd != null) cos_by_dom[nd] = cos;
+			}
+		}
+		for (let od in oaf.doms)
+			cos_by_dom[od.domain] = od.cos;
+	}
+
+	/* 1. Highest priority: Custom QoS App / Domain rate-limit rules (POL2 slots 11..24) */
+	for (let cl in (audit_plan.custom_limits || [])) {
+		let aid = sanitize_token(cl.label || ('lim_' + cl.grp), 30);
+		let aname = sanitize_app_name(cl.name || aid, 44);
+		let grp = cl.grp;
+		let rule_cos = 255;
+		for (let sel_id in (cl.app_ids || [])) {
+			if (exists(cos_by_app, sel_id)) {
+				rule_cos = cos_by_app[sel_id];
+				break;
+			}
+		}
+		for (let nd in (cl.resolved_domains || [])) {
+			if (dom_count >= 4000 || exists(dom_seen, nd))
+				continue;
+			dom_seen[nd] = true;
+			let dcos = exists(cos_by_dom, nd) ? cos_by_dom[nd] : rule_cos;
+			push(lines, `dom ${dcos} ${aid} ${aname} ${nd} ${grp}`);
+			dom_count++;
+		}
+		for (let tp in (cl.resolved_tcp || [])) {
+			if (sig_count >= 500)
+				break;
+			push(lines, `sig ${rule_cos} ${aid} ${aname} 6 ${tp.pmin} ${tp.pmax} 0 0 - - ${grp}`);
+			sig_count++;
+		}
+		for (let up in (cl.resolved_udp || [])) {
+			if (sig_count >= 500)
+				break;
+			push(lines, `sig ${rule_cos} ${aid} ${aname} 17 ${up.pmin} ${up.pmax} 0 0 - - ${grp}`);
+			sig_count++;
+		}
+	}
+
+	/* 2. Native OAF custom rules for domains & byte offsets not owned by custom app_limit */
 	for (let d in oaf.doms) {
 		if (dom_count >= 4000 || exists(dom_seen, d.domain))
 			continue;
@@ -721,47 +1032,50 @@ export function build_dpi_rules_payload(enabled, app_sections, catalog, oaf_text
 		sig_count++;
 	}
 
-	/* 2. Active UCI app_rule entries feed TLS/QUIC SNI / HTTP Host kernel dictionary */
+	/* 3. Active UCI app_rule entries: emit single-app rules BEFORE category rules so single apps override categories */
 	let active_app_ids = {};
 	if (enabled) {
-		for (let sec in (app_sections || [])) {
-			if (!hw.is_truthy(sec.enabled ?? '1'))
-				continue;
-			let cos = hw.parse_uint(sec.cos, 0, COS_MAX);
-			if (cos == null)
-				continue;
-			let mtype = sec.match_type == 'app' ? 'app' : 'category';
-			let matched = [];
-			if (mtype == 'app') {
-				let aid = trim('' + (sec.app_id ?? ''));
-				if (aid != '' && exists(catalog.by_id, aid))
-					push(matched, catalog.by_id[aid]);
-			} else {
-				let cid = trim('' + (sec.category ?? ''));
-				if (cid != '' && exists(catalog.by_cat, cid))
-					matched = catalog.by_cat[cid];
-			}
+		for (let pass = 0; pass < 2; pass++) {
+			for (let sec in (eff_app_secs || [])) {
+				if (!hw.is_truthy(sec.enabled ?? '1'))
+					continue;
+				let mtype = sec.match_type == 'app' ? 'app' : 'category';
+				if ((pass == 0 && mtype != 'app') || (pass == 1 && mtype != 'category'))
+					continue;
+				let cos = hw.parse_uint(sec.cos, 0, COS_MAX);
+				if (cos == null)
+					continue;
+				let matched = [];
+				if (mtype == 'app') {
+					let aid = trim('' + (sec.app_id ?? ''));
+					if (aid != '' && exists(catalog.by_id, aid))
+						push(matched, catalog.by_id[aid]);
+				} else {
+					let cid = trim('' + (sec.category ?? ''));
+					if (cid != '' && exists(catalog.by_cat, cid))
+						matched = catalog.by_cat[cid];
+				}
 
-			for (let app in matched) {
-				active_app_ids[app.id] = true;
-				let aid = sanitize_token('cat_' + app.id, 30);
-				let aname = sanitize_app_name(app.name || app.id, 44);
-				let grp = audit_plan.app_to_grp[app.id] || audit_plan.cat_to_grp[app.cat] || 10;
-				for (let dom in (app.domains || [])) {
-					let nd = hw.normalize_domain(dom);
-					if (nd == null || exists(dom_seen, nd) || dom_count >= 4000)
-						continue;
-					dom_seen[nd] = true;
-					push(lines, `dom ${cos} ${aid} ${aname} ${nd} ${grp}`);
-					dom_count++;
+				for (let app in matched) {
+					active_app_ids[app.id] = true;
+					let aid = sanitize_token('cat_' + app.id, 30);
+					let aname = sanitize_app_name(app.name || app.id, 44);
+					let grp = audit_plan.app_to_grp[app.id] || audit_plan.cat_to_grp[app.cat] || 10;
+					for (let dom in (app.domains || [])) {
+						let nd = hw.normalize_domain(dom);
+						if (nd == null || exists(dom_seen, nd) || dom_count >= 4000)
+							continue;
+						dom_seen[nd] = true;
+						push(lines, `dom ${cos} ${aid} ${aname} ${nd} ${grp}`);
+						dom_count++;
+					}
 				}
 			}
 		}
 	}
 
-	/* 2b. When hardware behavior audit is enabled, also feed remaining catalog apps
-	 *     with default_cos (2) so every major app/category is accurately audited
-	 *     even if not added to a QoS priority rule!
+	/* 4. When hardware behavior audit is enabled, also feed remaining catalog apps
+	 *    with cos=255 so every major app/category is accurately audited without altering VoQ priority.
 	 */
 	if (audit_enabled && catalog && catalog.apps) {
 		for (let app in catalog.apps) {
@@ -781,7 +1095,7 @@ export function build_dpi_rules_payload(enabled, app_sections, catalog, oaf_text
 		}
 	}
 
-	/* 3. Exempt CIDRs (console game devices / explicit allowlist from bulk demotion) */
+	/* 5. Exempt CIDRs (console game devices / explicit allowlist from bulk demotion) */
 	for (let raw_ip in (exempt_ips || [])) {
 		if (exempt_count >= 64)
 			break;
@@ -861,7 +1175,7 @@ function build_single_nft_stmt_v2(fam, l4proto, src_ip, dst_ip, sport, dport, ds
  *   8. Small-Packet Interactive Priority
  *   9. Baseline Default CoS
  */
-export function build_nft_rules_v2(enabled, classify_sections, global_sec, app_sections, catalog, dpi_sec, console_sections) {
+export function build_nft_rules_v2(enabled, classify_sections, global_sec, app_sections, catalog, dpi_sec, console_sections, keep_sni_window) {
 	let warnings = [];
 	let stmts = [];
 	let seen = {};
@@ -1013,13 +1327,21 @@ export function build_nft_rules_v2(enabled, classify_sections, global_sec, app_s
 	}
 
 	/* 5. App Signature Catalog (dnsmasq nftsets + port rules) */
+	let wait_for_sni = !!keep_sni_window ||
+		(hw.is_truthy(dpi_sec.enabled ?? '1') && hw.is_truthy(dpi_sec.delay_offload ?? '1'));
 	let app_plan = hw.build_app_plan(enabled, app_sections, catalog);
 	for (let w in app_plan.warnings)
 		push(warnings, w);
 	for (let s in app_plan.rule_stmts) {
 		let s2 = replace(s, 'rtl9617c-qos:', 'rtl9617c-qos-v2:');
 		s2 = replace(s2, 'rtl9617c_qos_app_', 'rtl9617c_qos_v2_app_');
-		s2 = replace(s2, ' counter meta priority set ', ' ct mark set ct mark | 0x80000000 counter meta priority set ');
+		/*
+		 * Never stamp DPI_MARK_DONE on packet 1 (TCP SYN) when DPI/SNI inspection
+		 * is active: let kmod-rtl9617c-dpi inspect TLS/QUIC ClientHello first so
+		 * per-domain / per-app POL2 hardware rate limits & audit groups bind accurately!
+		 */
+		if (!wait_for_sni)
+			s2 = replace(s2, ' counter meta priority set ', ' ct mark set ct mark | 0x80000000 counter meta priority set ');
 		if (!exists(seen, s2)) {
 			seen[s2] = true;
 			push(stmts, s2);
@@ -1363,7 +1685,7 @@ function parse_port_ranges(spec_list) {
 		let s = trim(spec_list);
 		if (substr(s, 0, 2) == '!=') s = trim(substr(s, 2));
 		else if (substr(s, 0, 1) == '!') s = trim(substr(s, 1));
-		spec_list = split(s, /[\s,;]+/);
+		spec_list = split(s, /[[:space:],;]+/);
 	}
 	for (let tok in (spec_list || [])) {
 		let t = trim('' + tok);

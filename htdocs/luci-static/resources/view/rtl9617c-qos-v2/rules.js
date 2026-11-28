@@ -2075,6 +2075,7 @@ return view.extend({
 						Object.keys(nft.rules || {}).length)
 				]),
 				E('div', { class: 'rq-actions-row' }, [
+					E('a', { href: L.url('admin/network/rtl9617c_qos_v2/applimit'), class: 'btn cbi-button cbi-button-action rq-btn-sm' }, [_('App & Domain Limits ↗')]),
 					E('a', { href: L.url('admin/network/rtl9617c_audit'), class: 'btn cbi-button rq-btn-sm' }, [_('Hardware Audit ↗')]),
 					E('a', { href: L.url('admin/network/rtl9617c_qos_v2/conntrack'), class: 'btn cbi-button rq-btn-sm' }, [_('Inspect Live Connections ↗')]),
 					E('a', { href: L.url('admin/network/rtl9617c_qos_v2/cockpit'), class: 'btn cbi-button rq-btn-sm' }, [_('Scenario Presets ↗')])
@@ -2115,14 +2116,6 @@ return view.extend({
 		for (var c = 0; c <= 7; c++) o.value(String(c), 'Q' + c);
 		o.default = '0';
 
-		o = sDpi.option(form.Value, 'bt_ul_kbps', _('BT / P2P HW Upload Limit (kbps)'),
-			_('0 or empty = unlimited (e.g. 2000 = 2 Mbps). Enforced in L3TE POL2 ASIC at 0% CPU.'));
-		o.datatype = 'range(0,32767999)'; o.placeholder = _('0 = unlimited'); o.optional = true;
-
-		o = sDpi.option(form.Value, 'bt_dl_kbps', _('BT / P2P HW Download Limit (kbps)'),
-			_('0 or empty = unlimited (e.g. 2000 = 2 Mbps). Enforced in L3TE POL2 ASIC at 0% CPU.'));
-		o.datatype = 'range(0,32767999)'; o.placeholder = _('0 = unlimited'); o.optional = true;
-
 		o = sDpi.option(form.Flag, 'elephant_enabled', _('Elephant Flow Auto-Demotion'),
 			_('Automatically demotes unclassified bulk transfers exceeding the MiB threshold while exempting allowlisted/console hosts and interactive small flows.'));
 		o.default = '1'; o.rmempty = false;
@@ -2133,14 +2126,6 @@ return view.extend({
 		o = sDpi.option(form.ListValue, 'elephant_cos', _('Elephant Flow Target Queue'));
 		for (var c2 = 0; c2 <= 7; c2++) o.value(String(c2), 'Q' + c2);
 		o.default = '1';
-
-		o = sDpi.option(form.Value, 'elephant_ul_kbps', _('Elephant Flow HW Upload Limit (kbps)'),
-			_('0 or empty = unlimited (e.g. 2000 = 2 Mbps). Enforced in L3TE POL2 ASIC at 0% CPU.'));
-		o.datatype = 'range(0,32767999)'; o.placeholder = _('0 = unlimited'); o.optional = true;
-
-		o = sDpi.option(form.Value, 'elephant_dl_kbps', _('Elephant Flow HW Download Limit (kbps)'),
-			_('0 or empty = unlimited (e.g. 2000 = 2 Mbps). Enforced in L3TE POL2 ASIC at 0% CPU.'));
-		o.datatype = 'range(0,32767999)'; o.placeholder = _('0 = unlimited'); o.optional = true;
 
 		o = sDpi.option(form.Flag, 'pps_guard_enabled', _('Game Queue PPS Guard'),
 			_('Demotes misclassified UDP floods in Q6/Q7 that exceed the packet-rate limit so gaming jitter stays flat.'));
@@ -2227,18 +2212,6 @@ return view.extend({
 		o = sApp.option(form.ListValue, 'cos', _('Target Queue'));
 		for (var cc = 7; cc >= 0; cc--) o.value(String(cc), COS_LABELS[String(cc)]);
 		o.default = '6'; o.rmempty = false;
-		o = sApp.option(form.Value, 'ul_kbps', _('HW UL Limit (kbps)'));
-		o.datatype = 'range(0,32767999)'; o.placeholder = _('0 = unlimited'); o.optional = true;
-		o.textvalue = function(sid) {
-			var v = Number(uci.get('rtl9617c_qos_v2', sid, 'ul_kbps') || 0);
-			return v > 0 ? qos.formatKbpsLimit(v) : _('Unlimited');
-		};
-		o = sApp.option(form.Value, 'dl_kbps', _('HW DL Limit (kbps)'));
-		o.datatype = 'range(0,32767999)'; o.placeholder = _('0 = unlimited'); o.optional = true;
-		o.textvalue = function(sid) {
-			var v = Number(uci.get('rtl9617c_qos_v2', sid, 'dl_kbps') || 0);
-			return v > 0 ? qos.formatKbpsLimit(v) : _('Unlimited');
-		};
 		o = sApp.option(form.Value, 'dscp_set', _('Rewrite DSCP'));
 		o.modalonly = true; o.placeholder = _('Keep unchanged'); o.rmempty = true;
 		[

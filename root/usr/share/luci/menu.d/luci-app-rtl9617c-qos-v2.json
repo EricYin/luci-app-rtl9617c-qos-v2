@@ -53,6 +53,17 @@
 			"acl": [ "luci-app-rtl9617c-qos-v2" ]
 		}
 	},
+	"admin/network/rtl9617c_qos_v2/applimit": {
+		"title": "App & Domain Rate Limiting",
+		"order": 45,
+		"action": {
+			"type": "view",
+			"path": "rtl9617c-qos-v2/applimit"
+		},
+		"depends": {
+			"acl": [ "luci-app-rtl9617c-qos-v2" ]
+		}
+	},
 	"admin/network/rtl9617c_qos_v2/ports": {
 		"title": "Port Shaping & Autorate",
 		"order": 50,

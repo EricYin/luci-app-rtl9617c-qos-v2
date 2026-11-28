@@ -3632,3 +3632,297 @@ msgstr "硬件下行限速 (kbps)"
 
 msgid "0 = unlimited"
 msgstr "0 = 不限速"
+
+msgid "%d / %d slots used"
+msgstr "已用 %d / %d 个通道"
+
+msgid "%d active (%d total)"
+msgstr "%d 条生效（共 %d 条）"
+
+msgid "%d domains · %d ports"
+msgstr "%d 个域名 · %d 个端口"
+
+msgid "%s (%d apps)"
+msgstr "%s（%d 款应用）"
+
+msgid "%s · %d domains / %d ports"
+msgstr "%s · %d 域名 / %d 端口"
+
+msgid "+ Add App / Domain Limit"
+msgstr "+ 新增应用 / 域名限速"
+
+msgid "0 = unlimited (e.g. 2)"
+msgstr "0 = 不限速（例如 2）"
+
+msgid "0 = unlimited (e.g. 20)"
+msgstr "0 = 不限速（例如 20）"
+
+msgid "1. Click a Quick Preset (e.g., \"iQiyi / Youku / Tencent Video UL 2M\") or \"+ Add App / Domain Limit\" to throttle any single domain, domain list, single app, or multi-app combo flowing through the ONU."
+msgstr "1. 点击下方一键场景预设（如「爱优腾上行 2M」）或「+ 新增应用 / 域名限速」，即可对流经 ONU 的单个域名、多个域名、单个应用或多应用组合实施硬件限速。"
+
+msgid "2. All domains and apps inside one rule share a single RTL9617C L3TE POL2 hardware token bucket (e.g. combining iQiyi + Youku + Tencent Video caps their combined upload to exactly 2 Mbps at 0% steady-state CPU)."
+msgstr "2. 同一条规则下的所有域名与应用共享同一个 RTL9617C L3TE POL2 芯片硬件令牌桶（例如将爱奇艺 + 优酷 + 腾讯视频合为一条规则，即可把三者合计上行精准限制在 2 Mbps，稳态 CPU 占用 0%）。"
+
+msgid "3. Domain matching works via kernel first-packet TLS SNI, QUIC v1/v2 SNI, and HTTP Host inspection (DoH-proof, auto-matches subdomains), and stacks orthogonally with Per-Device Rate Limiting (POL1) and 8-VoQ priorities (Q0–Q7)."
+msgstr "3. 域名匹配基于内核首包 TLS SNI、QUIC v1/v2 SNI 与 HTTP Host 解析（无惧 DoH，自动后缀匹配全部子域名），与「按设备限速（POL1）」及 8 队列优先级（Q0–Q7）完全硬件正交叠加。"
+
+msgid "Active App & Domain Limits"
+msgstr "当前生效的应用与域名限速"
+
+msgid "Add App / Domain Hardware Rate Limit"
+msgstr "新增应用 / 域名硬件限速"
+
+msgid "All 14 dedicated custom app/domain POL2 hardware slots are in use"
+msgstr "14 个专属自定义应用/域名 POL2 硬件通道已全部分配完毕"
+
+msgid "App & Domain Hardware Rate Limiting"
+msgstr "应用与域名硬件限速（L3TE POL2）"
+
+msgid "App & Domain Hardware Rate-Limit Rules (L3TE POL2)"
+msgstr "应用与域名硬件限速规则表（L3TE POL2）"
+
+msgid "App & Domain Limits ↗"
+msgstr "应用与域名限速 ↗"
+
+msgid "App & Domain Rate Limiting"
+msgstr "应用与域名限速"
+
+msgid "App & domain hardware rate limits are paused while Master Smart SQM v2 is off. Enable it in Live SQM Cockpit or Per-Device Rate Limiting."
+msgstr "智能硬件 QoS v2 总开关当前已关闭，应用与域名硬件限速已暂停；请在「实时控制面板」或「按设备限速」中开启总开关。"
+
+msgid "App / Combo"
+msgstr "应用 / 组合"
+
+msgid "App/domain hardware rate-limit rule saved and synced to kernel DPI + L3TE POL2 ASIC."
+msgstr "应用/域名硬件限速规则已保存，并热同步至内核 DPI 与 L3TE POL2 芯片。"
+
+msgid "Applies a shared hardware cap to all apps in this category without consuming any of the 14 custom app/domain slots."
+msgstr "对该大类下所有应用共享同一芯片带宽上限，不占用 14 个自定义应用/域名专属通道。"
+
+msgid "Applying…"
+msgstr "下发中…"
+
+msgid "BitTorrent / DHT / uTP Auto-Detection (POL2 #25)"
+msgstr "BitTorrent / DHT / uTP 自动识别（POL2 #25）"
+
+msgid "BitTorrent / P2P Limit"
+msgstr "BT / P2P 硬件限速"
+
+msgid "Clear Counters"
+msgstr "清零统计"
+
+msgid "Cleared POL2 hardware traffic and drop counters."
+msgstr "已清零 POL2 芯片流量与限速丢包统计。"
+
+msgid "Click any preset to pre-fill apps/domains & speed cap (editable before applying), or click \"+ Add App / Domain Limit\" for any custom domain or multi-app combo."
+msgstr "点击快捷预设可自动预填应用/域名与限速值（保存前可自由修改），或点击「+ 新增应用 / 域名限速」自定义任意域名或应用组合。"
+
+msgid "Cloud Drive & Xunlei Bulk Limit"
+msgstr "网盘与迅雷限速（百度网盘 / 迅雷）"
+
+msgid "Custom App / Domain Hardware Slots"
+msgstr "专属应用 / 域名硬件通道"
+
+msgid "Custom Category"
+msgstr "自定义分类"
+
+msgid "Custom Domain"
+msgstr "自定义域名"
+
+msgid "Custom Domain Limit"
+msgstr "单个 / 自定义域名限速"
+
+msgid "Custom Domain(s)"
+msgstr "自定义域名"
+
+msgid "DPI rules loaded: %d domains · %d port/byte sigs · QUIC SNI: %s"
+msgstr "内核 DPI 规则：%d 域名 · %d 端口/字节特征 · QUIC SNI：%s"
+
+msgid "Delete app/domain rate limit \"%s\"?"
+msgstr "确定删除应用/域名限速规则“%s”吗？"
+
+msgid "Download Limit (Mbps) · 0 = Unlimited"
+msgstr "下行限速 (Mbps) · 0 = 不限速"
+
+msgid "Dynamic (BT / Elephant)"
+msgstr "动态识别（BT / 大象流）"
+
+msgid "Dynamic DPI"
+msgstr "动态识别"
+
+msgid "Each custom domain or multi-app combo rule gets 1 dedicated bidirectional POL2 pool (UL + DL). Category & BT/Elephant rules use separate built-in slots."
+msgstr "每条自定义域名或多应用组合规则独占 1 个双向 POL2 硬件池（上行 + 下行）；应用大类与 BT/大象流使用独立内置通道，不占用此配额。"
+
+msgid "Edit App / Domain Hardware Rate Limit"
+msgstr "编辑应用 / 域名硬件限速"
+
+msgid "Elephant Bulk Transfers Auto-Detection (POL2 #26)"
+msgstr "大象流大文件传输自动识别（POL2 #26）"
+
+msgid "Enforced directly by the RTL9617C L3TE POL2 hardware token bucket at 0% steady-state CPU. Active connections are seamlessly re-bound without dropping TCP/QUIC sessions."
+msgstr "由 RTL9617C L3TE POL2 芯片硬件令牌桶直接限速（稳态 CPU 占用 0%），已建立的长连接也会无缝重绑生效且不掉线。"
+
+msgid "Enter one or more domains (e.g., iqiyi.com, youku.com, v.qq.com, mirrors.tuna.tsinghua.edu.cn)."
+msgstr "请输入一个或多个域名（例如 iqiyi.com、youku.com、v.qq.com、mirrors.tuna.tsinghua.edu.cn）。"
+
+msgid "Extra Custom Domains (Optional)"
+msgstr "补充自定义域名（可选，同池限速）"
+
+msgid "Failed to save rate-limit rule"
+msgstr "保存硬件限速规则失败"
+
+msgid "HW dropped: %d pkts (↑%d / ↓%d)"
+msgstr "硬件限速丢包：%d 包（↑%d / ↓%d）"
+
+msgid "Hardware Pool"
+msgstr "芯片限速通道"
+
+msgid "Hardware rate limit updated live in ASIC (<5 ms, zero disconnection)."
+msgstr "芯片硬件限速速率已毫秒级热更新（不断线、零中断）。"
+
+msgid "Hardware rate-limit drops: %d pkts · Offloaded POL2 flows: %d / %d"
+msgstr "芯片累计限速丢包：%d 包 · 已绑定 POL2 硬件流：%d / %d"
+
+msgid "How to Use (App & Domain Hardware Rate Limiting)"
+msgstr "使用说明（应用与域名硬件限速）"
+
+msgid "Invalid application category"
+msgstr "无效的应用分类"
+
+msgid "Invalid dynamic traffic type"
+msgstr "无效的动态识别类型"
+
+msgid "Invalid match_type (expected domain, apps, category, or dynamic)"
+msgstr "无效的匹配类型（支持 domain / apps / category / dynamic）"
+
+msgid "Kernel POL2 Offline"
+msgstr "内核 POL2 离线"
+
+msgid "Live Speed"
+msgstr "实时速率"
+
+msgid "Master QoS Service is Disabled: "
+msgstr "QoS 总开关未开启："
+
+msgid "Missing rule ID"
+msgstr "缺少规则 ID"
+
+msgid "No app or domain hardware rate limits configured yet. Pick a quick preset above (e.g., \"iQiyi / Youku / Tencent Video UL 2M\") or click \"+ Add App / Domain Limit\" to throttle any domain or app at 0% CPU."
+msgstr "尚未配置应用或域名硬件限速规则。点击上方快捷预设（如「爱优腾上行 2M」）或「+ 新增应用 / 域名限速」，即可零 CPU 精准限制任意域名或应用。"
+
+msgid "No apps selected yet. Check one or more apps below (e.g., iQiyi + Youku + Tencent Video)."
+msgstr "尚未勾选应用，请在下方搜索并勾选一个或多个应用（例如同时勾选爱奇艺 + 优酷视频 + 腾讯视频）。"
+
+msgid "No matching applications found."
+msgstr "未找到匹配的应用。"
+
+msgid "One per line or space/comma separated, e.g.:\niqiyi.com\nyouku.com\nv.qq.com"
+msgstr "每行一个或用空格/逗号分隔，例如：\niqiyi.com\nyouku.com\nv.qq.com"
+
+msgid "Optional: add extra CDN/PCDN domains to share the same rate-limit pool (e.g., 71.am, v.smtcdns.com)"
+msgstr "可选：补充该应用的其他 CDN / PCDN 域名并入同一硬件限速池（例如 71.am、v.smtcdns.com）"
+
+msgid "POL2 #11 – #24"
+msgstr "POL2 #11 – #24 专属池"
+
+msgid "POL2 ASIC Ready"
+msgstr "POL2 芯片就绪"
+
+msgid "POL2 Group"
+msgstr "POL2 分组"
+
+msgid "Parsed %d valid domain suffixes (auto-matches all subdomains)."
+msgstr "已解析 %d 个有效域名后缀（自动匹配全部子域名）。"
+
+msgid "Per-Device Limits ↗"
+msgstr "按设备限速 ↗"
+
+msgid "Please enter at least one valid domain (e.g. iqiyi.com)"
+msgstr "请至少输入一个有效域名（例如 iqiyi.com）"
+
+msgid "Please enter at least one valid domain (e.g., iqiyi.com)."
+msgstr "请至少输入一个有效域名（例如 iqiyi.com）。"
+
+msgid "Please select at least one application or enter a custom domain"
+msgstr "请至少勾选一个应用或输入自定义域名"
+
+msgid "Please select at least one application or enter a custom domain."
+msgstr "请至少勾选一个应用或输入自定义域名。"
+
+msgid "QoS App & Domain Limits ↗"
+msgstr "前往 QoS 配置限速 ↗"
+
+msgid "QoS Limit"
+msgstr "QoS 限速"
+
+msgid "Quick Rate-Limit Presets"
+msgstr "快捷场景一键限速预设"
+
+msgid "Rate-limit any domain, single app, or multi-app combo (e.g. iQiyi / Youku / Tencent Video upload cap) directly in the RTL9617C L3TE POL2 ASIC at 0% steady-state CPU."
+msgstr "针对流经 ONU 的单个域名、自定义域名列表、单个应用或多应用组合（如爱优腾上行限速）直接下发 RTL9617C L3TE POL2 芯片硬件限速，稳态 0% CPU 占用。"
+
+msgid "Rate-limits dynamically detected BT/P2P or large bulk flows directly in hardware (does not consume the 14 custom slots)."
+msgstr "对内核动态识别出的 BT/P2P 或大象流直接进行芯片硬件限速（不占用 14 个自定义通道）。"
+
+msgid "Remove"
+msgstr "移除"
+
+msgid "Removed rate limit \"%s\" from ASIC."
+msgstr "已从芯片移除限速规则“%s”。"
+
+msgid "Rule & Matched Apps / Domains"
+msgstr "规则名称与匹配应用 / 域名"
+
+msgid "Rule Name (Optional — auto-generated if empty)"
+msgstr "规则名称（可选，留空自动生成）"
+
+msgid "Rule not found"
+msgstr "未找到该限速规则"
+
+msgid "Save & Apply to ASIC"
+msgstr "保存并立即生效"
+
+msgid "Search apps, e.g., 爱奇艺 / 优酷 / 腾讯视频 / 抖音 / 百度网盘…"
+msgstr "搜索应用，例如：爱奇艺 / 优酷 / 腾讯视频 / 抖音 / 百度网盘…"
+
+msgid "Select Apps (Multi-Select)"
+msgstr "选择应用（支持多选组合）"
+
+msgid "Selected Apps (Share One Hardware POL2 Rate Pool)"
+msgstr "已选应用（共享同一个 POL2 硬件限速池）"
+
+msgid "Short Video (Douyin / Kuaishou / Bilibili)"
+msgstr "短视频限速（抖音 / 快手 / B站）"
+
+msgid "Showing first 80 of %d matches — type to narrow down."
+msgstr "当前仅显示前 80 条（共匹配 %d 款），请输入关键字缩小范围。"
+
+msgid "Target Application Category (Uses Built-in POL2 Slots 1–10)"
+msgstr "目标应用大类（使用内置 POL2 #1–#10 通道）"
+
+msgid "Target Domains (TLS SNI / QUIC SNI / HTTP Host Suffix)"
+msgstr "目标域名（TLS SNI / QUIC SNI / HTTP Host 后缀匹配）"
+
+msgid "Target Kernel Dynamic DPI Engine"
+msgstr "目标内核动态 DPI 识别引擎"
+
+msgid "Throttled Traffic & ASIC Drops"
+msgstr "限速流量与芯片丢包"
+
+msgid "Toggle failed: %s"
+msgstr "切换状态失败：%s"
+
+msgid "Total Traffic & Drops"
+msgstr "累计流量与限速丢包"
+
+msgid "Upload Limit (Mbps) · 0 = Unlimited"
+msgstr "上行限速 (Mbps) · 0 = 不限速"
+
+msgid "Waiting Apply"
+msgstr "等待生效"
+
+msgid "e.g., iQiyi/Youku/Tencent UL 2M, or Baidu Cloud Limit"
+msgstr "例如：爱优腾上行限速、百度网盘限速"
+
+msgid "iQiyi / Youku / Tencent Video UL 2M"
+msgstr "爱优腾上行 2M（爱奇艺/优酷/腾讯）"

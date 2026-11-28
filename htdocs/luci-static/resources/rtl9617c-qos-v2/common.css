@@ -669,6 +669,54 @@ html[data-vt-look-theme] .rtlqos .rq-audit-tab.is-active {
 .rq-viz-tip strong { color: #ffffff; display: block; margin-bottom: 2px; }
 .rq-viz-tip .rq-tip-sub { color: #cbd5e1; font-size: 11px; }
 
+/* QoS App & Domain Hardware Rate Limiting */
+.rtlqos .rq-applim-presets { display: flex; flex-wrap: wrap; gap: 8px; }
+.rtlqos .rq-applim-drop { margin-top: 3px; font-size: 11px; font-weight: 600; color: var(--rq-warn); }
+.rq-applim-seg {
+	display: flex; flex-wrap: wrap; gap: 6px; padding: 4px;
+	background: var(--rq-inset); border: 1px solid var(--rq-border);
+	border-radius: var(--rq-radius-ctl, 8px);
+}
+.rq-applim-seg-btn {
+	flex: 1 1 120px; padding: 6px 10px; border: 1px solid transparent;
+	border-radius: 6px; background: transparent; color: var(--rq-muted);
+	font-size: 12.5px; font-weight: 600; cursor: pointer; transition: all .14s;
+}
+.rq-applim-seg-btn:hover { color: var(--rq-text); background: var(--rq-surface); }
+.rq-applim-seg-btn.is-active {
+	background: var(--rq-accent-soft); color: var(--rq-accent);
+	border-color: var(--rq-accent-line);
+}
+.rq-applim-chips {
+	display: flex; flex-wrap: wrap; gap: 6px; padding: 7px 9px;
+	background: var(--rq-inset); border: 1px solid var(--rq-border);
+	border-radius: 6px; min-height: 34px; align-items: center;
+}
+.rq-applim-chip {
+	display: inline-flex; align-items: center; gap: 5px;
+	padding: 2px 8px; border-radius: 99px; font-size: 12px; font-weight: 600;
+	background: var(--rq-accent-soft); color: var(--rq-accent);
+	border: 1px solid var(--rq-accent-line);
+}
+.rq-applim-chip > button {
+	border: none; background: transparent; color: inherit; cursor: pointer;
+	padding: 0 2px; font-size: 14px; line-height: 1; font-weight: 700;
+}
+.rq-applim-picker {
+	max-height: 210px; overflow-y: auto; border: 1px solid var(--rq-border);
+	border-radius: 6px; background: var(--rq-surface-2, var(--rq-surface));
+	display: flex; flex-direction: column;
+}
+.rq-applim-pick-row {
+	display: flex; align-items: center; gap: 8px; padding: 6px 10px;
+	border-bottom: 1px solid var(--rq-border); cursor: pointer;
+	font-size: 12.5px; transition: background .12s;
+}
+.rq-applim-pick-row:last-child { border-bottom: none; }
+.rq-applim-pick-row:hover { background: var(--rq-inset); }
+.rq-applim-pick-row.is-sel { background: var(--rq-accent-soft); }
+.rq-applim-pick-name { font-weight: 600; color: var(--rq-text); flex: 1; min-width: 110px; }
+
 @media (max-width: 1080px) {
 	.rtlqos .rq-viz-grid { grid-template-columns: minmax(0, 1fr); }
 }

@@ -466,5 +466,94 @@ assert_eq('mib_rate_dl_kbps', mib_r.by_grp['7'].dl_kbps, 10000);
 assert_eq('mib_rate_drops', mib_r.by_grp['7'].drop_pkts, 42);
 assert_eq('mib_rate_total_drops', mib_r.total_drop_pkts, 42);
 
+/* 11. QoS App & Domain Hardware Rate Limiting (multi-app combo "爱优腾", custom domain, precedence & SNI gate) */
+let doms_parsed = q.parse_domain_list('*.iqiyi.com\nDOMAIN-SUFFIX,v.qq.com, https://www.youku.com:443/video\n# comment\niqiyi.com');
+assert_eq('dom_list_len', length(doms_parsed), 3);
+assert_eq('dom_list_0', doms_parsed[0], 'iqiyi.com');
+assert_eq('dom_list_1', doms_parsed[1], 'v.qq.com');
+assert_eq('dom_list_2', doms_parsed[2], 'www.youku.com');
+
+let ayt_cat = {
+	categories: [{ id: 'video_live', name: 'Video & Live', default_cos: 4, count: 3 }],
+	apps: [
+		{ id: '04079', name: '爱奇艺', cat: 'video_live', domains: ['iqiyi.com', 'qy.net'], tcp: ['1935'], udp: ['17788'] },
+		{ id: '04062', name: '优酷视频', cat: 'video_live', domains: ['youku.com'], tcp: ['4466-4500'], udp: ['20001'] },
+		{ id: '04057', name: '腾讯视频', cat: 'video_live', domains: ['v.qq.com', 'v.smtcdns.com'], tcp: ['14303'], udp: [] }
+	],
+	by_id: {},
+	by_cat: { video_live: [] }
+};
+for (let ap in ayt_cat.apps) {
+	ayt_cat.by_id[ap.id] = ap;
+	push(ayt_cat.by_cat.video_live, ap);
+}
+
+let qos_limits = [
+	{
+		'.name': 'cfg_ayt',
+		enabled: '1',
+		name: '爱优腾上行限速',
+		match_type: 'apps',
+		app_ids: '04079 04062 04057',
+		domains: '71.am cibntv.net',
+		ul_kbps: '2000',
+		dl_kbps: '0'
+	},
+	{
+		'.name': 'cfg_tuna',
+		enabled: '1',
+		name: '清华镜像限速',
+		match_type: 'domain',
+		domains: 'mirrors.tuna.tsinghua.edu.cn',
+		ul_kbps: '0',
+		dl_kbps: '20000'
+	},
+	{
+		'.name': 'cfg_bt',
+		enabled: '1',
+		match_type: 'dynamic',
+		dynamic_type: 'bt_dpi',
+		ul_kbps: '1500',
+		dl_kbps: '10000'
+	}
+];
+
+let ayt_dpi = q.build_dpi_rules_payload(
+	true,
+	[{ enabled: '1', match_type: 'category', category: 'video_live', cos: '4' }],
+	ayt_cat,
+	oaf_sample,
+	[],
+	true,
+	{ enabled: '1', delay_offload: '1' },
+	qos_limits
+);
+assert_eq('ayt_custom_slots_used', ayt_dpi.audit_plan.custom_slots_used, 2);
+assert_eq('ayt_slot11_combo', ayt_dpi.audit_plan.limit_to_grp['cfg_ayt'], 11);
+assert_eq('ayt_slot12_domain', ayt_dpi.audit_plan.limit_to_grp['cfg_tuna'], 12);
+assert_eq('ayt_slot25_bt', ayt_dpi.audit_plan.limit_to_grp['cfg_bt'], 25);
+assert_eq('ayt_rate_ul_2m', ayt_dpi.audit_plan.rates['11'].ul_kbps, 2000);
+assert_eq('ayt_rate_dl_0', ayt_dpi.audit_plan.rates['11'].dl_kbps, 0);
+assert_eq('tuna_rate_dl_20m', ayt_dpi.audit_plan.rates['12'].dl_kbps, 20000);
+assert_eq('bt_rate_ul_1500', ayt_dpi.audit_plan.rates['25'].ul_kbps, 1500);
+/* Custom app_limit overrides category video_live (grp=7 -> grp=11) AND inherits VoQ cos=4! */
+assert_true('ayt_iqiyi_grp11_cos4', index(ayt_dpi.payload, 'dom 4 lim_cfg_ayt 爱优腾上行限速 iqiyi.com 11\n') >= 0);
+assert_true('ayt_youku_grp11_cos4', index(ayt_dpi.payload, 'dom 4 lim_cfg_ayt 爱优腾上行限速 youku.com 11\n') >= 0);
+assert_true('ayt_vqq_grp11_cos4', index(ayt_dpi.payload, 'dom 4 lim_cfg_ayt 爱优腾上行限速 v.qq.com 11\n') >= 0);
+assert_true('ayt_extra_71am_grp11', index(ayt_dpi.payload, 'dom 4 lim_cfg_ayt 爱优腾上行限速 71.am 11\n') >= 0);
+assert_true('ayt_not_shadowed_grp7', index(ayt_dpi.payload, 'iqiyi.com 7\n') < 0);
+assert_true('ayt_udp_port_sig_grp11', index(ayt_dpi.payload, 'sig 4 lim_cfg_ayt 爱优腾上行限速 17 17788 17788 0 0 - - 11\n') >= 0);
+/* Single custom domain without QoS queue rule uses cos=255 (leaves VoQ untouched) + grp=12 */
+assert_true('tuna_dom_cos255_grp12', index(ayt_dpi.payload, 'dom 255 lim_cfg_tuna 清华镜像限速 mirrors.tuna.tsinghua.edu.cn 12\n') >= 0);
+
+/* nftables app_plan rules must NOT stamp 0x80000000 on TCP SYN when DPI/SNI window is active */
+let nft_sni = q.build_nft_rules_v2(
+	true, [], { enabled: '1' },
+	[{ '.name': 'vl', enabled: '1', match_type: 'category', category: 'video_live', cos: '4' }],
+	ayt_cat, { enabled: '1', delay_offload: '1' }, [], true
+);
+assert_true('nft_app_dom_no_early_done', index(nft_sni.content, '__app_dom_c4') >= 0 &&
+	index(nft_sni.content, 'rtl9617c_qos_v2_app_c4_v4 ct mark set ct mark | 0x80000000') < 0);
+
 print(`test_qos_v2: ${passed} passed, ${failed} failed\n`);
 exit(failed > 0 ? 1 : 0);

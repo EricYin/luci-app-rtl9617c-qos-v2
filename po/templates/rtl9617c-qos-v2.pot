@@ -3621,3 +3621,297 @@ msgstr ""
 
 msgid "0 = unlimited"
 msgstr ""
+
+msgid "%d / %d slots used"
+msgstr ""
+
+msgid "%d active (%d total)"
+msgstr ""
+
+msgid "%d domains · %d ports"
+msgstr ""
+
+msgid "%s (%d apps)"
+msgstr ""
+
+msgid "%s · %d domains / %d ports"
+msgstr ""
+
+msgid "+ Add App / Domain Limit"
+msgstr ""
+
+msgid "0 = unlimited (e.g. 2)"
+msgstr ""
+
+msgid "0 = unlimited (e.g. 20)"
+msgstr ""
+
+msgid "1. Click a Quick Preset (e.g., \"iQiyi / Youku / Tencent Video UL 2M\") or \"+ Add App / Domain Limit\" to throttle any single domain, domain list, single app, or multi-app combo flowing through the ONU."
+msgstr ""
+
+msgid "2. All domains and apps inside one rule share a single RTL9617C L3TE POL2 hardware token bucket (e.g. combining iQiyi + Youku + Tencent Video caps their combined upload to exactly 2 Mbps at 0% steady-state CPU)."
+msgstr ""
+
+msgid "3. Domain matching works via kernel first-packet TLS SNI, QUIC v1/v2 SNI, and HTTP Host inspection (DoH-proof, auto-matches subdomains), and stacks orthogonally with Per-Device Rate Limiting (POL1) and 8-VoQ priorities (Q0–Q7)."
+msgstr ""
+
+msgid "Active App & Domain Limits"
+msgstr ""
+
+msgid "Add App / Domain Hardware Rate Limit"
+msgstr ""
+
+msgid "All 14 dedicated custom app/domain POL2 hardware slots are in use"
+msgstr ""
+
+msgid "App & Domain Hardware Rate Limiting"
+msgstr ""
+
+msgid "App & Domain Hardware Rate-Limit Rules (L3TE POL2)"
+msgstr ""
+
+msgid "App & Domain Limits ↗"
+msgstr ""
+
+msgid "App & Domain Rate Limiting"
+msgstr ""
+
+msgid "App & domain hardware rate limits are paused while Master Smart SQM v2 is off. Enable it in Live SQM Cockpit or Per-Device Rate Limiting."
+msgstr ""
+
+msgid "App / Combo"
+msgstr ""
+
+msgid "App/domain hardware rate-limit rule saved and synced to kernel DPI + L3TE POL2 ASIC."
+msgstr ""
+
+msgid "Applies a shared hardware cap to all apps in this category without consuming any of the 14 custom app/domain slots."
+msgstr ""
+
+msgid "Applying…"
+msgstr ""
+
+msgid "BitTorrent / DHT / uTP Auto-Detection (POL2 #25)"
+msgstr ""
+
+msgid "BitTorrent / P2P Limit"
+msgstr ""
+
+msgid "Clear Counters"
+msgstr ""
+
+msgid "Cleared POL2 hardware traffic and drop counters."
+msgstr ""
+
+msgid "Click any preset to pre-fill apps/domains & speed cap (editable before applying), or click \"+ Add App / Domain Limit\" for any custom domain or multi-app combo."
+msgstr ""
+
+msgid "Cloud Drive & Xunlei Bulk Limit"
+msgstr ""
+
+msgid "Custom App / Domain Hardware Slots"
+msgstr ""
+
+msgid "Custom Category"
+msgstr ""
+
+msgid "Custom Domain"
+msgstr ""
+
+msgid "Custom Domain Limit"
+msgstr ""
+
+msgid "Custom Domain(s)"
+msgstr ""
+
+msgid "DPI rules loaded: %d domains · %d port/byte sigs · QUIC SNI: %s"
+msgstr ""
+
+msgid "Delete app/domain rate limit \"%s\"?"
+msgstr ""
+
+msgid "Download Limit (Mbps) · 0 = Unlimited"
+msgstr ""
+
+msgid "Dynamic (BT / Elephant)"
+msgstr ""
+
+msgid "Dynamic DPI"
+msgstr ""
+
+msgid "Each custom domain or multi-app combo rule gets 1 dedicated bidirectional POL2 pool (UL + DL). Category & BT/Elephant rules use separate built-in slots."
+msgstr ""
+
+msgid "Edit App / Domain Hardware Rate Limit"
+msgstr ""
+
+msgid "Elephant Bulk Transfers Auto-Detection (POL2 #26)"
+msgstr ""
+
+msgid "Enforced directly by the RTL9617C L3TE POL2 hardware token bucket at 0% steady-state CPU. Active connections are seamlessly re-bound without dropping TCP/QUIC sessions."
+msgstr ""
+
+msgid "Enter one or more domains (e.g., iqiyi.com, youku.com, v.qq.com, mirrors.tuna.tsinghua.edu.cn)."
+msgstr ""
+
+msgid "Extra Custom Domains (Optional)"
+msgstr ""
+
+msgid "Failed to save rate-limit rule"
+msgstr ""
+
+msgid "HW dropped: %d pkts (↑%d / ↓%d)"
+msgstr ""
+
+msgid "Hardware Pool"
+msgstr ""
+
+msgid "Hardware rate limit updated live in ASIC (<5 ms, zero disconnection)."
+msgstr ""
+
+msgid "Hardware rate-limit drops: %d pkts · Offloaded POL2 flows: %d / %d"
+msgstr ""
+
+msgid "How to Use (App & Domain Hardware Rate Limiting)"
+msgstr ""
+
+msgid "Invalid application category"
+msgstr ""
+
+msgid "Invalid dynamic traffic type"
+msgstr ""
+
+msgid "Invalid match_type (expected domain, apps, category, or dynamic)"
+msgstr ""
+
+msgid "Kernel POL2 Offline"
+msgstr ""
+
+msgid "Live Speed"
+msgstr ""
+
+msgid "Master QoS Service is Disabled: "
+msgstr ""
+
+msgid "Missing rule ID"
+msgstr ""
+
+msgid "No app or domain hardware rate limits configured yet. Pick a quick preset above (e.g., \"iQiyi / Youku / Tencent Video UL 2M\") or click \"+ Add App / Domain Limit\" to throttle any domain or app at 0% CPU."
+msgstr ""
+
+msgid "No apps selected yet. Check one or more apps below (e.g., iQiyi + Youku + Tencent Video)."
+msgstr ""
+
+msgid "No matching applications found."
+msgstr ""
+
+msgid "One per line or space/comma separated, e.g.:\niqiyi.com\nyouku.com\nv.qq.com"
+msgstr ""
+
+msgid "Optional: add extra CDN/PCDN domains to share the same rate-limit pool (e.g., 71.am, v.smtcdns.com)"
+msgstr ""
+
+msgid "POL2 #11 – #24"
+msgstr ""
+
+msgid "POL2 ASIC Ready"
+msgstr ""
+
+msgid "POL2 Group"
+msgstr ""
+
+msgid "Parsed %d valid domain suffixes (auto-matches all subdomains)."
+msgstr ""
+
+msgid "Per-Device Limits ↗"
+msgstr ""
+
+msgid "Please enter at least one valid domain (e.g. iqiyi.com)"
+msgstr ""
+
+msgid "Please enter at least one valid domain (e.g., iqiyi.com)."
+msgstr ""
+
+msgid "Please select at least one application or enter a custom domain"
+msgstr ""
+
+msgid "Please select at least one application or enter a custom domain."
+msgstr ""
+
+msgid "QoS App & Domain Limits ↗"
+msgstr ""
+
+msgid "QoS Limit"
+msgstr ""
+
+msgid "Quick Rate-Limit Presets"
+msgstr ""
+
+msgid "Rate-limit any domain, single app, or multi-app combo (e.g. iQiyi / Youku / Tencent Video upload cap) directly in the RTL9617C L3TE POL2 ASIC at 0% steady-state CPU."
+msgstr ""
+
+msgid "Rate-limits dynamically detected BT/P2P or large bulk flows directly in hardware (does not consume the 14 custom slots)."
+msgstr ""
+
+msgid "Remove"
+msgstr ""
+
+msgid "Removed rate limit \"%s\" from ASIC."
+msgstr ""
+
+msgid "Rule & Matched Apps / Domains"
+msgstr ""
+
+msgid "Rule Name (Optional — auto-generated if empty)"
+msgstr ""
+
+msgid "Rule not found"
+msgstr ""
+
+msgid "Save & Apply to ASIC"
+msgstr ""
+
+msgid "Search apps, e.g., 爱奇艺 / 优酷 / 腾讯视频 / 抖音 / 百度网盘…"
+msgstr ""
+
+msgid "Select Apps (Multi-Select)"
+msgstr ""
+
+msgid "Selected Apps (Share One Hardware POL2 Rate Pool)"
+msgstr ""
+
+msgid "Short Video (Douyin / Kuaishou / Bilibili)"
+msgstr ""
+
+msgid "Showing first 80 of %d matches — type to narrow down."
+msgstr ""
+
+msgid "Target Application Category (Uses Built-in POL2 Slots 1–10)"
+msgstr ""
+
+msgid "Target Domains (TLS SNI / QUIC SNI / HTTP Host Suffix)"
+msgstr ""
+
+msgid "Target Kernel Dynamic DPI Engine"
+msgstr ""
+
+msgid "Throttled Traffic & ASIC Drops"
+msgstr ""
+
+msgid "Toggle failed: %s"
+msgstr ""
+
+msgid "Total Traffic & Drops"
+msgstr ""
+
+msgid "Upload Limit (Mbps) · 0 = Unlimited"
+msgstr ""
+
+msgid "Waiting Apply"
+msgstr ""
+
+msgid "e.g., iQiyi/Youku/Tencent UL 2M, or Baidu Cloud Limit"
+msgstr ""
+
+msgid "iQiyi / Youku / Tencent Video UL 2M"
+msgstr ""

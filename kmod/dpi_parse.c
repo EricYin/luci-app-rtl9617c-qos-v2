@@ -89,8 +89,8 @@ static const struct dpi_dom_rule *dpi_lookup_domain_exact(const struct dpi_rules
 }
 
 /* Match exact host and parent suffixes (e.g. a.b.douyinvod.com -> douyinvod.com). */
-static const struct dpi_dom_rule *dpi_lookup_domain_suffix(const struct dpi_ruleset *rs,
-							   const char *host, size_t len)
+const struct dpi_dom_rule *dpi_lookup_domain_suffix(const struct dpi_ruleset *rs,
+						    const char *host, size_t len)
 {
 	const char *p = host;
 	size_t rem = len;
@@ -728,7 +728,7 @@ void dpi_inspect_payload(const struct dpi_ruleset *rs,
 			continue;
 
 		res->matched = true;
-		res->cos = sr->cos & 0x7;
+		res->cos = (sr->cos <= 7) ? sr->cos : 255;
 		res->source = (sr->n_bytes || sr->lit_len) ? DPI_SRC_OAF_BYTES : DPI_SRC_PORT_SIG;
 		res->audit_grp = sr->audit_grp;
 		res->app_slot = sr->app_slot;

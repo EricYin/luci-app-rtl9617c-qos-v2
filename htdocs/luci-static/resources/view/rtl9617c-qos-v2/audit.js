@@ -20,8 +20,6 @@ var callAuditSaveConfig = (qos && typeof qos.callAuditSaveConfig === 'function')
 	? qos.callAuditSaveConfig : auditDecl('audit_save_config', ['enabled', 'quic_sni', 'dns_audit', 'storage_mode', 'usb_path', 'retain_days']);
 var callAuditSetDeviceName = (qos && typeof qos.callAuditSetDeviceName === 'function')
 	? qos.callAuditSetDeviceName : auditDecl('audit_set_device_name', ['mac', 'name']);
-var callAuditSetGroupRate = (qos && typeof qos.callAuditSetGroupRate === 'function')
-	? qos.callAuditSetGroupRate : auditDecl('audit_set_group_rate', ['grp', 'label', 'ul_kbps', 'dl_kbps']);
 
 var SVG_NS = 'http://www.w3.org/2000/svg';
 var VIZ_COLORS = [
@@ -372,125 +370,6 @@ return view.extend({
 					openRenameModal(mac, devInfo);
 				}
 			}, ['✎']);
-		}
-
-		function openGroupRateLimitModal(g, friendlyName) {
-			if (!canWriteView || !g || !g.grp) return;
-			var curUl = Number(g.ul_kbps || 0);
-			var curDl = Number(g.dl_kbps || 0);
-			var toMbpsStr = function(k) { return k > 0 ? String(Number((k / 1000).toFixed(3))) : '0'; };
-
-			var inpStyle = 'width:100%;box-sizing:border-box;padding:7px 10px;border:1px solid var(--rq-border-2);border-radius:var(--rq-radius-ctl,6px);background:var(--rq-surface-2,var(--rq-surface));color:var(--rq-text);font-size:13px';
-			var dlInp = E('input', {
-				type: 'number', min: '0', max: '32767', step: 'any',
-				value: toMbpsStr(curDl),
-				placeholder: _('0 = unlimited (e.g. 2, 10, 50)'),
-				style: inpStyle
-			});
-			var ulInp = E('input', {
-				type: 'number', min: '0', max: '32767', step: 'any',
-				value: toMbpsStr(curUl),
-				placeholder: _('0 = unlimited (e.g. 2, 10, 50)'),
-				style: inpStyle
-			});
-
-			function submitLimit(ulMbps, dlMbps) {
-				var ulK = Math.max(0, Math.min(32767999, Math.round((parseFloat(ulMbps) || 0) * 1000)));
-				var dlK = Math.max(0, Math.min(32767999, Math.round((parseFloat(dlMbps) || 0) * 1000)));
-				callAuditSetGroupRate(Number(g.grp), String(g.label || ''), ulK, dlK).then(function(res) {
-					if (!res || !res.ok) {
-						ui.addNotification(null, E('p', {}, [_('Failed to set app rate limit: %s').format((res && res.error) ? _(res.error) : _('unknown error'))]), 'error');
-						return;
-					}
-					ui.hideModal();
-					if (res.hw_applied === false) {
-						ui.addNotification(null, E('p', {}, [_('Rate limit saved to UCI for %s (kernel POL2 rate command requires flashing the updated firmware).').format(friendlyName)]), 'warning');
-					} else if (ulK === 0 && dlK === 0) {
-						ui.addNotification(null, E('p', {}, [_('Hardware app rate limit removed for %s.').format(friendlyName)]), 'info');
-					} else {
-						ui.addNotification(null, E('p', {}, [
-							_('Hardware app rate limit updated for %s (↑ %s / ↓ %s).').format(
-								friendlyName,
-								ulK > 0 ? fmtKbpsShort(ulK) + 'bps' : _('Unlimited'),
-								dlK > 0 ? fmtKbpsShort(dlK) + 'bps' : _('Unlimited')
-							)
-						]), 'info');
-					}
-					if (lastRefresh) lastRefresh();
-				}).catch(function(err) {
-					ui.addNotification(null, E('p', {}, [_('Failed to set app rate limit: %s').format(err && err.message ? err.message : String(err))]), 'error');
-				});
-			}
-
-			var onEnter = function(ev) {
-				if (ev.key === 'Enter') {
-					ev.preventDefault();
-					submitLimit(ulInp.value, dlInp.value);
-				}
-			};
-			dlInp.addEventListener('keydown', onEnter);
-			ulInp.addEventListener('keydown', onEnter);
-
-			var dlPresets = [0, 2, 5, 10, 20, 50, 100].map(function(m) {
-				return E('button', {
-					type: 'button',
-					class: 'rq-btn-xs',
-					click: function() { dlInp.value = String(m); }
-				}, [m === 0 ? _('Unlimited') : (m + ' Mbps')]);
-			});
-			var ulPresets = [0, 1, 2, 5, 10, 20].map(function(m) {
-				return E('button', {
-					type: 'button',
-					class: 'rq-btn-xs',
-					click: function() { ulInp.value = String(m); }
-				}, [m === 0 ? _('Unlimited') : (m + ' Mbps')]);
-			});
-
-			var btns = [
-				E('button', { type: 'button', class: 'btn cbi-button', click: function() { ui.hideModal(); } }, [_('Cancel')])
-			];
-			if (curUl > 0 || curDl > 0) {
-				btns.push(E('button', {
-					type: 'button',
-					class: 'btn cbi-button',
-					click: function() { submitLimit(0, 0); }
-				}, [_('Remove Limit')]));
-			}
-			btns.push(E('button', {
-				type: 'button',
-				class: 'btn cbi-button cbi-button-apply',
-				click: function() { submitLimit(ulInp.value, dlInp.value); }
-			}, [_('Save & Apply Limit')]));
-
-			ui.showModal(_('Hardware App Rate Limit') + ' · ' + friendlyName, [
-				E('div', { style: 'display:flex;flex-direction:column;gap:10px;min-width:min(400px,86vw)' }, [
-					E('div', { class: 'rq-mono rq-note', style: 'margin:0' }, [
-						_('POL2 #%d (UL %d / DL %d)').format(g.grp, g.pol2_ul || g.grp, g.pol2_dl || (32 + g.grp)) +
-							(g.label ? (' · ' + g.label) : '')
-					]),
-					E('div', { style: 'display:grid;grid-template-columns:1fr 1fr;gap:10px' }, [
-						E('div', {}, [
-							E('label', { style: 'display:block;font-weight:600;font-size:12.5px;margin:0 0 4px' }, [_('Download Limit (Mbps)')]),
-							dlInp
-						]),
-						E('div', {}, [
-							E('label', { style: 'display:block;font-weight:600;font-size:12.5px;margin:0 0 4px' }, [_('Upload Limit (Mbps)')]),
-							ulInp
-						])
-					]),
-					E('div', { style: 'display:flex;flex-direction:column;gap:5px' }, [
-						E('div', { class: 'rq-note', style: 'margin:0;font-size:11.5px' }, [_('Quick Download Presets:')]),
-						E('div', { class: 'rq-limit-presets' }, dlPresets),
-						E('div', { class: 'rq-note', style: 'margin:2px 0 0;font-size:11.5px' }, [_('Quick Upload Presets:')]),
-						E('div', { class: 'rq-limit-presets' }, ulPresets)
-					]),
-					E('p', { class: 'rq-note', style: 'margin:0;line-height:1.5' }, [
-						_('Enforced directly by the RTL9617C L3TE POL2 ASIC token bucket at 0% CPU. Changes apply in milliseconds to active connections without disconnecting, and stack orthogonally with per-device HostPol limits and Q0–Q7 queues.')
-					]),
-					E('div', { style: 'display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:4px' }, btns)
-				])
-			]);
-			window.setTimeout(function() { if (dlInp && dlInp.focus) dlInp.focus(); }, 30);
 		}
 
 		function hasActiveFilters() {
@@ -1712,10 +1591,6 @@ return view.extend({
 					if (ev) ev.stopPropagation();
 					applyVisualFilter({ reset: true, grp: g.grp }, true);
 				};
-				var limitFn = function(ev) {
-					if (ev) ev.stopPropagation();
-					openGroupRateLimitModal(g, friendly);
-				};
 
 				return E('tr', { class: 'rq-row-drill', click: openFn, title: _('Click to view audit events in this group') }, [
 					E('td', { class: 'rq-wrap' }, [
@@ -1738,7 +1613,7 @@ return view.extend({
 						E('div', { class: 'rq-note', style: 'margin:0' }, [_('%d pkts').format(g.total_pkts || 0)])
 					]),
 					E('td', { class: 'rq-mono' }, [
-						isLimited ? E('span', { class: 'rq-limit-tag' }, [limSummary]) : E('span', { class: 'rq-note', style: 'margin:0' }, [_('Unlimited')]),
+						isLimited ? E('span', { class: 'rq-limit-tag' }, [limSummary]) : E('span', { class: 'rq-note', style: 'margin:0' }, ['—']),
 						dropCnt > 0 ? E('div', { class: 'rq-note', style: 'margin:2px 0 0;font-size:10.5px;color:var(--rq-warn)' }, [_('%d dropped').format(dropCnt)]) : null
 					]),
 					E('td', { class: 'rq-mono' }, [
@@ -1746,14 +1621,7 @@ return view.extend({
 						share.toFixed(1) + '%'
 					]),
 					E('td', {}, [
-						E('div', { style: 'display:flex;gap:6px;flex-wrap:wrap' }, [
-							canWriteView ? E('button', {
-								type: 'button',
-								class: 'btn cbi-button rq-btn-sm' + (isLimited ? ' cbi-button-action' : ''),
-								click: limitFn
-							}, [isLimited ? _('Edit Limit') : _('Limit')]) : null,
-							E('button', { type: 'button', class: 'btn cbi-button rq-btn-sm', click: openFn }, [_('Logs ▸')])
-						])
+						E('button', { type: 'button', class: 'btn cbi-button rq-btn-sm', click: openFn }, [_('Logs ▸')])
 					])
 				]);
 			});
@@ -1780,7 +1648,13 @@ return view.extend({
 
 			return qos.card(
 				_('Real-Time ASIC Hardware Traffic Ranking (L3TE POL2 64-Slot MIBs)'),
-				qos.badge(_('0% Steady CPU · 31 Groups'), mib.enabled ? 'good' : ''),
+				E('div', { style: 'display:flex;align-items:center;gap:8px;flex-wrap:wrap' }, [
+					qos.badge(_('0% Steady CPU · 31 Groups'), mib.enabled ? 'good' : ''),
+					E('a', {
+						href: L.url('admin/network/rtl9617c_qos_v2/applimit'),
+						class: 'btn cbi-button rq-btn-sm'
+					}, [_('QoS App & Domain Limits ↗')])
+				]),
 				[
 					E('p', { class: 'rq-note', style: 'margin:0 0 10px' }, [
 						_('Counts 100% of hardware-offloaded upload & download bytes directly inside the RTL9617C L3TE ASIC across 31 bidirectional category/app buckets (slots 1..31), completely orthogonal to per-device HostPol speed limits. Click any row to inspect matching domains and devices.')
@@ -1794,7 +1668,7 @@ return view.extend({
 								E('th', {}, [_('Total UL')]),
 								E('th', {}, [_('Total DL')]),
 								E('th', {}, [_('Total Traffic')]),
-								E('th', {}, [_('HW Limit')]),
+								E('th', {}, [_('QoS Limit')]),
 								E('th', {}, [_('Share')]),
 								E('th', {}, [_('Action')])
 							])]),

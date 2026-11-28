@@ -387,14 +387,16 @@ static int rules_handle_line(char *line)
 	}
 
 	if (strcmp(cmd, "commit") == 0) {
-		struct dpi_ruleset *old;
+		struct dpi_ruleset *old, *new_rs;
 
 		if (!staged_rs)
 			return -EINVAL;
+		new_rs = staged_rs;
 		old = rcu_dereference_protected(dpi_active_rs,
 						lockdep_is_held(&dpi_rules_lock));
-		rcu_assign_pointer(dpi_active_rs, staged_rs);
+		rcu_assign_pointer(dpi_active_rs, new_rs);
 		staged_rs = NULL;
+		dpi_rebind_flows_ruleset(new_rs);
 		if (old)
 			call_rcu(&old->rcu, dpi_ruleset_free_rcu);
 		return 0;
@@ -462,7 +464,7 @@ static int rules_handle_line(char *line)
 		sgrp = strsep(&line, " \t");
 		if (sgrp && *sgrp && (kstrtouint(sgrp, 10, &grp) || grp > DPI_AUDIT_GRP_MAX))
 			grp = 0;
-		if (kstrtouint(f[0], 10, &cos) || cos > 7 ||
+		if (kstrtouint(f[0], 10, &cos) || (cos > 7 && cos != 255) ||
 		    kstrtouint(f[3], 10, &proto) ||
 		    kstrtouint(f[4], 10, &pmin) || pmin > 65535 ||
 		    kstrtouint(f[5], 10, &pmax) || pmax > 65535 ||

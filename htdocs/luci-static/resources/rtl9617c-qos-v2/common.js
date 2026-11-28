@@ -44,6 +44,11 @@ var callAuditClearRpc = decl('audit_clear', ['scope']);
 var callAuditSaveConfigRpc = decl('audit_save_config', ['enabled', 'quic_sni', 'dns_audit', 'storage_mode', 'usb_path', 'retain_days']);
 var callAuditSetDeviceNameRpc = decl('audit_set_device_name', ['mac', 'name']);
 var callAuditSetGroupRateRpc = decl('audit_set_group_rate', ['grp', 'label', 'ul_kbps', 'dl_kbps']);
+var callApplimitStatusRpc = decl('applimit_status');
+var callApplimitSaveRpc = decl('applimit_save', ['id', 'enabled', 'name', 'match_type', 'app_ids', 'domains', 'category', 'dynamic_type', 'ul_kbps', 'dl_kbps']);
+var callApplimitToggleRpc = decl('applimit_toggle', ['id', 'enabled']);
+var callApplimitDeleteRpc = decl('applimit_delete', ['id']);
+var callApplimitClearMibRpc = decl('applimit_clear_mib');
 
 var callHostHintsRpc = rpc.declare({
 	object: 'luci-rpc',
@@ -59,7 +64,7 @@ function ensureCss() {
 	document.head.appendChild(E('link', {
 		id: id,
 		rel: 'stylesheet',
-		href: L.resource('rtl9617c-qos-v2/common.css') + '?v=20261128m'
+		href: L.resource('rtl9617c-qos-v2/common.css') + '?v=20261129a'
 	}));
 }
 
@@ -303,6 +308,11 @@ return baseclass.extend({
 	callAuditSaveConfig: callAuditSaveConfigRpc,
 	callAuditSetDeviceName: callAuditSetDeviceNameRpc,
 	callAuditSetGroupRate: callAuditSetGroupRateRpc,
+	callApplimitStatus: callApplimitStatusRpc,
+	callApplimitSave: callApplimitSaveRpc,
+	callApplimitToggle: callApplimitToggleRpc,
+	callApplimitDelete: callApplimitDeleteRpc,
+	callApplimitClearMib: callApplimitClearMibRpc,
 	callHostHints: callHostHintsRpc,
 	ensureCss: ensureCss,
 	badge: badge,

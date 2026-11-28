@@ -1368,11 +1368,15 @@ const methods = {
 			let cat_name = {};
 			for (let c in (catalog.categories || []))
 				cat_name[c.id] = c.name || c.id;
+			let custom_lim_name = {};
+			for (let cl in (plan.custom_limits || []))
+				custom_lim_name[cl.label] = cl.name || cl.label;
 			let group_meta = {};
 			for (let g in (audit_mib.groups || [])) {
 				let lbl = g.label || plan.labels['' + g.grp] || ('grp_' + g.grp);
 				let friendly = lbl;
-				if (exists(cat_name, lbl)) friendly = cat_name[lbl];
+				if (exists(custom_lim_name, lbl)) friendly = custom_lim_name[lbl];
+				else if (exists(cat_name, lbl)) friendly = cat_name[lbl];
 				else if (substr(lbl, 0, 4) == 'oaf_' || substr(lbl, 0, 4) == 'oaf:') friendly = 'OAF · ' + substr(lbl, 4);
 				else if (substr(lbl, 0, 4) == 'app_' || substr(lbl, 0, 4) == 'app:') {
 					let ap = catalog.by_id[substr(lbl, 4)];
@@ -1479,7 +1483,7 @@ const methods = {
 			let mac = qos.normalize_mac(req.args.mac);
 			if (!mac)
 				return { ok: false, error: 'Invalid MAC address' };
-			let clean = trim(replace('' + (req.args.name ?? ''), /[\r\n\t]+/g, ' '));
+			let clean = trim(replace('' + (req.args.name ?? ''), /[[:cntrl:]]+/g, ' '));
 			if (length(clean) > 40)
 				clean = substr(clean, 0, 40);
 
@@ -1675,6 +1679,294 @@ const methods = {
 				code: rc,
 				config: { enabled: en, quic_sni: quic, dns_audit: dns, storage_mode: mode, usb_path, retain_days: retain }
 			};
+		}
+	},
+
+	applimit_status: {
+		call: function() {
+			let ctx = cursor();
+			ctx.load('rtl9617c_qos_v2');
+			let gsec = ctx.get_all('rtl9617c_qos_v2', 'global') || {};
+			let dsec = ctx.get_all('rtl9617c_qos_v2', 'dpi') || {};
+			let asec = ctx.get_all('rtl9617c_qos_v2', 'audit') || {};
+			let app_secs = [];
+			let limit_secs = [];
+			ctx.foreach('rtl9617c_qos_v2', 'app_rule', (s) => push(app_secs, s));
+			ctx.foreach('rtl9617c_qos_v2', 'app_limit', (s) => push(limit_secs, s));
+
+			let qos_enabled = qos.is_truthy(gsec.enabled ?? '1');
+			let audit_enabled = qos.is_truthy(asec.enabled ?? '1');
+			let catalog = qos.load_app_catalog();
+			let oaf_loaded = qos.load_oaf_text();
+			let oaf_parsed = qos.parse_oaf_config(oaf_loaded.text || '', 5);
+			let plan = qos.build_audit_group_plan(app_secs, catalog, oaf_parsed, dsec, qos_enabled ? limit_secs : []);
+			let audit_mib = read_audit_mib_fresh();
+			let dpi = qos.parse_dpi_status(readfile(qos.dpi_proc_file('status')));
+			let fe_summary = read_fe_qos_summary();
+
+			let cat_name = {};
+			for (let c in (catalog.categories || []))
+				cat_name[c.id] = c.name || c.id;
+
+			let rules = [];
+			for (let s in limit_secs) {
+				let nr = qos.normalize_app_limit_rule(s, catalog);
+				let grp = (qos_enabled && nr.enabled) ? (plan.limit_to_grp[nr.id] || 0) : 0;
+				let hw = grp > 0 ? ((audit_mib.by_grp || {})['' + grp] || null) : null;
+				let target_summary = '';
+				if (nr.match_type == 'category')
+					target_summary = cat_name[nr.category] || nr.category;
+				else if (nr.match_type == 'dynamic')
+					target_summary = nr.dynamic_type == 'bt_dpi' ? 'BitTorrent / P2P' : 'Elephant Bulk Transfers';
+				else if (nr.match_type == 'legacy')
+					target_summary = nr.legacy_label;
+
+				push(rules, {
+					id: nr.id,
+					enabled: nr.enabled,
+					name: nr.name,
+					match_type: nr.match_type,
+					app_ids: nr.app_ids,
+					app_names: nr.app_names,
+					domains: nr.domains,
+					resolved_domain_count: length(nr.resolved_domains),
+					resolved_domains_preview: slice(nr.resolved_domains, 0, 8),
+					port_count: length(nr.resolved_tcp) + length(nr.resolved_udp),
+					category: nr.category,
+					dynamic_type: nr.dynamic_type,
+					legacy_label: nr.legacy_label,
+					target_summary,
+					ul_kbps: nr.ul_kbps,
+					dl_kbps: nr.dl_kbps,
+					grp,
+					pol2_ul: grp > 0 ? grp : 0,
+					pol2_dl: grp > 0 ? (32 + grp) : 0,
+					hw_active: !!(hw && audit_mib.available && audit_mib.enabled),
+					hw_ul_kbps: hw ? (hw.ul_kbps || 0) : 0,
+					hw_dl_kbps: hw ? (hw.dl_kbps || 0) : 0,
+					ul_bytes: hw ? (hw.ul_bytes || 0) : 0,
+					dl_bytes: hw ? (hw.dl_bytes || 0) : 0,
+					ul_pkts: hw ? (hw.ul_pkts || 0) : 0,
+					dl_pkts: hw ? (hw.dl_pkts || 0) : 0,
+					ul_drop: hw ? (hw.ul_drop || 0) : 0,
+					dl_drop: hw ? (hw.dl_drop || 0) : 0,
+					drop_pkts: hw ? (hw.drop_pkts || 0) : 0
+				});
+			}
+
+			let compact_mib = { ...audit_mib };
+			delete compact_mib.by_label;
+
+			return {
+				ok: true,
+				qos_enabled,
+				audit_enabled,
+				dpi,
+				fe_summary,
+				audit_mib: compact_mib,
+				custom_slots_used: plan.custom_slots_used || 0,
+				custom_slots_max: plan.custom_slots_max || 14,
+				rules,
+				uptime_ms: uptime_ms(),
+				queried_at: time()
+			};
+		}
+	},
+
+	applimit_save: {
+		args: { id: '', enabled: true, name: '', match_type: 'domain', app_ids: '', domains: '', category: '', dynamic_type: '', ul_kbps: 0, dl_kbps: 0 },
+		call: function(req) {
+			let ul = qos.parse_uint(req.args.ul_kbps ?? '0', 0, qos.HOSTPOL_RATE_MAX_KBPS);
+			let dl = qos.parse_uint(req.args.dl_kbps ?? '0', 0, qos.HOSTPOL_RATE_MAX_KBPS);
+			if (ul == null || dl == null)
+				return { ok: false, error: 'Rate must be 0..32767999 kbps' };
+
+			let mtype = trim('' + (req.args.match_type ?? 'domain'));
+			if (mtype != 'domain' && mtype != 'apps' && mtype != 'category' && mtype != 'dynamic')
+				return { ok: false, error: 'Invalid match_type (expected domain, apps, category, or dynamic)' };
+
+			let en = qos.is_truthy(req.args.enabled ?? '1');
+			let name = trim(replace('' + (req.args.name ?? ''), /[[:cntrl:]]+/g, ' '));
+			if (length(name) > 48)
+				name = substr(name, 0, 48);
+
+			let catalog = qos.load_app_catalog();
+			let doms = qos.parse_domain_list(req.args.domains);
+			let app_ids = [];
+			let app_seen = {};
+			for (let tok in split(trim('' + (req.args.app_ids ?? '')), /[[:space:],;]+/)) {
+				if (tok != '' && exists(catalog.by_id, tok) && !exists(app_seen, tok)) {
+					app_seen[tok] = true;
+					push(app_ids, tok);
+				}
+			}
+			let cat_id = trim('' + (req.args.category ?? ''));
+			let dyn_id = trim('' + (req.args.dynamic_type ?? ''));
+
+			if (mtype == 'domain' && length(doms) == 0)
+				return { ok: false, error: 'Please enter at least one valid domain (e.g. iqiyi.com)' };
+			if (mtype == 'apps' && length(app_ids) == 0 && length(doms) == 0)
+				return { ok: false, error: 'Please select at least one application or enter a custom domain' };
+			if (mtype == 'category' && !exists(qos.AUDIT_CAT_SLOTS, cat_id))
+				return { ok: false, error: 'Invalid application category' };
+			if (mtype == 'dynamic' && dyn_id != 'bt_dpi' && dyn_id != 'elephant')
+				return { ok: false, error: 'Invalid dynamic traffic type' };
+
+			let ctx = cursor();
+			ctx.load('rtl9617c_qos_v2');
+			let req_id = trim('' + (req.args.id ?? ''));
+			let old_sec = (req_id != '' && ctx.get('rtl9617c_qos_v2', req_id) == 'app_limit')
+				? (ctx.get_all('rtl9617c_qos_v2', req_id) || {}) : null;
+
+			/* Enforce 14-slot custom hardware pool cap */
+			if (en && (mtype == 'domain' || mtype == 'apps')) {
+				let custom_cnt = 0;
+				ctx.foreach('rtl9617c_qos_v2', 'app_limit', (s) => {
+					if (s['.name'] == req_id || !qos.is_truthy(s.enabled ?? '1'))
+						return;
+					let nr = qos.normalize_app_limit_rule(s, catalog);
+					if (nr.match_type == 'domain' || nr.match_type == 'apps')
+						custom_cnt++;
+				});
+				if (custom_cnt >= 14)
+					return { ok: false, error: 'All 14 dedicated custom app/domain POL2 hardware slots are in use' };
+			}
+
+			/* Deduplicate category / dynamic rules so two sections don't fight over the same fixed POL2 slot */
+			if (mtype == 'category' || mtype == 'dynamic') {
+				let dup_sid = null;
+				ctx.foreach('rtl9617c_qos_v2', 'app_limit', (s) => {
+					if (s['.name'] == req_id) return;
+					if (mtype == 'category' && s.match_type == 'category' && s.category == cat_id)
+						dup_sid = s['.name'];
+					else if (mtype == 'dynamic' && s.match_type == 'dynamic' && s.dynamic_type == dyn_id)
+						dup_sid = s['.name'];
+				});
+				if (dup_sid != null && old_sec == null) {
+					req_id = dup_sid;
+					old_sec = ctx.get_all('rtl9617c_qos_v2', req_id) || {};
+				}
+			}
+
+			let dom_str = join(' ', doms);
+			let app_str = join(' ', app_ids);
+
+			/* Detect pure rate-only change on an already-live rule (instant <5ms register write!) */
+			let qos_enabled = qos.is_truthy(ctx.get('rtl9617c_qos_v2', 'global', 'enabled') ?? '1');
+			let rate_only = false;
+			let live_grp = 0;
+			if (qos_enabled && old_sec != null && en && qos.is_truthy(old_sec.enabled ?? '1') &&
+			    (old_sec.match_type || '') == mtype &&
+			    trim('' + (old_sec.app_ids ?? '')) == app_str &&
+			    join(' ', qos.parse_domain_list(old_sec.domains)) == dom_str &&
+			    trim('' + (old_sec.category ?? '')) == (mtype == 'category' ? cat_id : '') &&
+			    trim('' + (old_sec.dynamic_type ?? '')) == (mtype == 'dynamic' ? dyn_id : '')) {
+				let live = read_audit_mib_fresh();
+				if (live.available && live.enabled) {
+					if (mtype == 'category') live_grp = qos.AUDIT_CAT_SLOTS[cat_id] || 0;
+					else if (mtype == 'dynamic') live_grp = dyn_id == 'bt_dpi' ? 25 : 26;
+					else {
+						let want_lbl = 'lim_' + req_id;
+						for (let g in (live.groups || [])) {
+							if (g.label == want_lbl) { live_grp = g.grp; break; }
+						}
+					}
+					if (live_grp > 0)
+						rate_only = true;
+				}
+			}
+
+			let sid = old_sec != null ? req_id : ctx.add('rtl9617c_qos_v2', 'app_limit');
+			ctx.set('rtl9617c_qos_v2', sid, 'enabled', en ? '1' : '0');
+			if (name != '') ctx.set('rtl9617c_qos_v2', sid, 'name', name);
+			else ctx.delete('rtl9617c_qos_v2', sid, 'name');
+			ctx.set('rtl9617c_qos_v2', sid, 'match_type', mtype);
+			ctx.delete('rtl9617c_qos_v2', sid, 'label');
+			if (mtype == 'apps') {
+				ctx.set('rtl9617c_qos_v2', sid, 'app_ids', app_str);
+				if (dom_str != '') ctx.set('rtl9617c_qos_v2', sid, 'domains', dom_str);
+				else ctx.delete('rtl9617c_qos_v2', sid, 'domains');
+				ctx.delete('rtl9617c_qos_v2', sid, 'category');
+				ctx.delete('rtl9617c_qos_v2', sid, 'dynamic_type');
+			} else if (mtype == 'domain') {
+				ctx.set('rtl9617c_qos_v2', sid, 'domains', dom_str);
+				ctx.delete('rtl9617c_qos_v2', sid, 'app_ids');
+				ctx.delete('rtl9617c_qos_v2', sid, 'category');
+				ctx.delete('rtl9617c_qos_v2', sid, 'dynamic_type');
+			} else if (mtype == 'category') {
+				ctx.set('rtl9617c_qos_v2', sid, 'category', cat_id);
+				ctx.delete('rtl9617c_qos_v2', sid, 'app_ids');
+				ctx.delete('rtl9617c_qos_v2', sid, 'domains');
+				ctx.delete('rtl9617c_qos_v2', sid, 'dynamic_type');
+			} else {
+				ctx.set('rtl9617c_qos_v2', sid, 'dynamic_type', dyn_id);
+				ctx.delete('rtl9617c_qos_v2', sid, 'app_ids');
+				ctx.delete('rtl9617c_qos_v2', sid, 'domains');
+				ctx.delete('rtl9617c_qos_v2', sid, 'category');
+			}
+			ctx.set('rtl9617c_qos_v2', sid, 'ul_kbps', '' + ul);
+			ctx.set('rtl9617c_qos_v2', sid, 'dl_kbps', '' + dl);
+			ctx.commit('rtl9617c_qos_v2');
+
+			let hw_applied = false;
+			if (rate_only && live_grp > 0) {
+				hw_applied = write_debugfs_cmd(qos.te_file('audit'), `rate ${live_grp} ${ul} ${dl}`);
+				if (!hw_applied)
+					hw_applied = (system(['/usr/libexec/rtl9617c-qos-v2-apply', 'applimit-only']) == 0);
+			} else {
+				let rc = system(['/usr/libexec/rtl9617c-qos-v2-apply', 'applimit-only']);
+				hw_applied = (rc == 0);
+			}
+			return {
+				ok: true,
+				id: sid,
+				ul_kbps: ul,
+				dl_kbps: dl,
+				fast_path: rate_only,
+				hw_applied
+			};
+		}
+	},
+
+	applimit_toggle: {
+		args: { id: '', enabled: true },
+		call: function(req) {
+			let sid = trim('' + (req.args.id ?? ''));
+			if (sid == '')
+				return { ok: false, error: 'Missing rule ID' };
+			let ctx = cursor();
+			ctx.load('rtl9617c_qos_v2');
+			if (ctx.get('rtl9617c_qos_v2', sid) != 'app_limit')
+				return { ok: false, error: 'Rule not found' };
+			let en = qos.is_truthy(req.args.enabled ?? '1');
+			ctx.set('rtl9617c_qos_v2', sid, 'enabled', en ? '1' : '0');
+			ctx.commit('rtl9617c_qos_v2');
+			let rc = system(['/usr/libexec/rtl9617c-qos-v2-apply', 'applimit-only']);
+			return { ok: rc == 0, code: rc, id: sid, enabled: en };
+		}
+	},
+
+	applimit_delete: {
+		args: { id: '' },
+		call: function(req) {
+			let sid = trim('' + (req.args.id ?? ''));
+			if (sid == '')
+				return { ok: false, error: 'Missing rule ID' };
+			let ctx = cursor();
+			ctx.load('rtl9617c_qos_v2');
+			if (ctx.get('rtl9617c_qos_v2', sid) != 'app_limit')
+				return { ok: false, error: 'Rule not found' };
+			ctx.delete('rtl9617c_qos_v2', sid);
+			ctx.commit('rtl9617c_qos_v2');
+			let rc = system(['/usr/libexec/rtl9617c-qos-v2-apply', 'applimit-only']);
+			return { ok: rc == 0, code: rc, id: sid };
+		}
+	},
+
+	applimit_clear_mib: {
+		call: function() {
+			let ok = write_debugfs_cmd(qos.te_file('audit'), 'clear');
+			return { ok };
 		}
 	}
 };

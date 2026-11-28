@@ -234,6 +234,68 @@ void dpi_clear_all_flows(void)
 	spin_unlock_bh(&dpi_flow_lock);
 }
 
+/* Re-evaluate active flows' POL2 audit/rate-limit group after an atomic ruleset commit. */
+void dpi_rebind_flows_ruleset(const struct dpi_ruleset *rs)
+{
+	u32 bkt, i;
+
+	if (!rs)
+		return;
+
+	spin_lock_bh(&dpi_flow_lock);
+	for (bkt = 0; bkt < DPI_FLOW_HASH_BUCKETS; bkt++) {
+		struct dpi_flow_entry *fe;
+
+		hlist_for_each_entry(fe, &dpi_flow_ht[bkt], hnode) {
+			if ((fe->flags & (DPI_FFLAG_BT | DPI_FFLAG_MANUAL)) ||
+			    fe->source == DPI_SRC_ELEPHANT ||
+			    fe->source == DPI_SRC_PPS_GUARD)
+				continue;
+
+			if (fe->host[0]) {
+				const struct dpi_dom_rule *dr;
+
+				dr = dpi_lookup_domain_suffix(rs, fe->host, strlen(fe->host));
+				if (dr) {
+					fe->audit_grp = dr->audit_grp;
+					fe->app_slot = dr->app_slot;
+				} else if (fe->audit_grp > 0 && fe->audit_grp < DPI_AUDIT_GRP_BT) {
+					fe->audit_grp = DPI_AUDIT_GRP_OTHER;
+					fe->app_slot = 0;
+				}
+			} else if (rs->n_sigs > 0) {
+				u16 sp = ntohs(fe->key.sport);
+				u16 dp = ntohs(fe->key.dport);
+				bool matched = false;
+
+				for (i = 0; i < rs->n_sigs; i++) {
+					const struct dpi_sig_rule *sr = &rs->sigs[i];
+
+					if (sr->n_bytes || sr->lit_len || sr->min_len || sr->max_len)
+						continue;
+					if (sr->proto && sr->proto != fe->key.proto)
+						continue;
+					if (!sr->port_min && !sr->port_max)
+						continue;
+					if ((dp >= sr->port_min && dp <= sr->port_max) ||
+					    (sp >= sr->port_min && sp <= sr->port_max)) {
+						fe->audit_grp = sr->audit_grp;
+						fe->app_slot = sr->app_slot;
+						matched = true;
+						break;
+					}
+				}
+				if (!matched && fe->source == DPI_SRC_PORT_SIG &&
+				    fe->audit_grp > 0 && fe->audit_grp < DPI_AUDIT_GRP_BT) {
+					fe->audit_grp = DPI_AUDIT_GRP_OTHER;
+					fe->app_slot = 0;
+				}
+			}
+		}
+	}
+	spin_unlock_bh(&dpi_flow_lock);
+}
+
 u32 dpi_tuple_hash(const struct dpi_tuple_key *key)
 {
 	return jhash(key, sizeof(*key), 0x9617c002U);
@@ -462,6 +524,24 @@ static int dpi_fe_audit_lookup(const struct rtl_fe_audit_tuple *t)
 
 	spin_lock_bh(&dpi_flow_lock);
 	fe = dpi_flow_lookup_locked(&key, khash);
+	if (!fe) {
+		/* Also try reversed 5-tuple for inbound-initiated IPv6 / UPnP / PCDN flows. */
+		struct dpi_tuple_key rkey;
+
+		memset(&rkey, 0, sizeof(rkey));
+		rkey.family = key.family;
+		rkey.proto = key.proto;
+		rkey.sport = key.dport;
+		rkey.dport = key.sport;
+		if (key.family == AF_INET) {
+			rkey.ip.v4.src = key.ip.v4.dst;
+			rkey.ip.v4.dst = key.ip.v4.src;
+		} else {
+			rkey.ip.v6.src = key.ip.v6.dst;
+			rkey.ip.v6.dst = key.ip.v6.src;
+		}
+		fe = dpi_flow_lookup_locked(&rkey, dpi_tuple_hash(&rkey));
+	}
 	if (fe) {
 		if (fe->audit_grp > 0 && fe->audit_grp <= DPI_AUDIT_GRP_MAX)
 			grp = fe->audit_grp;
