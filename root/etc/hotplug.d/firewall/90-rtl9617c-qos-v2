@@ -1,0 +1,9 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Re-apply v2 mangle chain and DPI flow offload gate after fw4 reload.
+
+[ "$ACTION" = "reload" ] || [ "$ACTION" = "ifup" ] || exit 0
+[ -x /usr/libexec/rtl9617c-qos-v2-apply ] || exit 0
+
+/usr/libexec/rtl9617c-qos-v2-apply nft-only >/dev/null 2>&1 &
+exit 0

@@ -1,0 +1,129 @@
+include $(TOPDIR)/rules.mk
+include $(INCLUDE_DIR)/kernel.mk
+
+PKG_NAME:=luci-app-rtl9617c-qos-v2
+PKG_VERSION:=2.0.0
+PKG_RELEASE:=1
+PKG_LICENSE:=GPL-2.0-or-later
+PKG_BUILD_DEPENDS:=luci-base/host
+
+include $(INCLUDE_DIR)/package.mk
+
+define KernelPackage/rtl9617c-dpi
+  SUBMENU:=Network Support
+  TITLE:=Realtek RTL9617C first-packet L7 DPI & flow telemetry engine
+  DEPENDS:=@TARGET_rtl9617c +kmod-nf-conntrack +kmod-nf-flow
+  FILES:=$(PKG_BUILD_DIR)/kmod/rtl9617c-dpi.ko
+  AUTOLOAD:=$(call AutoLoad,65,rtl9617c-dpi)
+endef
+
+define KernelPackage/rtl9617c-dpi/description
+  Out-of-tree first-packet L7 DPI and dynamic protection engine for RTL9617C
+  hardware flow offloading. Extracts TLS SNI, HTTP Host/URI, native OpenAppFilter
+  byte-offset signatures, and BitTorrent/DHT/uTP traffic during the initial packet
+  window, detects elephant flows and game PPS bursts, and synchronizes classification
+  into upper conntrack mark bits while preserving steady-state hardware offload.
+endef
+
+define Package/luci-app-rtl9617c-qos-v2
+  SECTION:=luci
+  CATEGORY:=LuCI
+  SUBMENU:=3. Applications
+  TITLE:=RTL9617C Smart Hardware SQM v2 & Live Cockpit UI
+  PKGARCH:=all
+  CONFLICTS:=luci-app-rtl9617c-qos
+  DEPENDS:=@TARGET_rtl9617c +kmod-rtl9617c-dpi +luci-base +tc +kmod-sched-flower +kmod-sched-act-police +kmod-sched-mqprio +rpcd-mod-ucode +ucode-mod-fs +ucode-mod-uci
+  URL:=https://github.com/crysister/luci-app-rtl9617c-qos-v2
+endef
+
+define Package/luci-app-rtl9617c-qos-v2/description
+  Next-generation RTL9617C hardware SQM cockpit featuring kernel first-packet L7 DPI
+  (TLS SNI, OpenAppFilter custom rules, anti-BT), 8-queue hardware telemetry & hot
+  weight presets, real-time conntrack inspection with inline queue/rate controls,
+  RTT autorate shaping, WRED/ECN anti-bufferbloat, Host Policing, and full SoC offload UI.
+endef
+
+define Package/luci-app-rtl9617c-qos-v2/conffiles
+/etc/config/rtl9617c_qos_v2
+/etc/rtl9617c-qos-v2/custom_oaf.cfg
+/etc/rtl9617c-qos-v2/app_signatures.json
+endef
+
+define Package/luci-i18n-rtl9617c-qos-v2-zh-cn
+  SECTION:=luci
+  CATEGORY:=LuCI
+  TITLE:=luci-app-rtl9617c-qos-v2 - zh-cn translation
+  HIDDEN:=1
+  DEFAULT:=LUCI_LANG_zh_Hans||(ALL&&m)
+  DEPENDS:=luci-app-rtl9617c-qos-v2
+  PKGARCH:=all
+endef
+
+define Package/luci-i18n-rtl9617c-qos-v2-zh-cn/description
+  Translation for luci-app-rtl9617c-qos-v2 - 简体中文 (Simplified Chinese)
+endef
+
+define Build/Prepare
+	mkdir -p $(PKG_BUILD_DIR)/kmod $(PKG_BUILD_DIR)/htdocs $(PKG_BUILD_DIR)/root
+	$(CP) ./kmod/. $(PKG_BUILD_DIR)/kmod/
+	$(CP) ./htdocs/. $(PKG_BUILD_DIR)/htdocs/
+	$(CP) ./root/. $(PKG_BUILD_DIR)/root/
+endef
+
+define Build/Compile
+	+$(KERNEL_MAKE) M="$(PKG_BUILD_DIR)/kmod" modules
+endef
+
+define Package/luci-app-rtl9617c-qos-v2/install
+	$(INSTALL_DIR) $(1)/www
+	cp -pR $(PKG_BUILD_DIR)/htdocs/* $(1)/www/
+	$(INSTALL_DIR) $(1)/
+	cp -pR $(PKG_BUILD_DIR)/root/* $(1)/
+endef
+
+define Package/luci-i18n-rtl9617c-qos-v2-zh-cn/install
+	$(INSTALL_DIR) $(1)/etc/uci-defaults
+	echo "uci set luci.languages.zh_cn='简体中文 (Simplified Chinese)'; uci commit luci" \
+		> $(1)/etc/uci-defaults/luci-i18n-rtl9617c-qos-v2-zh-cn
+	$(INSTALL_DIR) $(1)/usr/lib/lua/luci/i18n
+	$(STAGING_DIR_HOSTPKG)/bin/po2lmo ./po/zh_Hans/rtl9617c-qos-v2.po \
+		$(1)/usr/lib/lua/luci/i18n/rtl9617c-qos-v2.zh-cn.lmo
+endef
+
+define Package/luci-app-rtl9617c-qos-v2/postinst
+#!/bin/sh
+if [ -z "$${IPKG_INSTROOT}" ]; then
+	for f in /usr/share/rpcd/ucode/luci.rtl9617c-qos-v2 \
+		 /usr/libexec/rtl9617c-qos-v2-apply \
+		 /usr/libexec/rtl9617c-qos-v2-autorate \
+		 /etc/init.d/rtl9617c-qos-v2 \
+		 /etc/hotplug.d/iface/90-rtl9617c-qos-v2 \
+		 /etc/hotplug.d/firewall/90-rtl9617c-qos-v2; do
+		[ -f "$$f" ] && chmod 0755 "$$f"
+	done
+	[ -f /usr/share/ucode/rtl9617c/qos_v2.uc ] && chmod 0644 /usr/share/ucode/rtl9617c/qos_v2.uc
+	[ -f /usr/share/ucode/rtl9617c/qos_v2_hw.uc ] && chmod 0644 /usr/share/ucode/rtl9617c/qos_v2_hw.uc
+	[ -f /usr/share/rtl9617c-qos-v2/app_signatures.json ] && chmod 0644 /usr/share/rtl9617c-qos-v2/app_signatures.json
+	[ -f /usr/share/rtl9617c-qos-v2/custom_oaf.cfg ] && chmod 0644 /usr/share/rtl9617c-qos-v2/custom_oaf.cfg
+	rm -f /tmp/luci-indexcache.*
+	rm -rf /tmp/luci-modulecache/
+	/etc/init.d/rpcd reload 2>/dev/null || true
+	/etc/init.d/rtl9617c-qos-v2 enable 2>/dev/null || true
+	/etc/init.d/rtl9617c-qos-v2 reload 2>/dev/null || true
+fi
+exit 0
+endef
+
+define Package/luci-app-rtl9617c-qos-v2/prerm
+#!/bin/sh
+if [ -z "$${IPKG_INSTROOT}" ] && [ "$${PKG_UPGRADE}" != 1 ]; then
+	/etc/init.d/rtl9617c-qos-v2 stop 2>/dev/null || true
+	rm -f /etc/nftables.d/90-rtl9617c-qos-v2.nft
+	/etc/init.d/firewall reload 2>/dev/null || true
+fi
+exit 0
+endef
+
+$(eval $(call KernelPackage,rtl9617c-dpi))
+$(eval $(call BuildPackage,luci-app-rtl9617c-qos-v2))
+$(eval $(call BuildPackage,luci-i18n-rtl9617c-qos-v2-zh-cn))

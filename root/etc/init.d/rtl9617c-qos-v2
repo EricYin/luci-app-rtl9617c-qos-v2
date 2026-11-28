@@ -1,0 +1,44 @@
+#!/bin/sh /etc/rc.common
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+START=25
+STOP=85
+USE_PROCD=1
+
+APPLY_BIN=/usr/libexec/rtl9617c-qos-v2-apply
+AUTORATE_BIN=/usr/libexec/rtl9617c-qos-v2-autorate
+
+start_service() {
+	[ -x "$APPLY_BIN" ] || chmod 0755 "$APPLY_BIN" 2>/dev/null
+	[ -x "$AUTORATE_BIN" ] || chmod 0755 "$AUTORATE_BIN" 2>/dev/null
+
+	"$APPLY_BIN" apply
+
+	local enabled ar_en
+	config_load rtl9617c_qos_v2
+	config_get_bool enabled global enabled 1
+	config_get_bool ar_en autorate enabled 0
+
+	if [ "$enabled" = "1" ] && [ "$ar_en" = "1" ] && [ -x "$AUTORATE_BIN" ]; then
+		procd_open_instance autorate
+		procd_set_param command "$AUTORATE_BIN"
+		procd_set_param respawn 3600 5 5
+		procd_set_param stdout 0
+		procd_set_param stderr 1
+		procd_close_instance
+	fi
+}
+
+stop_service() {
+	[ -x "$APPLY_BIN" ] || chmod 0755 "$APPLY_BIN" 2>/dev/null
+	"$APPLY_BIN" stop
+}
+
+reload_service() {
+	stop_service
+	start_service
+}
+
+service_triggers() {
+	procd_add_reload_trigger rtl9617c_qos_v2
+}

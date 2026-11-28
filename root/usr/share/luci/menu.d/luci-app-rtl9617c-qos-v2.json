@@ -1,0 +1,122 @@
+{
+	"admin/network/rtl9617c_qos_v2": {
+		"title": "Smart Hardware SQM v2",
+		"order": 58,
+		"action": {
+			"type": "firstchild"
+		},
+		"depends": {
+			"acl": [ "luci-app-rtl9617c-qos-v2" ]
+		}
+	},
+	"admin/network/rtl9617c_qos_v2/cockpit": {
+		"title": "Live SQM Cockpit",
+		"order": 10,
+		"action": {
+			"type": "view",
+			"path": "rtl9617c-qos-v2/cockpit"
+		},
+		"depends": {
+			"acl": [ "luci-app-rtl9617c-qos-v2" ]
+		}
+	},
+	"admin/network/rtl9617c_qos_v2/conntrack": {
+		"title": "Live Connections",
+		"order": 20,
+		"action": {
+			"type": "view",
+			"path": "rtl9617c-qos-v2/conntrack"
+		},
+		"depends": {
+			"acl": [ "luci-app-rtl9617c-qos-v2" ]
+		}
+	},
+	"admin/network/rtl9617c_qos_v2/rules": {
+		"title": "DPI & Priority Rules",
+		"order": 30,
+		"action": {
+			"type": "view",
+			"path": "rtl9617c-qos-v2/rules"
+		},
+		"depends": {
+			"acl": [ "luci-app-rtl9617c-qos-v2" ]
+		}
+	},
+	"admin/network/rtl9617c_qos_v2/hosts": {
+		"title": "Per-Device Rate Limiting",
+		"order": 40,
+		"action": {
+			"type": "view",
+			"path": "rtl9617c-qos-v2/hosts"
+		},
+		"depends": {
+			"acl": [ "luci-app-rtl9617c-qos-v2" ]
+		}
+	},
+	"admin/network/rtl9617c_qos_v2/ports": {
+		"title": "Port Shaping & Autorate",
+		"order": 50,
+		"action": {
+			"type": "view",
+			"path": "rtl9617c-qos-v2/ports"
+		},
+		"depends": {
+			"acl": [ "luci-app-rtl9617c-qos-v2" ]
+		}
+	},
+	"admin/network/rtl9617c_qos_v2/te": {
+		"title": "WRED & Hardware Policers",
+		"order": 60,
+		"action": {
+			"type": "view",
+			"path": "rtl9617c-qos-v2/te"
+		},
+		"depends": {
+			"acl": [ "luci-app-rtl9617c-qos-v2" ]
+		}
+	},
+	"admin/network/rtl9617c_offload": {
+		"title": "Hardware Offload",
+		"order": 59,
+		"action": {
+			"type": "view",
+			"path": "rtl9617c-qos-v2/offload"
+		},
+		"depends": {
+			"acl": [ "luci-app-rtl9617c-qos-v2" ]
+		}
+	},
+	"admin/network/rtl9617c_vpn": {
+		"title": "VPN Hardware Offload",
+		"order": 60,
+		"action": {
+			"type": "view",
+			"path": "rtl9617c-qos-v2/vpn"
+		},
+		"depends": {
+			"acl": [ "luci-app-rtl9617c-qos-v2" ]
+		}
+	},
+	"admin/network/rtl9617c_dos": {
+		"title": "Hardware DoS Protection",
+		"order": 61,
+		"action": {
+			"type": "view",
+			"path": "rtl9617c-qos-v2/dos"
+		},
+		"depends": {
+			"acl": [ "luci-app-rtl9617c-qos-v2" ]
+		}
+	},
+	"admin/network/rtl9617c_mirror": {
+		"title": "Hardware Traffic Mirroring",
+		"order": 62,
+		"action": {
+			"type": "view",
+			"path": "rtl9617c-qos-v2/mirror"
+		},
+		"depends": {
+			"acl": [ "luci-app-rtl9617c-qos-v2" ]
+		}
+	}
+}

@@ -1,0 +1,173 @@
+#!/usr/bin/ucode
+// SPDX-License-Identifier: GPL-2.0-or-later
+/*
+ * Lightweight RTT Autorate shaping daemon for RTL9617C Smart Hardware SQM v2.
+ * Monitors reflector ping delta-RTT and smoothly adapts uplink shaping rate via
+ * PE FQ-CoDel (preferred, 1ns PTP hardware pacing) or NI port TBF fallback.
+ */
+'use strict';
+
+import { access, open, popen, readfile, rename, writefile } from 'fs';
+import { cursor } from 'uci';
+import * as qos from 'rtl9617c.qos_v2';
+
+const STATE_PATH = qos.AUTORATE_STATE_PATH;
+const PE_PARAMS_PATH = '/sys/kernel/debug/rtl9617c_pe/params';
+const PE_STATUS_PATH = '/sys/kernel/debug/rtl9617c_pe/status';
+
+function load_cfg() {
+	let ctx = cursor();
+	ctx.load('rtl9617c_qos_v2');
+	let ar = ctx.get_all('rtl9617c_qos_v2', 'autorate') || {};
+	let refl_raw = trim('' + (ar.reflectors || '223.5.5.5 119.29.29.29 114.114.114.114'));
+	let reflectors = [];
+	for (let tok in split(refl_raw, /[\s,;]+/)) {
+		if (match(tok, /^[a-zA-Z0-9.:-]+$/))
+			push(reflectors, tok);
+	}
+	if (!length(reflectors))
+		reflectors = ['223.5.5.5', '119.29.29.29'];
+
+	let up_min = qos.parse_uint(ar.up_min_kbps ?? '30000', 1000, 10000000) ?? 30000;
+	let up_max = qos.parse_uint(ar.up_max_kbps ?? '150000', up_min, 10000000) ?? 150000;
+	let up_base = qos.parse_uint(ar.up_base_kbps ?? '100000', up_min, up_max) ?? up_min;
+
+	return {
+		enabled: qos.is_truthy(ar.enabled ?? '0'),
+		target_mode: ar.target_mode || 'auto',
+		wan_dev: qos.valid_netdev_name(ar.wan_dev) ? ar.wan_dev : 'pon0',
+		reflectors,
+		interval_ms: qos.parse_uint(ar.interval_ms ?? '500', 200, 5000) ?? 500,
+		up_min,
+		up_base,
+		up_max,
+		rtt_low_ms: qos.parse_uint(ar.rtt_low_ms ?? '10', 1, 200) ?? 10,
+		rtt_high_ms: qos.parse_uint(ar.rtt_high_ms ?? '25', 5, 500) ?? 25
+	};
+}
+
+function ping_once_ms(host) {
+	let p = popen(`ping -c 1 -W 1 ${host} 2>/dev/null`, 'r');
+	if (!p)
+		return null;
+	let out = p.read('all') || '';
+	p.close();
+	let m = match(out, /time=([0-9]+(\.[0-9]+)?)\s*ms/);
+	if (m == null)
+		return null;
+	return +m[1];
+}
+
+function pe_fq_active() {
+	if (!access(PE_PARAMS_PATH, 'w'))
+		return false;
+	let st = readfile(PE_STATUS_PATH) || '';
+	return index(st, 'fq_codel') >= 0 && index(st, 'active=1') >= 0;
+}
+
+function apply_rate_kbps(cfg, rate_kbps) {
+	let mode = cfg.target_mode;
+	if ((mode == 'auto' || mode == 'pe_fq') && pe_fq_active()) {
+		let fd = open(PE_PARAMS_PATH, 'a');
+		if (fd) {
+			fd.write(`fq_rate_kbps=${rate_kbps}\n`);
+			fd.close();
+			return 'pe_fq_codel';
+		}
+	}
+	if (mode == 'auto' || mode == 'tc_tbf') {
+		let tc = access('/usr/libexec/tc-tiny', 'x') ? '/usr/libexec/tc-tiny' : '/usr/sbin/tc';
+		if (access(tc, 'x') && access(`/sys/class/net/${cfg.wan_dev}`, 'r')) {
+			system([tc, 'qdisc', 'replace', 'dev', cfg.wan_dev, 'root', 'tbf',
+				'rate', `${rate_kbps}kbit`, 'burst', '65536', 'latency', '40ms']);
+			return 'tc_tbf:' + cfg.wan_dev;
+		}
+	}
+	return 'monitor_only';
+}
+
+function write_state(obj) {
+	let tmp = STATE_PATH + '.tmp';
+	if (writefile(tmp, sprintf('%J\n', obj)) != null)
+		rename(tmp, STATE_PATH);
+}
+
+let cfg = load_cfg();
+if (!cfg.enabled) {
+	write_state({ running: false, updated_at: time() });
+	exit(0);
+}
+
+let cur_rate = cfg.up_base;
+let baseline_rtt = null;
+let r_idx = 0;
+let last_applied = 0;
+let state_label = 'steady';
+let backend = apply_rate_kbps(cfg, cur_rate);
+last_applied = cur_rate;
+
+while (true) {
+	let host = cfg.reflectors[r_idx % length(cfg.reflectors)];
+	r_idx++;
+
+	let rtt = ping_once_ms(host);
+	let delta = 0;
+	if (rtt != null) {
+		if (baseline_rtt == null) {
+			baseline_rtt = rtt;
+		} else if (rtt < baseline_rtt) {
+			/* Fast downward baseline tracking */
+			baseline_rtt = baseline_rtt * 0.8 + rtt * 0.2;
+		} else {
+			/* Very slow upward baseline drift */
+			baseline_rtt = baseline_rtt * 0.995 + rtt * 0.005;
+		}
+		delta = rtt - baseline_rtt;
+		if (delta < 0)
+			delta = 0;
+
+		if (delta >= cfg.rtt_high_ms) {
+			/* Bufferbloat spike: multiplicative decrease by 15% */
+			cur_rate = int(cur_rate * 0.85);
+			if (cur_rate < cfg.up_min)
+				cur_rate = cfg.up_min;
+			state_label = 'throttling';
+		} else if (delta <= cfg.rtt_low_ms) {
+			/* Clean latency: gentle additive recovery by 3% */
+			let step = int(cfg.up_max * 0.03);
+			if (step < 500)
+				step = 500;
+			cur_rate += step;
+			if (cur_rate > cfg.up_max)
+				cur_rate = cfg.up_max;
+			state_label = (cur_rate >= cfg.up_max) ? 'max_rate' : 'recovering';
+		} else {
+			state_label = 'steady';
+		}
+
+		/* Only reprogram hardware when rate changes by >= 2% */
+		let diff = cur_rate > last_applied ? (cur_rate - last_applied) : (last_applied - cur_rate);
+		if (diff * 50 >= last_applied || cur_rate == cfg.up_min || cur_rate == cfg.up_max) {
+			backend = apply_rate_kbps(cfg, cur_rate);
+			last_applied = cur_rate;
+		}
+	} else {
+		state_label = 'probe_timeout';
+	}
+
+	write_state({
+		running: true,
+		state: state_label,
+		backend,
+		reflector: host,
+		rtt_ms: rtt != null ? int(rtt * 100) / 100 : null,
+		baseline_ms: baseline_rtt != null ? int(baseline_rtt * 100) / 100 : null,
+		delta_ms: int(delta * 100) / 100,
+		rate_kbps: cur_rate,
+		min_kbps: cfg.up_min,
+		max_kbps: cfg.up_max,
+		updated_at: time()
+	});
+
+	sleep(cfg.interval_ms);
+}
