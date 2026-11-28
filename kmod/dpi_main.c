@@ -3,17 +3,21 @@
 #include <linux/kernel.h>
 #include <linux/init.h>
 #include <linux/slab.h>
+#include <linux/vmalloc.h>
 #include <linux/jhash.h>
 #include <linux/jiffies.h>
+#include <linux/ktime.h>
 #include <linux/workqueue.h>
 #include <linux/percpu.h>
 #include <linux/skbuff.h>
+#include <linux/etherdevice.h>
 #include <linux/ip.h>
 #include <linux/ipv6.h>
 #include <linux/tcp.h>
 #include <linux/udp.h>
 #include <linux/netfilter.h>
 #include <linux/netfilter_ipv4.h>
+#include <linux/soc/realtek/rtl9617c-fe-audit.h>
 #include <net/ip.h>
 #include <net/ipv6.h>
 #include <net/net_namespace.h>
@@ -24,6 +28,9 @@
 struct dpi_config dpi_cfg = {
 	.enabled = true,
 	.anti_bt = true,
+	.audit_enabled = true,
+	.audit_quic = true,
+	.audit_dns = false,
 	.bt_cos = 0,
 	.elephant_cos = 1,
 	.pps_guard_cos = 2,
@@ -46,7 +53,19 @@ DEFINE_SPINLOCK(dpi_flow_lock);
 struct hlist_head dpi_flow_ht[DPI_FLOW_HASH_BUCKETS];
 u32 dpi_flow_count;
 
+DEFINE_SPINLOCK(dpi_audit_lock);
+struct dpi_audit_event *dpi_audit_ring;
+u64 dpi_audit_next_seq;
+u32 dpi_audit_count;
+
+struct dpi_dns_dedup {
+	u32 hash;
+	unsigned long last_jiffies;
+};
+static struct dpi_dns_dedup dpi_dns_cache[DPI_DNS_DEDUP_SLOTS];
+
 static DEFINE_PER_CPU(u8[DPI_PAYLOAD_CAP], dpi_scratch_buf);
+static DEFINE_PER_CPU(u8[DPI_PAYLOAD_CAP], dpi_quic_buf);
 static struct delayed_work dpi_gc_work;
 
 #define DPI_GC_INTERVAL_SEC	15
@@ -56,6 +75,7 @@ const char *dpi_source_name(u8 src)
 {
 	switch (src) {
 	case DPI_SRC_TLS_SNI:	return "tls_sni";
+	case DPI_SRC_QUIC_SNI:	return "quic_sni";
 	case DPI_SRC_HTTP_HOST:	return "http_host";
 	case DPI_SRC_OAF_BYTES:	return "oaf_bytes";
 	case DPI_SRC_BT_DPI:	return "bt_dpi";
@@ -65,11 +85,14 @@ const char *dpi_source_name(u8 src)
 	case DPI_SRC_MANUAL:	return "manual";
 	case DPI_SRC_EXEMPT:	return "exempt";
 	case DPI_SRC_NFT_RULE:	return "nft_rule";
+	case DPI_SRC_AUDIT_SNI:	return "audit_sni";
+	case DPI_SRC_AUDIT_DNS:	return "audit_dns";
 	default:		return "none";
 	}
 }
 
-u16 dpi_find_or_add_app(const char *app_id, const char *app_name, u8 cos, u8 src)
+u16 dpi_find_or_add_app(const char *app_id, const char *app_name, u8 cos,
+			u8 src, u8 audit_grp)
 {
 	u32 i;
 	u16 slot = 0;
@@ -81,6 +104,8 @@ u16 dpi_find_or_add_app(const char *app_id, const char *app_name, u8 cos, u8 src
 	for (i = 1; i <= dpi_app_count && i < DPI_MAX_APPS; i++) {
 		if (strcmp(dpi_apps[i].app_id, app_id) == 0) {
 			dpi_apps[i].cos = cos;
+			if (audit_grp > 0 && audit_grp <= DPI_AUDIT_GRP_MAX)
+				dpi_apps[i].audit_grp = audit_grp;
 			if (app_name && *app_name)
 				strscpy(dpi_apps[i].app_name, app_name, DPI_APP_NAME_LEN);
 			slot = (u16)i;
@@ -95,6 +120,7 @@ u16 dpi_find_or_add_app(const char *app_id, const char *app_name, u8 cos, u8 src
 		a->slot = slot;
 		a->cos = cos;
 		a->source = src;
+		a->audit_grp = (audit_grp <= DPI_AUDIT_GRP_MAX) ? audit_grp : 0;
 		strscpy(a->app_id, app_id, DPI_APP_ID_LEN);
 		strscpy(a->app_name, (app_name && *app_name) ? app_name : app_id,
 			DPI_APP_NAME_LEN);
@@ -114,6 +140,57 @@ void dpi_record_app_hit(u16 app_slot, u64 bytes)
 	}
 }
 
+void dpi_clear_audit_ring(void)
+{
+	spin_lock_bh(&dpi_audit_lock);
+	dpi_audit_count = 0;
+	memset(dpi_dns_cache, 0, sizeof(dpi_dns_cache));
+	spin_unlock_bh(&dpi_audit_lock);
+}
+
+void dpi_audit_emit(const struct dpi_tuple_key *key, const u8 *lan_mac,
+		    bool has_mac, u8 cos, u8 source, u8 audit_grp,
+		    u16 app_slot, const char *host, u64 bytes)
+{
+	struct dpi_audit_event *ev;
+	u64 seq;
+
+	if (!READ_ONCE(dpi_cfg.audit_enabled) || !dpi_audit_ring || !key)
+		return;
+
+	spin_lock_bh(&dpi_audit_lock);
+	seq = ++dpi_audit_next_seq;
+	ev = &dpi_audit_ring[(seq - 1) & DPI_AUDIT_RING_MASK];
+	memset(ev, 0, sizeof(*ev));
+	ev->seq = seq;
+	ev->ts_sec = ktime_get_real_seconds();
+	ev->family = key->family;
+	ev->proto = key->proto;
+	ev->cos = cos;
+	ev->source = source;
+	ev->audit_grp = audit_grp;
+	ev->has_mac = has_mac ? 1 : 0;
+	if (has_mac && lan_mac)
+		ether_addr_copy(ev->lan_mac, lan_mac);
+	ev->sport = key->sport;
+	ev->dport = key->dport;
+	memcpy(&ev->ip, &key->ip, sizeof(ev->ip));
+	ev->bytes = bytes;
+	if (app_slot > 0 && app_slot < DPI_MAX_APPS) {
+		strscpy(ev->app_id, dpi_apps[app_slot].app_id, sizeof(ev->app_id));
+		strscpy(ev->app_name, dpi_apps[app_slot].app_name, sizeof(ev->app_name));
+		if (!ev->audit_grp)
+			ev->audit_grp = dpi_apps[app_slot].audit_grp;
+	}
+	if (host && *host)
+		strscpy(ev->host, host, sizeof(ev->host));
+	if (dpi_audit_count < DPI_AUDIT_RING_SIZE)
+		dpi_audit_count++;
+	spin_unlock_bh(&dpi_audit_lock);
+
+	atomic64_inc(&dpi_st.audit_events);
+}
+
 void dpi_reset_stats_all(void)
 {
 	u32 i;
@@ -121,6 +198,7 @@ void dpi_reset_stats_all(void)
 	atomic64_set(&dpi_st.pkts_inspected, 0);
 	atomic64_set(&dpi_st.flows_classified, 0);
 	atomic64_set(&dpi_st.sni_hits, 0);
+	atomic64_set(&dpi_st.quic_hits, 0);
 	atomic64_set(&dpi_st.http_hits, 0);
 	atomic64_set(&dpi_st.oaf_hits, 0);
 	atomic64_set(&dpi_st.bt_hits, 0);
@@ -128,6 +206,7 @@ void dpi_reset_stats_all(void)
 	atomic64_set(&dpi_st.elephant_hits, 0);
 	atomic64_set(&dpi_st.pps_guard_hits, 0);
 	atomic64_set(&dpi_st.manual_overrides, 0);
+	atomic64_set(&dpi_st.audit_events, 0);
 
 	spin_lock_bh(&dpi_apps_lock);
 	for (i = 1; i <= dpi_app_count && i < DPI_MAX_APPS; i++) {
@@ -312,6 +391,26 @@ static bool dpi_extract_l4_payload(struct sk_buff *skb, u8 *proto_out,
 	return true;
 }
 
+static bool dpi_extract_lan_mac(const struct sk_buff *skb,
+				const struct net_device *indev,
+				u8 mac_out[ETH_ALEN])
+{
+	const struct ethhdr *eh;
+
+	if (!skb || !indev || !skb_mac_header_was_set(skb))
+		return false;
+	/* Only trust source MAC when packet entered from a LAN/bridge interface. */
+	if (strncmp(indev->name, "pon", 3) == 0 ||
+	    strncmp(indev->name, "pppoe", 5) == 0 ||
+	    strncmp(indev->name, "wan", 3) == 0)
+		return false;
+	eh = eth_hdr(skb);
+	if (!eh || !is_valid_ether_addr(eh->h_source))
+		return false;
+	ether_addr_copy(mac_out, eh->h_source);
+	return true;
+}
+
 static u64 dpi_ct_total_bytes(struct nf_conn *ct, u64 fallback)
 {
 	struct nf_conn_acct *acct = nf_conn_acct_find(ct);
@@ -332,6 +431,133 @@ static u32 dpi_ct_total_pkts(struct nf_conn *ct, u32 fallback)
 		     atomic64_read(&acct->counter[IP_CT_DIR_REPLY].packets));
 }
 
+/* L3FE callback: resolve POL2 hardware audit group (1..31) for an offloaded flow. */
+static int dpi_fe_audit_lookup(const struct rtl_fe_audit_tuple *t)
+{
+	struct dpi_tuple_key key;
+	struct dpi_flow_entry *fe;
+	u32 khash;
+	int grp = 0;
+
+	if (!t || !READ_ONCE(dpi_cfg.audit_enabled))
+		return -1;
+	if (t->proto != IPPROTO_TCP && t->proto != IPPROTO_UDP)
+		return DPI_AUDIT_GRP_OTHER;
+
+	memset(&key, 0, sizeof(key));
+	key.family = t->family;
+	key.proto = t->proto;
+	key.sport = t->sport;
+	key.dport = t->dport;
+	if (t->family == AF_INET) {
+		key.ip.v4.src = t->ip.v4.src;
+		key.ip.v4.dst = t->ip.v4.dst;
+	} else if (t->family == AF_INET6) {
+		key.ip.v6.src = t->ip.v6.src;
+		key.ip.v6.dst = t->ip.v6.dst;
+	} else {
+		return DPI_AUDIT_GRP_OTHER;
+	}
+	khash = dpi_tuple_hash(&key);
+
+	spin_lock_bh(&dpi_flow_lock);
+	fe = dpi_flow_lookup_locked(&key, khash);
+	if (fe) {
+		if (fe->audit_grp > 0 && fe->audit_grp <= DPI_AUDIT_GRP_MAX)
+			grp = fe->audit_grp;
+		else if (fe->app_slot > 0 && fe->app_slot < DPI_MAX_APPS &&
+			 dpi_apps[fe->app_slot].audit_grp > 0)
+			grp = dpi_apps[fe->app_slot].audit_grp;
+		else if (fe->flags & DPI_FFLAG_BT)
+			grp = DPI_AUDIT_GRP_BT;
+		else if (fe->source == DPI_SRC_ELEPHANT)
+			grp = DPI_AUDIT_GRP_ELEPHANT;
+		else if (fe->source == DPI_SRC_PPS_GUARD)
+			grp = DPI_AUDIT_GRP_PPS;
+		else if (fe->flags & DPI_FFLAG_MANUAL)
+			grp = DPI_AUDIT_GRP_MANUAL;
+	}
+	spin_unlock_bh(&dpi_flow_lock);
+
+	return grp > 0 ? grp : DPI_AUDIT_GRP_OTHER;
+}
+
+static bool dpi_dns_should_emit(const struct dpi_tuple_key *key, const char *qname)
+{
+	u32 h;
+	unsigned long now = jiffies;
+	struct dpi_dns_dedup *slot;
+	bool emit = true;
+
+	h = jhash(qname, (u32)strlen(qname),
+		  key->family == AF_INET ? (__force u32)key->ip.v4.src :
+					   jhash(&key->ip.v6.src, 16, 0x53));
+	spin_lock_bh(&dpi_audit_lock);
+	slot = &dpi_dns_cache[h & (DPI_DNS_DEDUP_SLOTS - 1U)];
+	if (slot->hash == h &&
+	    time_before(now, slot->last_jiffies + msecs_to_jiffies(DPI_DNS_DEDUP_SEC * 1000U))) {
+		emit = false;
+	} else {
+		slot->hash = h;
+		slot->last_jiffies = now;
+	}
+	spin_unlock_bh(&dpi_audit_lock);
+	return emit;
+}
+
+/* Optional lightweight LOCAL_IN hook for LAN -> router dnsmasq UDP/53 auditing. */
+static unsigned int dpi_dns_local_in_hook(void *priv, struct sk_buff *skb,
+					  const struct nf_hook_state *state)
+{
+	u8 proto = 0;
+	u16 sport = 0, dport = 0;
+	size_t pay_len = 0, qlen;
+	u8 *scratch;
+	char qname[DPI_HOST_LEN];
+	struct dpi_tuple_key key;
+	u8 mac[ETH_ALEN];
+	bool has_mac;
+
+	if (!READ_ONCE(dpi_cfg.audit_enabled) || !READ_ONCE(dpi_cfg.audit_dns))
+		return NF_ACCEPT;
+
+	scratch = this_cpu_ptr(dpi_scratch_buf);
+	if (!dpi_extract_l4_payload(skb, &proto, &sport, &dport, scratch, &pay_len) ||
+	    proto != IPPROTO_UDP || dport != 53 || pay_len < 17)
+		return NF_ACCEPT;
+
+	qlen = dpi_extract_dns_qname(scratch, pay_len, qname, sizeof(qname));
+	if (qlen == 0)
+		return NF_ACCEPT;
+
+	memset(&key, 0, sizeof(key));
+	key.proto = IPPROTO_UDP;
+	key.sport = htons(sport);
+	key.dport = htons(dport);
+	if (skb->protocol == htons(ETH_P_IP)) {
+		const struct iphdr *iph = ip_hdr(skb);
+
+		key.family = AF_INET;
+		key.ip.v4.src = iph->saddr;
+		key.ip.v4.dst = iph->daddr;
+	} else if (skb->protocol == htons(ETH_P_IPV6)) {
+		const struct ipv6hdr *ip6h = ipv6_hdr(skb);
+
+		key.family = AF_INET6;
+		key.ip.v6.src = ip6h->saddr;
+		key.ip.v6.dst = ip6h->daddr;
+	} else {
+		return NF_ACCEPT;
+	}
+
+	if (!dpi_dns_should_emit(&key, qname))
+		return NF_ACCEPT;
+
+	has_mac = dpi_extract_lan_mac(skb, state->in, mac);
+	dpi_audit_emit(&key, mac, has_mac, 7, DPI_SRC_AUDIT_DNS, 0, 0, qname, skb->len);
+	return NF_ACCEPT;
+}
+
 static unsigned int dpi_forward_hook(void *priv, struct sk_buff *skb,
 				     const struct nf_hook_state *state)
 {
@@ -346,16 +572,25 @@ static unsigned int dpi_forward_hook(void *priv, struct sk_buff *skb,
 	struct dpi_tuple_key key;
 	struct dpi_match_result res;
 	const struct dpi_ruleset *rs;
-	u8 *scratch;
+	u8 *scratch, *quic_buf;
+	u8 pkt_mac[ETH_ALEN];
+	bool pkt_has_mac = false;
+	bool qos_enabled = READ_ONCE(dpi_cfg.enabled);
+	bool audit_enabled = READ_ONCE(dpi_cfg.audit_enabled);
 	bool is_exempt = false;
 	bool finalize_done = false;
+	bool emit_audit = false;
+	u8 emit_mac[ETH_ALEN];
+	bool emit_has_mac = false;
+	char emit_host[DPI_HOST_LEN];
 	u8 out_cos = 0;
 	bool out_cos_valid = false;
 	u8 out_src = DPI_SRC_NONE;
+	u8 out_grp = 0;
 	u16 out_app = 0;
 	bool out_bt = false;
 
-	if (!READ_ONCE(dpi_cfg.enabled))
+	if (!qos_enabled && !audit_enabled)
 		return NF_ACCEPT;
 
 	ct = nf_ct_get(skb, &ctinfo);
@@ -371,14 +606,14 @@ static unsigned int dpi_forward_hook(void *priv, struct sk_buff *skb,
 #endif
 	/* Fast path: manual override or already finalized flows -> zero DPI work */
 	if (unlikely(mark & DPI_MARK_MANUAL)) {
-		if (mark & DPI_MARK_COS_VALID)
+		if (qos_enabled && (mark & DPI_MARK_COS_VALID))
 			skb->priority = (mark & DPI_MARK_COS_MASK) >> DPI_MARK_COS_SHIFT;
 		if (!(mark & DPI_MARK_DONE))
 			dpi_ct_mark_update(ct, DPI_MARK_DONE, 0);
 		return NF_ACCEPT;
 	}
 	if (mark & DPI_MARK_DONE) {
-		if (mark & DPI_MARK_COS_VALID)
+		if (qos_enabled && (mark & DPI_MARK_COS_VALID))
 			skb->priority = (mark & DPI_MARK_COS_MASK) >> DPI_MARK_COS_SHIFT;
 		return NF_ACCEPT;
 	}
@@ -402,9 +637,11 @@ static unsigned int dpi_forward_hook(void *priv, struct sk_buff *skb,
 		return NF_ACCEPT;
 	}
 	khash = dpi_tuple_hash(&key);
+	pkt_has_mac = dpi_extract_lan_mac(skb, state->in, pkt_mac);
 
 	/* Inspect payload within the initial window */
 	scratch = this_cpu_ptr(dpi_scratch_buf);
+	quic_buf = this_cpu_ptr(dpi_quic_buf);
 	memset(&res, 0, sizeof(res));
 
 	rcu_read_lock();
@@ -413,18 +650,30 @@ static unsigned int dpi_forward_hook(void *priv, struct sk_buff *skb,
 
 	if (dpi_extract_l4_payload(skb, &proto, &sport, &dport, scratch, &pay_len) &&
 	    pay_len > 0) {
+		if (audit_enabled && READ_ONCE(dpi_cfg.audit_dns) &&
+		    proto == IPPROTO_UDP && dport == 53) {
+			char qname[DPI_HOST_LEN];
+
+			if (dpi_extract_dns_qname(scratch, pay_len, qname, sizeof(qname)) > 0 &&
+			    dpi_dns_should_emit(&key, qname))
+				dpi_audit_emit(&key, pkt_mac, pkt_has_mac, 7,
+					       DPI_SRC_AUDIT_DNS, 0, 0, qname, skb->len);
+		}
 		dpi_inspect_payload(rs, proto, sport, dport, scratch, pay_len,
-				    READ_ONCE(dpi_cfg.anti_bt),
-				    READ_ONCE(dpi_cfg.bt_cos), &res);
+				    quic_buf, DPI_PAYLOAD_CAP,
+				    qos_enabled && READ_ONCE(dpi_cfg.anti_bt),
+				    READ_ONCE(dpi_cfg.bt_cos),
+				    READ_ONCE(dpi_cfg.audit_quic), &res);
 	}
 	rcu_read_unlock();
 
 	max_pkts = READ_ONCE(dpi_cfg.dpi_max_pkts);
-	eleph_bytes = READ_ONCE(dpi_cfg.elephant_bytes);
+	eleph_bytes = qos_enabled ? READ_ONCE(dpi_cfg.elephant_bytes) : 0;
 	eleph_max_pkts = READ_ONCE(dpi_cfg.elephant_max_pkts);
-	pps_lim = READ_ONCE(dpi_cfg.pps_guard_pps);
+	pps_lim = qos_enabled ? READ_ONCE(dpi_cfg.pps_guard_pps) : 0;
+	emit_host[0] = '\0';
 
-	/* Update flow cache + compute PPS + decide classification/offload release */
+	/* Update flow cache + compute PPS + decide classification/audit/offload release */
 	spin_lock_bh(&dpi_flow_lock);
 	{
 		struct dpi_flow_entry *fe = dpi_flow_upsert_locked(&key, khash);
@@ -435,6 +684,10 @@ static unsigned int dpi_forward_hook(void *priv, struct sk_buff *skb,
 			fe->pkts++;
 			fe->bytes += skb->len;
 			fe->last_jiffies = now;
+			if (pkt_has_mac && !fe->has_mac) {
+				ether_addr_copy(fe->lan_mac, pkt_mac);
+				fe->has_mac = true;
+			}
 			if (is_exempt)
 				fe->flags |= DPI_FFLAG_EXEMPT;
 
@@ -458,45 +711,62 @@ static unsigned int dpi_forward_hook(void *priv, struct sk_buff *skb,
 			total_bytes = dpi_ct_total_bytes(ct, fe->bytes);
 
 			if (res.matched) {
-				out_cos = res.cos;
-				out_cos_valid = true;
+				out_cos = (res.cos <= 7) ? res.cos : 255;
+				out_cos_valid = qos_enabled && (res.cos <= 7);
 				out_src = res.source;
+				out_grp = res.audit_grp;
 				out_app = res.app_slot;
 				out_bt = res.is_bt;
 				finalize_done = true;
 
-				/* Game queue PPS guard against misclassified bulk UDP */
-				if (!is_exempt && pps_lim > 0 &&
+				if (out_cos_valid && !is_exempt && pps_lim > 0 &&
 				    key.proto == IPPROTO_UDP && out_cos >= 6 &&
 				    cur_pps > pps_lim) {
 					out_cos = READ_ONCE(dpi_cfg.pps_guard_cos);
 					out_src = DPI_SRC_PPS_GUARD;
+					out_grp = DPI_AUDIT_GRP_PPS;
 					atomic64_inc(&dpi_st.pps_guard_hits);
 				}
 
 				fe->cos = out_cos;
 				fe->source = out_src;
+				fe->audit_grp = out_grp;
 				fe->app_slot = out_app;
-				fe->flags |= DPI_FFLAG_DONE | DPI_FFLAG_COS_VALID;
+				fe->flags |= DPI_FFLAG_DONE;
+				if (out_cos_valid)
+					fe->flags |= DPI_FFLAG_COS_VALID;
 				if (out_bt)
 					fe->flags |= DPI_FFLAG_BT;
+			} else if (audit_enabled && res.host[0] && !fe->audit_logged) {
+				/*
+				 * Unmatched normal website/app with valid TLS/QUIC/HTTP host:
+				 * capture behavior audit event immediately and release to HW offload!
+				 */
+				out_src = (res.host_source == DPI_SRC_QUIC_SNI ||
+					   res.host_source == DPI_SRC_HTTP_HOST) ?
+					  res.host_source : DPI_SRC_AUDIT_SNI;
+				out_cos = 255;
+				out_grp = DPI_AUDIT_GRP_OTHER;
+				fe->cos = 255;
+				fe->source = out_src;
+				fe->audit_grp = out_grp;
+				if (!qos_enabled) {
+					finalize_done = true;
+					fe->flags |= DPI_FFLAG_DONE;
+				}
 			} else if (!is_exempt && eleph_bytes > 0 &&
 				   total_bytes >= eleph_bytes) {
-				/* Unclassified elephant flow -> demote & release to HW offload */
 				out_cos = READ_ONCE(dpi_cfg.elephant_cos);
 				out_cos_valid = true;
 				out_src = DPI_SRC_ELEPHANT;
+				out_grp = DPI_AUDIT_GRP_ELEPHANT;
 				finalize_done = true;
 				fe->cos = out_cos;
 				fe->source = out_src;
+				fe->audit_grp = out_grp;
 				fe->flags |= DPI_FFLAG_DONE | DPI_FFLAG_COS_VALID;
 				atomic64_inc(&dpi_st.elephant_hits);
 			} else if (total_pkts >= max_pkts) {
-				/*
-				 * Release interactive/small flows immediately at dpi_max_pkts;
-				 * only hold high-MTU unclassified flows up to elephant_max_pkts
-				 * when elephant detection is active.
-				 */
 				bool hold_for_elephant = (!is_exempt && eleph_bytes > 0 &&
 							  total_pkts < eleph_max_pkts &&
 							  total_bytes >= (u64)total_pkts * 512ULL);
@@ -506,14 +776,25 @@ static unsigned int dpi_forward_hook(void *priv, struct sk_buff *skb,
 					fe->flags |= DPI_FFLAG_DONE;
 				}
 			}
+
+			if (audit_enabled && !fe->audit_logged &&
+			    (res.matched || fe->host[0] ||
+			     out_src == DPI_SRC_ELEPHANT || out_src == DPI_SRC_PPS_GUARD)) {
+				fe->audit_logged = true;
+				emit_audit = true;
+				emit_has_mac = fe->has_mac;
+				if (fe->has_mac)
+					ether_addr_copy(emit_mac, fe->lan_mac);
+				strscpy(emit_host, fe->host, sizeof(emit_host));
+			}
 		} else {
-			/* Fallback if flow table allocation fails under OOM */
 			total_pkts = dpi_ct_total_pkts(ct, 0);
 			total_bytes = dpi_ct_total_bytes(ct, skb->len);
 			if (res.matched) {
-				out_cos = res.cos;
-				out_cos_valid = true;
+				out_cos = (res.cos <= 7) ? res.cos : 255;
+				out_cos_valid = qos_enabled && (res.cos <= 7);
 				out_src = res.source;
+				out_grp = res.audit_grp;
 				out_app = res.app_slot;
 				out_bt = res.is_bt;
 				finalize_done = true;
@@ -528,6 +809,7 @@ static unsigned int dpi_forward_hook(void *priv, struct sk_buff *skb,
 		atomic64_inc(&dpi_st.flows_classified);
 		switch (res.source) {
 		case DPI_SRC_TLS_SNI:	atomic64_inc(&dpi_st.sni_hits); break;
+		case DPI_SRC_QUIC_SNI:	atomic64_inc(&dpi_st.quic_hits); break;
 		case DPI_SRC_HTTP_HOST:	atomic64_inc(&dpi_st.http_hits); break;
 		case DPI_SRC_OAF_BYTES:	atomic64_inc(&dpi_st.oaf_hits); break;
 		case DPI_SRC_BT_DPI:	atomic64_inc(&dpi_st.bt_hits); break;
@@ -536,23 +818,30 @@ static unsigned int dpi_forward_hook(void *priv, struct sk_buff *skb,
 		}
 		if (out_app)
 			dpi_record_app_hit(out_app, total_bytes);
+	} else if (res.host_source == DPI_SRC_QUIC_SNI) {
+		atomic64_inc(&dpi_st.quic_hits);
 	}
+
+	if (emit_audit)
+		dpi_audit_emit(&key, emit_mac, emit_has_mac, out_cos, out_src,
+			       out_grp, out_app, emit_host, total_bytes);
 
 	if (finalize_done || out_cos_valid || is_exempt) {
 		u32 set_bits = 0, clear_bits = 0;
 
 		if (finalize_done)
 			set_bits |= DPI_MARK_DONE;
-		if (out_bt)
+		if (qos_enabled && out_bt)
 			set_bits |= DPI_MARK_BT;
-		if (is_exempt)
+		if (qos_enabled && is_exempt)
 			set_bits |= DPI_MARK_EXEMPT;
 		if (out_cos_valid) {
 			set_bits |= DPI_MARK_COS_VALID | ((u32)(out_cos & 0x7) << DPI_MARK_COS_SHIFT);
 			clear_bits |= DPI_MARK_COS_MASK;
 			skb->priority = out_cos & 0x7;
 		}
-		dpi_ct_mark_update(ct, set_bits, clear_bits);
+		if (set_bits || clear_bits)
+			dpi_ct_mark_update(ct, set_bits, clear_bits);
 	}
 
 	return NF_ACCEPT;
@@ -563,6 +852,12 @@ static const struct nf_hook_ops dpi_nf_hooks[] = {
 		.hook = dpi_forward_hook,
 		.pf = NFPROTO_INET,
 		.hooknum = NF_INET_FORWARD,
+		.priority = NF_IP_PRI_MANGLE + 4,
+	},
+	{
+		.hook = dpi_dns_local_in_hook,
+		.pf = NFPROTO_INET,
+		.hooknum = NF_INET_LOCAL_IN,
 		.priority = NF_IP_PRI_MANGLE + 4,
 	},
 };
@@ -599,20 +894,31 @@ static int __init rtl9617c_dpi_init(void)
 	for (i = 0; i < DPI_FLOW_HASH_BUCKETS; i++)
 		INIT_HLIST_HEAD(&dpi_flow_ht[i]);
 
+	dpi_audit_ring = vzalloc(DPI_AUDIT_RING_SIZE * sizeof(*dpi_audit_ring));
+	if (!dpi_audit_ring)
+		return -ENOMEM;
+
 	ret = dpi_proc_init();
-	if (ret)
+	if (ret) {
+		vfree(dpi_audit_ring);
+		dpi_audit_ring = NULL;
 		return ret;
+	}
 
 	ret = nf_register_net_hooks(&init_net, dpi_nf_hooks, ARRAY_SIZE(dpi_nf_hooks));
 	if (ret) {
 		dpi_proc_exit();
+		vfree(dpi_audit_ring);
+		dpi_audit_ring = NULL;
 		return ret;
 	}
+
+	rtl_fe_register_audit_hook(dpi_fe_audit_lookup);
 
 	INIT_DELAYED_WORK(&dpi_gc_work, dpi_gc_fn);
 	schedule_delayed_work(&dpi_gc_work, msecs_to_jiffies(DPI_GC_INTERVAL_SEC * 1000));
 
-	pr_info("rtl9617c-dpi: first-packet L7 DPI & flow telemetry engine loaded\n");
+	pr_info("rtl9617c-dpi: first-packet L7 DPI, QUIC SNI & POL2 hardware audit engine loaded\n");
 	return 0;
 }
 
@@ -620,6 +926,7 @@ static void __exit rtl9617c_dpi_exit(void)
 {
 	struct dpi_ruleset *old;
 
+	rtl_fe_unregister_audit_hook(dpi_fe_audit_lookup);
 	cancel_delayed_work_sync(&dpi_gc_work);
 	nf_unregister_net_hooks(&init_net, dpi_nf_hooks, ARRAY_SIZE(dpi_nf_hooks));
 	dpi_proc_exit();
@@ -633,6 +940,8 @@ static void __exit rtl9617c_dpi_exit(void)
 	synchronize_rcu();
 	dpi_ruleset_free(old);
 	dpi_clear_all_flows();
+	vfree(dpi_audit_ring);
+	dpi_audit_ring = NULL;
 
 	pr_info("rtl9617c-dpi: unloaded\n");
 }
@@ -642,5 +951,5 @@ module_exit(rtl9617c_dpi_exit);
 
 MODULE_LICENSE("GPL");
 MODULE_AUTHOR("crysister");
-MODULE_DESCRIPTION("RTL9617C first-packet L7 DPI, OAF signature & flow telemetry engine");
-MODULE_VERSION("2.0.0");
+MODULE_DESCRIPTION("RTL9617C first-packet L7 DPI, QUIC SNI, OAF signature & POL2 hardware audit engine");
+MODULE_VERSION("2.1.0");

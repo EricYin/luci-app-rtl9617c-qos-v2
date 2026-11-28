@@ -118,5 +118,16 @@
 		"depends": {
 			"acl": [ "luci-app-rtl9617c-qos-v2" ]
 		}
+	},
+	"admin/network/rtl9617c_audit": {
+		"title": "Hardware Behavior Audit",
+		"order": 63,
+		"action": {
+			"type": "view",
+			"path": "rtl9617c-qos-v2/audit"
+		},
+		"depends": {
+			"acl": [ "luci-app-rtl9617c-qos-v2" ]
+		}
 	}
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 'use strict';
 
-import { readfile, stat } from 'fs';
+import { glob, readfile, stat } from 'fs';
 import * as hw from 'rtl9617c.qos_v2_hw';
 
 /* Re-export full RTL9617C silicon primitives for 100% hardware parity with v1. */
@@ -479,11 +479,201 @@ export function parse_oaf_config(text, default_cos) {
 	return { doms, sigs, apps, warnings };
 };
 
+export const AUDIT_CAT_SLOTS = {
+	mobile_game: 1,
+	pc_game: 2,
+	voice_meeting: 3,
+	remote_desk: 4,
+	education: 5,
+	im_chat: 6,
+	video_live: 7,
+	finance: 8,
+	download_bulk: 9,
+	custom: 10
+};
+
+export const AUDIT_SPECIAL_SLOTS = {
+	bt_dpi: 25,
+	elephant: 26,
+	pps_guard: 27,
+	manual: 28,
+	console_game: 29,
+	classify_custom: 30,
+	other: 31
+};
+
+function norm_audit_label_key(lbl) {
+	let s = trim('' + (lbl ?? ''));
+	if (substr(s, 0, 4) == 'oaf:')
+		return 'oaf_' + substr(s, 4);
+	if (substr(s, 0, 4) == 'app:')
+		return 'app_' + substr(s, 4);
+	return s;
+}
+
+/**
+ * Assign deterministic bidirectional L3TE POL2 hardware audit & app rate-limit groups (1..31):
+ *   1..10 : Built-in 10 App Signature Categories
+ *  11..24 : Rate-limited single apps -> OpenAppFilter (custom_oaf.cfg) -> other single-app rules
+ *  25..28 : Dynamic DPI protections (BT / Elephant / PPS Guard / Manual)
+ *  29..30 : Console Game / Custom Classify
+ *  31     : Unclassified / Other Internet traffic
+ */
+export function build_audit_group_plan(app_sections, catalog, oaf_parsed, dpi_sec, app_limit_sections) {
+	let labels = {};
+	let cat_to_grp = {};
+	let oaf_to_grp = {};
+	let app_to_grp = {};
+	let rates = {};
+
+	let parse_rate = (v) => {
+		let n = parse_uint(v ?? '0', 0, HOSTPOL_RATE_MAX_KBPS);
+		return n != null ? n : 0;
+	};
+	let set_rate = (grp, ul, dl) => {
+		let gk = '' + grp;
+		if (ul > 0 || dl > 0)
+			rates[gk] = { ul_kbps: ul, dl_kbps: dl };
+		else if (exists(rates, gk))
+			delete rates[gk];
+	};
+
+	let cat_names = {
+		mobile_game: 'mobile_game',
+		pc_game: 'pc_game',
+		voice_meeting: 'voice_meeting',
+		remote_desk: 'remote_desk',
+		education: 'education',
+		im_chat: 'im_chat',
+		video_live: 'video_live',
+		finance: 'finance',
+		download_bulk: 'download_bulk',
+		custom: 'custom'
+	};
+	for (let cid in keys(AUDIT_CAT_SLOTS)) {
+		let g = AUDIT_CAT_SLOTS[cid];
+		cat_to_grp[cid] = g;
+		labels['' + g] = cat_names[cid];
+	}
+
+	let next_slot = 11;
+	/* Priority 1: Single-app rules that carry an explicit hardware rate limit */
+	for (let sec in (app_sections || [])) {
+		if (next_slot > 24)
+			break;
+		if (!hw.is_truthy(sec.enabled ?? '1') || sec.match_type != 'app')
+			continue;
+		let ul = parse_rate(sec.ul_kbps);
+		let dl = parse_rate(sec.dl_kbps);
+		if (ul == 0 && dl == 0)
+			continue;
+		let aid = trim('' + (sec.app_id ?? ''));
+		if (aid == '' || exists(app_to_grp, aid))
+			continue;
+		app_to_grp[aid] = next_slot;
+		labels['' + next_slot] = sanitize_token('app:' + aid, 30);
+		next_slot++;
+	}
+	/* Priority 2: OpenAppFilter (custom_oaf.cfg) apps */
+	for (let oa in ((oaf_parsed && oaf_parsed.apps) || [])) {
+		if (next_slot > 24)
+			break;
+		if (!oa || !oa.id || exists(oaf_to_grp, oa.id))
+			continue;
+		oaf_to_grp[oa.id] = next_slot;
+		labels['' + next_slot] = sanitize_token('oaf:' + (oa.name || oa.id), 30);
+		next_slot++;
+	}
+	/* Priority 3: Remaining single-app rules */
+	for (let sec in (app_sections || [])) {
+		if (next_slot > 24)
+			break;
+		if (!hw.is_truthy(sec.enabled ?? '1') || sec.match_type != 'app')
+			continue;
+		let aid = trim('' + (sec.app_id ?? ''));
+		if (aid == '' || exists(app_to_grp, aid))
+			continue;
+		app_to_grp[aid] = next_slot;
+		labels['' + next_slot] = sanitize_token('app:' + aid, 30);
+		next_slot++;
+	}
+
+	labels['25'] = 'bt_dpi';
+	labels['26'] = 'elephant';
+	labels['27'] = 'pps_guard';
+	labels['28'] = 'manual';
+	labels['29'] = 'console_game';
+	labels['30'] = 'classify_custom';
+	labels['31'] = 'other';
+
+	/* Build label -> group lookup for rate resolution */
+	let lbl_to_grp = {};
+	for (let gk in keys(labels))
+		lbl_to_grp[norm_audit_label_key(labels[gk])] = +gk;
+
+	/* Source 1: app_rule UL/DL hardware rate limits */
+	for (let sec in (app_sections || [])) {
+		if (!hw.is_truthy(sec.enabled ?? '1'))
+			continue;
+		let ul = parse_rate(sec.ul_kbps);
+		let dl = parse_rate(sec.dl_kbps);
+		if (ul == 0 && dl == 0)
+			continue;
+		let mtype = sec.match_type == 'app' ? 'app' : 'category';
+		let g = 0;
+		if (mtype == 'app') {
+			let aid = trim('' + (sec.app_id ?? ''));
+			g = app_to_grp[aid] || 0;
+		} else {
+			let cid = trim('' + (sec.category ?? ''));
+			g = cat_to_grp[cid] || 0;
+		}
+		if (g > 0)
+			set_rate(g, ul, dl);
+	}
+
+	/* Source 2: Dynamic DPI engine hardware rate limits (BT/P2P & Elephant) */
+	if (dpi_sec && type(dpi_sec) == 'object') {
+		let bt_ul = parse_rate(dpi_sec.bt_ul_kbps);
+		let bt_dl = parse_rate(dpi_sec.bt_dl_kbps);
+		if (bt_ul > 0 || bt_dl > 0)
+			set_rate(25, bt_ul, bt_dl);
+		let el_ul = parse_rate(dpi_sec.elephant_ul_kbps);
+		let el_dl = parse_rate(dpi_sec.elephant_dl_kbps);
+		if (el_ul > 0 || el_dl > 0)
+			set_rate(26, el_ul, el_dl);
+	}
+
+	/* Source 3: Explicit UCI app_limit overrides (OAF apps, Audit quick limits, etc.) */
+	for (let lsec in (app_limit_sections || [])) {
+		if (!hw.is_truthy(lsec.enabled ?? '1'))
+			continue;
+		let lk = norm_audit_label_key(lsec.label);
+		if (lk == '' || !exists(lbl_to_grp, lk))
+			continue;
+		let ul = parse_rate(lsec.ul_kbps);
+		let dl = parse_rate(lsec.dl_kbps);
+		if (ul > 0 || dl > 0)
+			set_rate(lbl_to_grp[lk], ul, dl);
+	}
+
+	return {
+		labels,
+		cat_to_grp,
+		oaf_to_grp,
+		app_to_grp,
+		rates,
+		has_rate_limits: length(keys(rates)) > 0
+	};
+};
+
 /**
  * Compile both UCI app_rules (from catalog) + custom_oaf.cfg + exempt IPs
  * into a transactional /proc/rtl9617c_dpi/rules payload.
+ * When audit_enabled is true and QoS enabled is false, loads the full catalog +
+ * OAF dictionary with audit_grp tags for passive hardware behavior auditing.
  */
-export function build_dpi_rules_payload(enabled, app_sections, catalog, oaf_text, exempt_ips) {
+export function build_dpi_rules_payload(enabled, app_sections, catalog, oaf_text, exempt_ips, audit_enabled, dpi_sec, app_limit_sections) {
 	let lines = ['begin'];
 	let warnings = [];
 	let dom_seen = {};
@@ -491,9 +681,17 @@ export function build_dpi_rules_payload(enabled, app_sections, catalog, oaf_text
 	let sig_count = 0;
 	let exempt_count = 0;
 
-	if (!enabled) {
+	let eff_app_secs = enabled ? app_sections : [];
+	let eff_dpi_sec = enabled ? dpi_sec : null;
+	let has_explicit_limits = length(app_limit_sections || []) > 0;
+
+	if (!enabled && !audit_enabled && !has_explicit_limits) {
 		push(lines, 'commit');
-		return { payload: join('\n', lines) + '\n', dom_count: 0, sig_count: 0, exempt_count: 0, warnings };
+		return {
+			payload: join('\n', lines) + '\n',
+			dom_count: 0, sig_count: 0, exempt_count: 0, warnings,
+			audit_plan: build_audit_group_plan([], null, null, null, [])
+		};
 	}
 
 	/* 1. Native OAF custom rules take highest priority for domains & byte offsets */
@@ -501,50 +699,83 @@ export function build_dpi_rules_payload(enabled, app_sections, catalog, oaf_text
 	for (let w in oaf.warnings)
 		push(warnings, w);
 
+	if (catalog == null)
+		catalog = hw.load_app_catalog();
+	let audit_plan = build_audit_group_plan(eff_app_secs, catalog, oaf, eff_dpi_sec, app_limit_sections);
+
 	for (let d in oaf.doms) {
 		if (dom_count >= 4000 || exists(dom_seen, d.domain))
 			continue;
 		dom_seen[d.domain] = true;
-		push(lines, `dom ${d.cos} ${d.app_id} ${d.app_name} ${d.domain}`);
+		let grp = audit_plan.oaf_to_grp[d.app_id] || 0;
+		let line = `dom ${d.cos} ${d.app_id} ${d.app_name} ${d.domain}` + (grp > 0 ? ` ${grp}` : '');
+		push(lines, line);
 		dom_count++;
 	}
 	for (let s in oaf.sigs) {
 		if (sig_count >= 500)
 			break;
-		push(lines, `sig ${s.cos} ${s.app_id} ${s.app_name} ${s.proto} ${s.pmin} ${s.pmax} ${s.min_len} ${s.max_len} ${s.bytes} ${s.lit_hex}`);
+		let grp = audit_plan.oaf_to_grp[s.app_id] || 0;
+		let line = `sig ${s.cos} ${s.app_id} ${s.app_name} ${s.proto} ${s.pmin} ${s.pmax} ${s.min_len} ${s.max_len} ${s.bytes} ${s.lit_hex}` + (grp > 0 ? ` ${grp}` : '');
+		push(lines, line);
 		sig_count++;
 	}
 
-	/* 2. Active UCI app_rule entries feed TLS SNI / HTTP Host kernel dictionary */
-	if (catalog == null)
-		catalog = hw.load_app_catalog();
-	for (let sec in (app_sections || [])) {
-		if (!hw.is_truthy(sec.enabled ?? '1'))
-			continue;
-		let cos = hw.parse_uint(sec.cos, 0, COS_MAX);
-		if (cos == null)
-			continue;
-		let mtype = sec.match_type == 'app' ? 'app' : 'category';
-		let matched = [];
-		if (mtype == 'app') {
-			let aid = trim('' + (sec.app_id ?? ''));
-			if (aid != '' && exists(catalog.by_id, aid))
-				push(matched, catalog.by_id[aid]);
-		} else {
-			let cid = trim('' + (sec.category ?? ''));
-			if (cid != '' && exists(catalog.by_cat, cid))
-				matched = catalog.by_cat[cid];
-		}
+	/* 2. Active UCI app_rule entries feed TLS/QUIC SNI / HTTP Host kernel dictionary */
+	let active_app_ids = {};
+	if (enabled) {
+		for (let sec in (app_sections || [])) {
+			if (!hw.is_truthy(sec.enabled ?? '1'))
+				continue;
+			let cos = hw.parse_uint(sec.cos, 0, COS_MAX);
+			if (cos == null)
+				continue;
+			let mtype = sec.match_type == 'app' ? 'app' : 'category';
+			let matched = [];
+			if (mtype == 'app') {
+				let aid = trim('' + (sec.app_id ?? ''));
+				if (aid != '' && exists(catalog.by_id, aid))
+					push(matched, catalog.by_id[aid]);
+			} else {
+				let cid = trim('' + (sec.category ?? ''));
+				if (cid != '' && exists(catalog.by_cat, cid))
+					matched = catalog.by_cat[cid];
+			}
 
-		for (let app in matched) {
+			for (let app in matched) {
+				active_app_ids[app.id] = true;
+				let aid = sanitize_token('cat_' + app.id, 30);
+				let aname = sanitize_app_name(app.name || app.id, 44);
+				let grp = audit_plan.app_to_grp[app.id] || audit_plan.cat_to_grp[app.cat] || 10;
+				for (let dom in (app.domains || [])) {
+					let nd = hw.normalize_domain(dom);
+					if (nd == null || exists(dom_seen, nd) || dom_count >= 4000)
+						continue;
+					dom_seen[nd] = true;
+					push(lines, `dom ${cos} ${aid} ${aname} ${nd} ${grp}`);
+					dom_count++;
+				}
+			}
+		}
+	}
+
+	/* 2b. When hardware behavior audit is enabled, also feed remaining catalog apps
+	 *     with default_cos (2) so every major app/category is accurately audited
+	 *     even if not added to a QoS priority rule!
+	 */
+	if (audit_enabled && catalog && catalog.apps) {
+		for (let app in catalog.apps) {
+			if (exists(active_app_ids, app.id))
+				continue;
 			let aid = sanitize_token('cat_' + app.id, 30);
 			let aname = sanitize_app_name(app.name || app.id, 44);
+			let grp = audit_plan.cat_to_grp[app.cat] || 10;
 			for (let dom in (app.domains || [])) {
 				let nd = hw.normalize_domain(dom);
 				if (nd == null || exists(dom_seen, nd) || dom_count >= 4000)
 					continue;
 				dom_seen[nd] = true;
-				push(lines, `dom ${cos} ${aid} ${aname} ${nd}`);
+				push(lines, `dom 255 ${aid} ${aname} ${nd} ${grp}`);
 				dom_count++;
 			}
 		}
@@ -571,7 +802,8 @@ export function build_dpi_rules_payload(enabled, app_sections, catalog, oaf_text
 		dom_count,
 		sig_count,
 		exempt_count,
-		warnings
+		warnings,
+		audit_plan
 	};
 };
 
@@ -880,7 +1112,8 @@ export function parse_dpi_apps(text) {
 			cos: +f[3],
 			source: f[4],
 			hits: +f[5],
-			bytes: +f[6]
+			bytes: +f[6],
+			audit_grp: length(f) >= 8 ? +f[7] : 0
 		});
 	}
 	sort(items, (a, b) => b.hits != a.hits ? (b.hits - a.hits) : (b.bytes - a.bytes));
@@ -953,7 +1186,7 @@ export function parse_conntrack_lines(ct_text, dpi_map, ip_to_mac, limit) {
 
 		for (let i = 5; i < length(parts); i++) {
 			let tok = parts[i];
-			if (tok == '[OFFLOAD]') { offloaded = true; continue; }
+			if (tok == '[OFFLOAD]' || tok == '[HW_OFFLOAD]') { offloaded = true; continue; }
 			if (substr(tok, 0, 4) == 'src=') {
 				if (seen_src == 0) src1 = substr(tok, 4);
 				seen_src++;
@@ -1309,6 +1542,23 @@ export function build_rule_hits_detail(req, ctx) {
 	let nft_packets = 0;
 	let nft_bytes = 0;
 	let apps_total = 0;
+	let audit_mib = ctx.audit_mib || null;
+	let hw_ul_bytes = 0;
+	let hw_dl_bytes = 0;
+	let hw_pkts = 0;
+	let hw_seen_grps = {};
+
+	let add_hw_grp = (g_idx) => {
+		if (!audit_mib || !audit_mib.available || !g_idx || exists(hw_seen_grps, '' + g_idx))
+			return;
+		let rec = (audit_mib.by_grp || {})['' + g_idx];
+		if (!rec)
+			return;
+		hw_seen_grps['' + g_idx] = true;
+		hw_ul_bytes += rec.ul_bytes || 0;
+		hw_dl_bytes += rec.dl_bytes || 0;
+		hw_pkts += rec.total_pkts || 0;
+	};
 
 	let push_nft_key = (k) => {
 		for (let r in (nft_by_key[k] || [])) {
@@ -1346,6 +1596,8 @@ export function build_rule_hits_detail(req, ctx) {
 
 		for (let a in dpi_apps) {
 			if (a.cos != c) continue;
+			if (a.audit_grp > 0)
+				add_hw_grp(a.audit_grp);
 			let is_oaf = substr(a.app_id, 0, 4) == 'oaf_';
 			let is_cat = substr(a.app_id, 0, 4) == 'cat_';
 			let raw_id = (is_cat || is_oaf) ? substr(a.app_id, 4) : a.app_id;
@@ -1397,6 +1649,8 @@ export function build_rule_hits_detail(req, ctx) {
 			let ap = catalog.by_id[sec.app_id || ''];
 			title = ap ? ap.name : (sec.app_id || id);
 			if (ap) push(target_apps, ap);
+			let lbl_rec = audit_mib && audit_mib.by_label ? audit_mib.by_label[sanitize_token('app_' + (sec.app_id || ''), 30)] : null;
+			if (lbl_rec) add_hw_grp(lbl_rec.grp);
 		} else {
 			let cat_id = sec.category || '';
 			title = cat_id;
@@ -1404,6 +1658,8 @@ export function build_rule_hits_detail(req, ctx) {
 				if (cobj.id == cat_id) { title = cobj.name || cat_id; break; }
 			}
 			target_apps = catalog.by_cat[cat_id] || [];
+			if (AUDIT_CAT_SLOTS[cat_id])
+				add_hw_grp(AUDIT_CAT_SLOTS[cat_id]);
 		}
 		apps_total = length(target_apps);
 
@@ -1558,6 +1814,12 @@ export function build_rule_hits_detail(req, ctx) {
 		catalog_apps = length(cat_rows) > 140 ? slice(cat_rows, 0, 140) : cat_rows;
 	} else if (kind == 'oaf') {
 		title = 'OpenAppFilter (feature.cfg)';
+		if (audit_mib && audit_mib.groups) {
+			for (let g in audit_mib.groups) {
+				if (substr(g.label || '', 0, 4) == 'oaf_' || substr(g.label || '', 0, 4) == 'oaf:')
+					add_hw_grp(g.grp);
+			}
+		}
 		apps_total = length(oaf_parsed.apps || []);
 		let seen_oaf = {};
 		for (let oa in (oaf_parsed.apps || [])) {
@@ -1614,6 +1876,10 @@ export function build_rule_hits_detail(req, ctx) {
 		}
 	} else if (kind == 'dpi_dynamic') {
 		title = 'Dynamic DPI Protection';
+		add_hw_grp(AUDIT_SPECIAL_SLOTS.bt_dpi);
+		add_hw_grp(AUDIT_SPECIAL_SLOTS.elephant);
+		add_hw_grp(AUDIT_SPECIAL_SLOTS.pps_guard);
+		add_hw_grp(AUDIT_SPECIAL_SLOTS.manual);
 		for (let c = 7; c >= 0; c--)
 			push_nft_key('__dpi_q' + c);
 
@@ -1730,6 +1996,11 @@ export function build_rule_hits_detail(req, ctx) {
 			dpi_apps_total: apps_total,
 			nft_packets,
 			nft_bytes,
+			hw_available: !!(audit_mib && audit_mib.available && audit_mib.enabled),
+			hw_ul_bytes,
+			hw_dl_bytes,
+			hw_total_bytes: hw_ul_bytes + hw_dl_bytes,
+			hw_pkts,
 			set_v4_total: set_elems ? (set_elems.v4_total || 0) : 0,
 			set_v6_total: set_elems ? (set_elems.v6_total || 0) : 0,
 			flows_total,
@@ -1740,5 +2011,711 @@ export function build_rule_hits_detail(req, ctx) {
 		flows: matched_flows,
 		nft_rules,
 		set_elems
+	};
+};
+
+/**
+ * Parse /sys/kernel/debug/rtl9617c_te/audit (L3TE POL2 64-slot hardware MIBs).
+ */
+export function parse_audit_mib(text) {
+	if (text == null || text == '')
+		return {
+			available: false, enabled: false, rate_limited: 0, rate_limited_groups: 0,
+			groups: [], by_grp: {}, by_label: {},
+			total_ul_bytes: 0, total_dl_bytes: 0, total_bytes: 0, total_pkts: 0, total_drop_pkts: 0
+		};
+
+	let out = {
+		available: true,
+		enabled: false,
+		group64: false,
+		policer_ready: false,
+		pm_ready: false,
+		pol2_cfg: false,
+		pol1_dummy: false,
+		rate_limited: 0,
+		rate_limited_groups: 0,
+		groups: [],
+		by_grp: {},
+		by_label: {},
+		total_ul_bytes: 0,
+		total_dl_bytes: 0,
+		total_bytes: 0,
+		total_pkts: 0,
+		total_drop_pkts: 0
+	};
+
+	for (let line in split(text, '\n')) {
+		let s = trim(line);
+		if (s == '')
+			continue;
+		if (substr(s, 0, 14) == 'audit_enabled=') {
+			for (let tok in split(s, /\s+/)) {
+				let kv = split(tok, '=');
+				if (length(kv) != 2) continue;
+				if (kv[0] == 'audit_enabled') out.enabled = (kv[1] == '1');
+				else if (kv[0] == 'group64') out.group64 = (kv[1] == '1');
+				else if (kv[0] == 'policer_ready') out.policer_ready = (kv[1] == '1');
+				else if (kv[0] == 'pm_ready') out.pm_ready = (kv[1] == '1');
+				else if (kv[0] == 'pol2_cfg') out.pol2_cfg = (kv[1] == '1');
+				else if (kv[0] == 'pol1_dummy') out.pol1_dummy = (kv[1] == '1');
+				else if (kv[0] == 'rate_limited') out.rate_limited = +kv[1];
+			}
+			continue;
+		}
+		if (substr(s, 0, 4) != 'grp=')
+			continue;
+		let rec = {
+			grp: 0, pol2_ul: 0, pol2_dl: 0,
+			ul_pkts: 0, ul_bytes: 0, dl_pkts: 0, dl_bytes: 0,
+			ul_kbps: 0, dl_kbps: 0, ul_drop: 0, dl_drop: 0,
+			label: ''
+		};
+		for (let tok in split(s, /\s+/)) {
+			let eq = index(tok, '=');
+			if (eq <= 0) continue;
+			let k = substr(tok, 0, eq);
+			let v = substr(tok, eq + 1);
+			if (k == 'grp') rec.grp = +v;
+			else if (k == 'pol2_ul') rec.pol2_ul = +v;
+			else if (k == 'pol2_dl') rec.pol2_dl = +v;
+			else if (k == 'ul_pkts') rec.ul_pkts = +v;
+			else if (k == 'ul_bytes') rec.ul_bytes = +v;
+			else if (k == 'dl_pkts') rec.dl_pkts = +v;
+			else if (k == 'dl_bytes') rec.dl_bytes = +v;
+			else if (k == 'ul_kbps') rec.ul_kbps = +v;
+			else if (k == 'dl_kbps') rec.dl_kbps = +v;
+			else if (k == 'ul_drop') rec.ul_drop = +v;
+			else if (k == 'dl_drop') rec.dl_drop = +v;
+			else if (k == 'label') rec.label = (v == '-' ? '' : v);
+		}
+		if (rec.grp <= 0)
+			continue;
+		rec.total_bytes = rec.ul_bytes + rec.dl_bytes;
+		rec.total_pkts = rec.ul_pkts + rec.dl_pkts;
+		rec.drop_pkts = rec.ul_drop + rec.dl_drop;
+		out.total_ul_bytes += rec.ul_bytes;
+		out.total_dl_bytes += rec.dl_bytes;
+		out.total_bytes += rec.total_bytes;
+		out.total_pkts += rec.total_pkts;
+		out.total_drop_pkts += rec.drop_pkts;
+		if (rec.ul_kbps > 0 || rec.dl_kbps > 0)
+			out.rate_limited_groups++;
+		push(out.groups, rec);
+		out.by_grp['' + rec.grp] = rec;
+		if (rec.label != '')
+			out.by_label[rec.label] = rec;
+	}
+	if (out.rate_limited == 0 && out.rate_limited_groups > 0)
+		out.rate_limited = out.rate_limited_groups;
+	sort(out.groups, (a, b) => b.total_bytes != a.total_bytes ? (b.total_bytes - a.total_bytes) : (a.grp - b.grp));
+	return out;
+};
+
+/**
+ * Parse /proc/rtl9617c_dpi/audit_log (newest-first tab-separated kernel ring).
+ */
+export function parse_audit_log(text, limit) {
+	let items = [];
+	let max_n = limit || 4096;
+	if (text == null || text == '')
+		return items;
+
+	for (let line in split(text, '\n')) {
+		if (length(items) >= max_n)
+			break;
+		let s = trim(line);
+		if (s == '')
+			continue;
+		let f = split(s, '\t');
+		if (length(f) < 16)
+			continue;
+		push(items, {
+			seq: +f[0],
+			ts: +f[1],
+			family: +f[2],
+			proto: +f[3],
+			src: f[4],
+			sport: +f[5],
+			dst: f[6],
+			dport: +f[7],
+			mac: f[8] == '-' ? '' : lc(f[8]),
+			cos: +f[9],
+			source: f[10],
+			audit_grp: +f[11],
+			app_id: f[12] == '-' ? '' : f[12],
+			app_name: f[13] == '-' ? '' : f[13],
+			host: f[14] == '-' ? '' : f[14],
+			bytes: +f[15]
+		});
+	}
+	return items;
+};
+
+/**
+ * Filter & paginate kernel audit events while keeping ubus responses well under 48 KB.
+ */
+export function filter_audit_events(events, opts) {
+	opts = opts || {};
+	let q = lc(trim('' + (opts.q ?? '')));
+	let dev = lc(trim('' + (opts.device ?? '')));
+	let grp = opts.grp != null ? +opts.grp : 0;
+	let src_f = trim('' + (opts.source ?? ''));
+	let since_ts = opts.since_ts != null ? +opts.since_ts : 0;
+	let until_ts = opts.until_ts != null ? +opts.until_ts : 0;
+	let lim = parse_uint(opts.limit ?? '150', 10, 250) ?? 150;
+	let off = parse_uint(opts.offset ?? '0', 0, 4096) ?? 0;
+	let ip_to_mac = opts.ip_to_mac || null;
+	let dev_names = opts.dev_names || null;
+
+	let matched = [];
+	for (let e in (events || [])) {
+		if (since_ts > 0 && e.ts < since_ts)
+			continue;
+		if (until_ts > 0 && e.ts > until_ts)
+			continue;
+		if (grp > 0 && e.audit_grp != grp)
+			continue;
+		if (src_f != '' && e.source != src_f)
+			continue;
+		let emac = lc(e.mac || (ip_to_mac && ip_to_mac[e.src]) || '');
+		if (dev != '') {
+			if (emac != dev && lc(e.src || '') != dev)
+				continue;
+		}
+		if (q != '') {
+			let drec = dev_names && ((emac != '' && dev_names[emac]) || (e.src != '' && dev_names[e.src]));
+			let dname = drec ? (drec.name || '') : '';
+			let hay = lc(`${e.src} ${e.dst} ${emac} ${dname} ${e.host} ${e.app_name} ${e.app_id} ${e.source} ${e.dport}`);
+			if (index(hay, q) < 0)
+				continue;
+		}
+		push(matched, e);
+	}
+	let total = length(matched);
+	let page = off < total ? slice(matched, off, off + lim) : [];
+	return { total, items: page };
+};
+
+export const DEVICE_DOMAIN_FINGERPRINTS = [
+	/* Smart Home / IoT / Appliances (high specificity first) */
+	{ pat: 'narwaltech.com', name: 'Narwal Vacuum', prio: 100 },
+	{ pat: 'roborock.com', name: 'Roborock Vacuum', prio: 100 },
+	{ pat: 'ecovacs.com', name: 'Ecovacs Vacuum', prio: 100 },
+	{ pat: 'ecovacs.cn', name: 'Ecovacs Vacuum', prio: 100 },
+	{ pat: 'dreame.tech', name: 'Dreame Vacuum', prio: 100 },
+	{ pat: 'mina.mi.com', name: 'XiaoAi Speaker', prio: 95 },
+	{ pat: 'xiaomixiaoai.com', name: 'XiaoAi Device', prio: 92 },
+	{ pat: 'miwifi.com', name: 'Xiaomi Router/AP', prio: 92 },
+	{ pat: 'tv.mi.com', name: 'Xiaomi TV', prio: 95 },
+	{ pat: 'mitv.com', name: 'Xiaomi TV', prio: 95 },
+	{ pat: 'miot-spec.org', name: 'Mi Home IoT', prio: 88 },
+	{ pat: 'smarthome.iot.mi.com', name: 'Mi Home IoT', prio: 88 },
+	{ pat: 'io.mi.com', name: 'Mi Home IoT', prio: 88 },
+	{ pat: 'api.mi-img.com', name: 'Mi Home IoT', prio: 84 },
+	{ pat: 'aqara.com', name: 'Aqara Smart Home', prio: 92 },
+	{ pat: 'lumiunited.com', name: 'Aqara Smart Home', prio: 92 },
+	{ pat: 'yeelight.com', name: 'Yeelight Lamp', prio: 92 },
+	{ pat: 'tuyacn.com', name: 'Tuya Smart IoT', prio: 90 },
+	{ pat: 'tuyaus.com', name: 'Tuya Smart IoT', prio: 90 },
+	{ pat: 'ezvizlife.com', name: 'EZVIZ Camera', prio: 94 },
+	{ pat: 'ys7.com', name: 'EZVIZ Camera', prio: 94 },
+	{ pat: 'tplinkcloud.com', name: 'TP-Link Device', prio: 90 },
+	{ pat: 'haier.net', name: 'Haier Appliance', prio: 90 },
+	{ pat: 'msmartlife.com', name: 'Midea Appliance', prio: 90 },
+	{ pat: 'gree.com', name: 'Gree Appliance', prio: 90 },
+	/* NAS / Homelab / Game Consoles */
+	{ pat: 'ugnas.com', name: 'UGREEN NAS', prio: 98 },
+	{ pat: 'synology.com', name: 'Synology NAS', prio: 98 },
+	{ pat: 'quickconnect.to', name: 'Synology NAS', prio: 98 },
+	{ pat: 'myqnapcloud.com', name: 'QNAP NAS', prio: 98 },
+	{ pat: 'fnnas.com', name: 'fnOS NAS', prio: 98 },
+	{ pat: 'fnos.net', name: 'fnOS NAS', prio: 98 },
+	{ pat: 'zspace.cn', name: 'ZSpace NAS', prio: 98 },
+	{ pat: 'playstation.net', name: 'PlayStation Console', prio: 96 },
+	{ pat: 'nintendo.net', name: 'Nintendo Switch', prio: 96 },
+	{ pat: 'xboxlive.com', name: 'Xbox Console', prio: 96 },
+	/* Mobile Phones / Tablets / Desktop OS */
+	{ pat: 'vivo.com.cn', name: 'vivo Phone', prio: 82 },
+	{ pat: 'vivoglobal.com', name: 'vivo Phone', prio: 82 },
+	{ pat: 'heytapmobi.com', name: 'OPPO/OnePlus Phone', prio: 82 },
+	{ pat: 'oppomobile.com', name: 'OPPO/OnePlus Phone', prio: 82 },
+	{ pat: 'coloros.com', name: 'OPPO/OnePlus Phone', prio: 82 },
+	{ pat: 'hicloud.com', name: 'Huawei Device', prio: 82 },
+	{ pat: 'dbankcloud.cn', name: 'Huawei Device', prio: 82 },
+	{ pat: 'hihonorcloud.com', name: 'Honor Device', prio: 82 },
+	{ pat: 'samsungcloud.com', name: 'Samsung Device', prio: 82 },
+	{ pat: 'xiaomi.com', name: 'Xiaomi Device', prio: 72 },
+	{ pat: 'miui.com', name: 'Xiaomi Phone', prio: 80 },
+	{ pat: 'icloud.com.cn', name: 'Apple Device', prio: 78 },
+	{ pat: 'icloud.com', name: 'Apple Device', prio: 78 },
+	{ pat: 'push.apple.com', name: 'Apple Device', prio: 78 },
+	{ pat: 'activity.windows.com', name: 'Windows PC', prio: 76 },
+	{ pat: 'windowsupdate.com', name: 'Windows PC', prio: 76 },
+	{ pat: 'msftconnecttest.com', name: 'Windows PC', prio: 74 }
+];
+
+export const MAC_OUI_VENDORS = {
+	'b4:96:91': 'Intel Host',
+	'6c:1f:f7': 'UGREEN Device',
+	'80:9d:65': 'Narwal Smart Device',
+	'54:ef:44': 'Aqara Smart Home',
+	'8c:d0:b2': 'Xiaomi Device',
+	'78:df:72': 'Xiaomi Device',
+	'4c:c6:4c': 'Xiaomi Device',
+	'90:fb:5d': 'Xiaomi Device',
+	'd4:f0:ea': 'Xiaomi Device',
+	'64:cc:2e': 'Xiaomi Device',
+	'7c:49:eb': 'Xiaomi Device',
+	'34:ce:00': 'Xiaomi Device',
+	'3c:3b:ad': 'TP-Link Device',
+	'b8:50:d8': 'Smart IoT Device',
+	'28:6c:07': 'Xiaomi Device',
+	'00:11:32': 'Synology NAS',
+	'24:5e:be': 'QNAP NAS',
+	'dc:a6:32': 'Raspberry Pi',
+	'b8:27:eb': 'Raspberry Pi',
+	'e4:5f:01': 'Raspberry Pi',
+	'a4:c3:f0': 'Intel Host',
+	'f8:e4:3b': 'ASIX USB NIC',
+	'00:e0:4c': 'Realtek Host',
+	'4c:ed:fb': 'ASUS Device',
+	'ac:9e:17': 'ASUS Device',
+	'f0:18:98': 'Apple Device',
+	'a4:83:e7': 'Apple Device',
+	'3c:22:fb': 'Apple Device',
+	'bc:d0:74': 'Apple Device',
+	'c8:5c:cc': 'Smart Client',
+	'cc:4d:75': 'Smart Client'
+};
+
+function short_ip_suffix(ip) {
+	if (!ip || index(ip, '.') < 0)
+		return '';
+	let p = split(ip, '.');
+	return length(p) == 4 ? ('.' + p[3]) : '';
+}
+
+function is_ipv4_str(ip) {
+	return ip != null && index(ip, '.') > 0 && index(ip, ':') < 0;
+}
+
+function is_bare_addr_label(s) {
+	if (!s || s == '')
+		return true;
+	let t = lc(trim(s));
+	if (t == '' || t == '*' || t == '-')
+		return true;
+	if (match(t, /^([0-9]{1,3}\.){3}[0-9]{1,3}$/) != null)
+		return true;
+	if (match(t, /^([0-9a-f]{2}[:-]){5}[0-9a-f]{2}$/) != null)
+		return true;
+	if (index(t, ':') >= 0 && match(t, /^[0-9a-f:]+$/) != null)
+		return true;
+	return false;
+}
+
+/**
+ * Resolve the best human-readable name for a LAN device using 5-tier priority:
+ *   1. User custom alias (audit_device / HostPol / Console UCI)
+ *   2. Router DHCP / static lease / hosts hostname
+ *   3. Observed SNI/HTTP domain behavior fingerprint
+ *   4. MAC OUI vendor / randomized-MAC hint
+ *   5. Clean IPv4 fallback
+ */
+export function resolve_device_identity(mac, ip, hosts_counts, known) {
+	let m = mac ? lc(trim(mac)) : '';
+	let ipv4 = is_ipv4_str(ip) ? ip : '';
+	if (ipv4 == '' && known && known.mac_to_ipv4 && m != '' && known.mac_to_ipv4[m])
+		ipv4 = known.mac_to_ipv4[m];
+
+	let disp_ip = ipv4 != '' ? ipv4 : (ip || '');
+	let suf = short_ip_suffix(ipv4);
+
+	/* Tier 1: Custom Alias (ignore auto-populated bare IP/MAC strings) */
+	if (known && known.aliases) {
+		let al = (m != '' && known.aliases[m]) ||
+			(ipv4 != '' && known.aliases[ipv4]) ||
+			(disp_ip != '' && known.aliases[disp_ip]);
+		if (al && !is_bare_addr_label(al))
+			return { name: trim(al), label: '', suffix: '', source: 'alias', ipv4, ip: disp_ip };
+	}
+
+	/* Tier 2: DHCP / Static Lease / Hosts */
+	if (known && known.dhcp_names) {
+		let dn = (m != '' && known.dhcp_names[m]) ||
+			(ipv4 != '' && known.dhcp_names[ipv4]) ||
+			(disp_ip != '' && known.dhcp_names[disp_ip]);
+		if (dn && !is_bare_addr_label(dn))
+			return { name: trim(dn), label: '', suffix: '', source: 'dhcp', ipv4, ip: disp_ip };
+	}
+
+	/* Tier 3: Behavior Domain Fingerprint */
+	if (hosts_counts && type(hosts_counts) == 'object') {
+		let best_name = '', best_score = 0;
+		for (let h in keys(hosts_counts)) {
+			let hl = lc(h);
+			let cnt = +(hosts_counts[h] || 1);
+			let bonus = cnt < 50 ? cnt : 50;
+			for (let fp in DEVICE_DOMAIN_FINGERPRINTS) {
+				if (domain_matches_suffix(hl, fp.pat)) {
+					let score = fp.prio * 100 + bonus;
+					if (score > best_score) {
+						best_score = score;
+						best_name = fp.name;
+					}
+					break;
+				}
+			}
+		}
+		if (best_name != '')
+			return {
+				name: suf != '' ? `${best_name} (${suf})` : best_name,
+				label: best_name,
+				suffix: suf,
+				source: 'fingerprint',
+				ipv4,
+				ip: disp_ip
+			};
+	}
+
+	/* Tier 4: MAC OUI Vendor */
+	if (m != '' && length(m) >= 8) {
+		let oui = substr(m, 0, 8);
+		if (exists(MAC_OUI_VENDORS, oui)) {
+			let vn = MAC_OUI_VENDORS[oui];
+			return {
+				name: suf != '' ? `${vn} (${suf})` : vn,
+				label: vn,
+				suffix: suf,
+				source: 'oui',
+				ipv4,
+				ip: disp_ip
+			};
+		}
+		let b0 = hex(substr(m, 0, 2));
+		if ((b0 & 0x02) != 0 && suf != '')
+			return {
+				name: `Mobile Device (${suf})`,
+				label: 'Mobile Device',
+				suffix: suf,
+				source: 'oui',
+				ipv4,
+				ip: disp_ip
+			};
+	}
+
+	/* Tier 5: IP fallback */
+	return { name: disp_ip || m || 'unknown', label: '', suffix: '', source: 'ip', ipv4, ip: disp_ip };
+};
+
+/**
+ * Aggregate per-LAN-device behavior profiles from audit events + HostPol hardware counters.
+ */
+export function build_audit_device_profiles(events, hostpol_items, ip_to_mac, known_names) {
+	let by_dev = {};
+	let hp_by_mac = {};
+	for (let h in (hostpol_items || [])) {
+		if (h && h.mac)
+			hp_by_mac[lc(h.mac)] = h;
+	}
+
+	for (let e in (events || [])) {
+		let mac = e.mac || (ip_to_mac && ip_to_mac[e.src]) || '';
+		let key = mac != '' ? mac : (e.src || 'unknown');
+		if (!exists(by_dev, key)) {
+			by_dev[key] = {
+				key,
+				mac,
+				ip: e.src || '',
+				ipv4: is_ipv4_str(e.src) ? e.src : '',
+				events: 0,
+				last_ts: 0,
+				apps: {},
+				hosts: {},
+				grps: {}
+			};
+		}
+		let d = by_dev[key];
+		d.events++;
+		if (e.ts > d.last_ts) d.last_ts = e.ts;
+		if (d.ipv4 == '' && is_ipv4_str(e.src)) d.ipv4 = e.src;
+		if (d.ip == '' && e.src) d.ip = e.src;
+		if (e.app_name != '')
+			d.apps[e.app_name] = (d.apps[e.app_name] || 0) + 1;
+		if (e.host != '')
+			d.hosts[e.host] = (d.hosts[e.host] || 0) + 1;
+		if (e.audit_grp > 0)
+			d.grps['' + e.audit_grp] = (d.grps['' + e.audit_grp] || 0) + 1;
+	}
+
+	/* Ensure monitored HostPol devices also appear even with 0 recent events */
+	for (let mac in keys(hp_by_mac)) {
+		if (!exists(by_dev, mac)) {
+			by_dev[mac] = {
+				key: mac,
+				mac,
+				ip: '',
+				ipv4: '',
+				events: 0,
+				last_ts: 0,
+				apps: {},
+				hosts: {},
+				grps: {}
+			};
+		}
+	}
+
+	let top_n = (m, n) => {
+		let arr = [];
+		for (let k in keys(m))
+			push(arr, { name: k, count: m[k] });
+		sort(arr, (a, b) => b.count != a.count ? (b.count - a.count) : (a.name < b.name ? -1 : 1));
+		return length(arr) > n ? slice(arr, 0, n) : arr;
+	};
+
+	let list = [];
+	for (let k in keys(by_dev)) {
+		let d = by_dev[k];
+		let hp = d.mac != '' ? hp_by_mac[d.mac] : null;
+		let ident = resolve_device_identity(d.mac, d.ipv4 || d.ip, d.hosts, known_names);
+		push(list, {
+			key: d.key,
+			mac: d.mac,
+			ip: ident.ip || d.ip,
+			ipv4: ident.ipv4,
+			display_name: ident.name,
+			name_label: ident.label,
+			name_suffix: ident.suffix,
+			name_source: ident.source,
+			events: d.events,
+			last_ts: d.last_ts,
+			hw_monitored: hp != null,
+			hw_ul_bytes: hp ? (hp.rx_bytes || 0) : 0,
+			hw_dl_bytes: hp ? (hp.tx_bytes || 0) : 0,
+			top_apps: top_n(d.apps, 5),
+			top_hosts: top_n(d.hosts, 5)
+		});
+	}
+	sort(list, (a, b) => {
+		if (b.events != a.events) return b.events - a.events;
+		return (b.hw_ul_bytes + b.hw_dl_bytes) - (a.hw_ul_bytes + a.hw_dl_bytes);
+	});
+	return length(list) > 64 ? slice(list, 0, 64) : list;
+};
+
+/**
+ * Hardware-adaptive USB storage discovery:
+ *   - has_usb_host: true if the board exposes USB host controllers (/sys/bus/usb/devices/usb*)
+ *   - mounts: writable mounted external USB/block filesystems (never internal flash /overlay)
+ */
+export function discover_usb_storage() {
+	let usb_hosts = glob('/sys/bus/usb/devices/usb*') || [];
+	let has_usb_host = length(usb_hosts) > 0;
+	let mounts = [];
+
+	let raw = readfile('/proc/mounts') || '';
+	let skip_fs = {
+		tmpfs: true, devtmpfs: true, proc: true, sysfs: true, debugfs: true,
+		overlay: true, squashfs: true, ubifs: true, jffs2: true, cgroup: true,
+		cgroup2: true, pstore: true, securityfs: true, devpts: true, ramfs: true
+	};
+
+	for (let line in split(raw, '\n')) {
+		let p = split(trim(line), /\s+/);
+		if (length(p) < 4)
+			continue;
+		let dev = p[0], mnt = p[1], fstype = p[2], opts = p[3];
+		if (exists(skip_fs, fstype))
+			continue;
+		if (substr(dev, 0, 7) != '/dev/sd' && substr(dev, 0, 11) != '/dev/mmcblk' && substr(dev, 0, 9) != '/dev/nvme')
+			continue;
+		if (mnt == '/' || substr(mnt, 0, 5) == '/rom/' || mnt == '/rom' || substr(mnt, 0, 9) == '/overlay/')
+			continue;
+		let is_rw = index(',' + opts + ',', ',rw,') >= 0;
+		if (!is_rw)
+			continue;
+		push(mounts, { dev, path: mnt, fstype });
+	}
+	return { has_usb_host, mounts };
+};
+
+/**
+ * Build compact pre-aggregated datasets for interactive visual audit charts:
+ *   - timeline: 24-bucket event activity histogram (matched/quic/tls/http/dns)
+ *   - top_domains: top 10 visited domains/SNIs with hit & client counts
+ *   - flow_matrix: top 6 LAN devices <-> top 7 apps/groups Sankey links
+ */
+export function build_audit_visual_stats(events, ip_to_mac, now_ts, dev_name_map) {
+	let list = events || [];
+	let end_ts = now_ts && now_ts > 0 ? +now_ts : time();
+	let min_ts = end_ts;
+	let max_ts = 0;
+
+	let dom_map = {};
+	let dev_totals = {};
+	let dev_meta = {};
+	let tgt_totals = {};
+	let tgt_meta = {};
+	let pair_counts = {};
+
+	for (let e in list) {
+		let ts = +(e.ts || 0);
+		if (ts > 0) {
+			if (ts < min_ts) min_ts = ts;
+			if (ts > max_ts) max_ts = ts;
+		}
+
+		let mac = e.mac || (ip_to_mac && ip_to_mac[e.src]) || '';
+		let dkey = mac != '' ? mac : (e.src || 'unknown');
+		dev_totals[dkey] = (dev_totals[dkey] || 0) + 1;
+		if (!exists(dev_meta, dkey))
+			dev_meta[dkey] = { key: dkey, mac, ip: e.src || '' };
+		else if ((dev_meta[dkey].ip == '' || !is_ipv4_str(dev_meta[dkey].ip)) && is_ipv4_str(e.src))
+			dev_meta[dkey].ip = e.src;
+
+		/* Target node: matched app_name if known, otherwise POL2 group bucket */
+		let t_id = e.app_name != '' ? ('app:' + e.app_name) : ('grp:' + (e.audit_grp || 31));
+		let t_name = e.app_name != '' ? e.app_name : ('#' + (e.audit_grp || 31));
+		tgt_totals[t_id] = (tgt_totals[t_id] || 0) + 1;
+		if (!exists(tgt_meta, t_id))
+			tgt_meta[t_id] = { id: t_id, name: t_name, is_app: e.app_name != '', grp: +(e.audit_grp || 0) };
+
+		let pkey = dkey + '\t' + t_id;
+		pair_counts[pkey] = (pair_counts[pkey] || 0) + 1;
+
+		if (e.host != '') {
+			if (!exists(dom_map, e.host)) {
+				dom_map[e.host] = {
+					host: e.host,
+					count: 0,
+					grp: +(e.audit_grp || 0),
+					app_name: e.app_name || '',
+					source: e.source || '',
+					last_ts: ts,
+					devs: {}
+				};
+			}
+			let dm = dom_map[e.host];
+			dm.count++;
+			dm.devs[dkey] = true;
+			if (ts > dm.last_ts) dm.last_ts = ts;
+			if (dm.app_name == '' && e.app_name != '') dm.app_name = e.app_name;
+		}
+	}
+
+	/* 1. 24-bucket adaptive timeline */
+	let n_buckets = 24;
+	if (max_ts > end_ts) end_ts = max_ts;
+	let span = end_ts - min_ts;
+	if (span < 120) {
+		span = 120;
+		min_ts = end_ts - span;
+	}
+	let step = int((span + n_buckets - 1) / n_buckets);
+	if (step < 5) step = 5;
+	let start_ts = end_ts - step * n_buckets;
+
+	let timeline = [];
+	for (let i = 0; i < n_buckets; i++) {
+		push(timeline, {
+			start: start_ts + i * step,
+			end: start_ts + (i + 1) * step,
+			total: 0,
+			app: 0,
+			quic: 0,
+			tls: 0,
+			http: 0,
+			dns: 0
+		});
+	}
+	for (let e in list) {
+		let ts = +(e.ts || 0);
+		if (ts < start_ts) continue;
+		let idx = int((ts - start_ts) / step);
+		if (idx < 0) idx = 0;
+		if (idx >= n_buckets) idx = n_buckets - 1;
+		let b = timeline[idx];
+		b.total++;
+		if (e.app_name != '') b.app++;
+		if (e.source == 'quic_sni') b.quic++;
+		else if (e.source == 'http_host') b.http++;
+		else if (e.source == 'audit_dns') b.dns++;
+		else b.tls++;
+	}
+
+	/* 2. Top 10 domains */
+	let top_domains = [];
+	for (let h in keys(dom_map)) {
+		let dm = dom_map[h];
+		push(top_domains, {
+			host: dm.host,
+			count: dm.count,
+			devices: length(keys(dm.devs)),
+			grp: dm.grp,
+			app_name: dm.app_name,
+			source: dm.source,
+			last_ts: dm.last_ts
+		});
+	}
+	sort(top_domains, (a, b) => b.count != a.count ? (b.count - a.count) : (b.last_ts - a.last_ts));
+	if (length(top_domains) > 10)
+		top_domains = slice(top_domains, 0, 10);
+
+	/* 3. Device <-> Target Sankey flow matrix (top 6 devices x top 7 targets) */
+	let dev_keys = keys(dev_totals);
+	sort(dev_keys, (a, b) => dev_totals[b] - dev_totals[a]);
+	if (length(dev_keys) > 6) dev_keys = slice(dev_keys, 0, 6);
+
+	let tgt_keys = keys(tgt_totals);
+	sort(tgt_keys, (a, b) => tgt_totals[b] - tgt_totals[a]);
+	if (length(tgt_keys) > 7) tgt_keys = slice(tgt_keys, 0, 7);
+
+	let dev_idx = {};
+	let s_devs = [];
+	for (let i = 0; i < length(dev_keys); i++) {
+		let k = dev_keys[i];
+		dev_idx[k] = i;
+		let dm = dev_meta[k];
+		let nm = dev_name_map && (dev_name_map[k] || (dm.mac != '' && dev_name_map[dm.mac]) || (dm.ip != '' && dev_name_map[dm.ip]));
+		push(s_devs, {
+			...dm,
+			ip: (nm && nm.ip) ? nm.ip : dm.ip,
+			display_name: nm ? (nm.name || '') : '',
+			name_label: nm ? (nm.label || '') : '',
+			name_suffix: nm ? (nm.suffix || '') : '',
+			name_source: nm ? (nm.source || '') : '',
+			count: dev_totals[k]
+		});
+	}
+	let tgt_idx = {};
+	let s_tgts = [];
+	for (let i = 0; i < length(tgt_keys); i++) {
+		let k = tgt_keys[i];
+		tgt_idx[k] = i;
+		push(s_tgts, { ...tgt_meta[k], count: tgt_totals[k] });
+	}
+	let links = [];
+	for (let pk in keys(pair_counts)) {
+		let parts = split(pk, '\t');
+		if (length(parts) != 2) continue;
+		if (!exists(dev_idx, parts[0]) || !exists(tgt_idx, parts[1])) continue;
+		push(links, {
+			src: dev_idx[parts[0]],
+			dst: tgt_idx[parts[1]],
+			count: pair_counts[pk]
+		});
+	}
+	sort(links, (a, b) => b.count - a.count);
+
+	return {
+		bucket_sec: step,
+		timeline,
+		top_domains,
+		flow_matrix: {
+			devices: s_devs,
+			targets: s_tgts,
+			links
+		}
 	};
 };

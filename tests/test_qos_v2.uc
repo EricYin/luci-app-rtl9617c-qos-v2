@@ -285,5 +285,186 @@ assert_eq('drill_cls_ok', d_cls.ok, true);
 assert_eq('drill_cls_flows', d_cls.summary.flows_total, 1);
 assert_eq('drill_cls_nft_pkts', d_cls.summary.nft_packets, 21);
 
+/* 10. Hardware Behavior Audit (L3TE POL2 64-slot MIBs, Audit-Only DPI, Ring Filter, Device Profiles) */
+let audit_plan = q.build_audit_group_plan(
+	[{ enabled: '1', match_type: 'app', app_id: '12019', cos: '6' }],
+	drill_cat,
+	oaf
+);
+assert_eq('audit_plan_cat_vl', audit_plan.cat_to_grp['video_live'], 7);
+assert_eq('audit_plan_cat_mg', audit_plan.cat_to_grp['mobile_game'], 1);
+assert_eq('audit_plan_oaf_slot', audit_plan.oaf_to_grp['oaf_22001'] >= 11 && audit_plan.oaf_to_grp['oaf_22001'] <= 24, true);
+assert_eq('audit_plan_app_slot', audit_plan.app_to_grp['12019'] >= 11 && audit_plan.app_to_grp['12019'] <= 24, true);
+assert_eq('audit_plan_other_lbl', audit_plan.labels['31'], 'other');
+
+/* Audit-only DPI payload works even when QoS shaping is disabled (enabled=false, audit_enabled=true) */
+let dpi_audit_only = q.build_dpi_rules_payload(false, [], drill_cat, '', [], true);
+assert_eq('dpi_audit_only_doms', dpi_audit_only.dom_count, 4);
+assert_eq('dpi_audit_only_cos255', index(dpi_audit_only.payload, 'dom 255 cat_04002 ') >= 0, true);
+assert_eq('dpi_audit_only_grp7', index(dpi_audit_only.payload, 'bilibili.com 7\n') >= 0, true);
+
+/* parse_dpi_apps supports 8th column audit_grp & -1 audit-only cos */
+let apps8 = q.parse_dpi_apps('1\tcat_04002\tBilibili\t-1\tquic_sni\t12\t6400\t7\n');
+assert_eq('apps8_len', length(apps8), 1);
+assert_eq('apps8_cos', apps8[0].cos, -1);
+assert_eq('apps8_grp', apps8[0].audit_grp, 7);
+
+/* parse_conntrack_lines recognizes [HW_OFFLOAD] */
+let ct_hw = q.parse_conntrack_lines(
+	'ipv4     2 tcp      6 431999 ESTABLISHED src=192.168.2.50 dst=1.2.3.4 sport=51000 dport=443 packets=10 bytes=2000 src=1.2.3.4 dst=10.0.0.1 sport=443 dport=51000 packets=20 bytes=8000 [HW_OFFLOAD] mark=0x88000000 use=2\n',
+	{}, { '192.168.2.50': 'aa:bb:cc:dd:ee:50' }, 50
+);
+assert_eq('ct_hw_len', length(ct_hw), 1);
+assert_eq('ct_hw_offloaded', ct_hw[0].offloaded, true);
+
+/* parse_audit_mib */
+let mib_raw = join('\n', [
+	'audit_enabled=1 group64=1 policer_ready=1 pm_ready=1 pol2_cfg=0 pol1_dummy=0',
+	'grp=7 pol2_ul=7 pol2_dl=39 ul_pkts=100 ul_bytes=500000 dl_pkts=800 dl_bytes=9500000 label=video_live',
+	'grp=25 pol2_ul=25 pol2_dl=57 ul_pkts=50 ul_bytes=200000 dl_pkts=60 dl_bytes=300000 label=bt_dpi',
+	'grp=11 pol2_ul=11 pol2_dl=43 ul_pkts=10 ul_bytes=10000 dl_pkts=20 dl_bytes=40000 label=oaf:Douyin'
+]);
+let mib = q.parse_audit_mib(mib_raw);
+assert_eq('mib_avail', mib.available, true);
+assert_eq('mib_enabled', mib.enabled, true);
+assert_eq('mib_total_bytes', mib.total_bytes, 10550000);
+assert_eq('mib_top_grp', mib.groups[0].grp, 7);
+assert_eq('mib_by_label', mib.by_label['video_live'].dl_bytes, 9500000);
+
+/* build_rule_hits_detail rolls up POL2 hardware bytes */
+let d_cat_hw = q.build_rule_hits_detail({ kind: 'app_rule', id: 'cfg_vl', cos: 4 }, {
+	...drill_ctx,
+	audit_mib: mib,
+	section: { '.name': 'cfg_vl', match_type: 'category', category: 'video_live', cos: '4' }
+});
+assert_eq('drill_hw_avail', d_cat_hw.summary.hw_available, true);
+assert_eq('drill_hw_total', d_cat_hw.summary.hw_total_bytes, 10000000);
+assert_eq('drill_hw_dl', d_cat_hw.summary.hw_dl_bytes, 9500000);
+
+let d_dyn_hw = q.build_rule_hits_detail({ kind: 'dpi_dynamic', id: 'dpi_dynamic', cos: -1 }, { ...drill_ctx, audit_mib: mib });
+assert_eq('drill_dyn_hw_total', d_dyn_hw.summary.hw_total_bytes, 500000);
+
+let d_oaf_hw = q.build_rule_hits_detail({ kind: 'oaf', id: 'oaf', cos: -1 }, { ...drill_ctx, audit_mib: mib });
+assert_eq('drill_oaf_hw_total', d_oaf_hw.summary.hw_total_bytes, 50000);
+
+/* parse_audit_log, filter_audit_events, build_audit_device_profiles */
+let log_raw = join('\n', [
+	'102\t1700000200\t4\t17\t192.168.2.50\t51234\t111.63.1.2\t443\taa:bb:cc:dd:ee:50\t-1\tquic_sni\t7\tcat_04002\tBilibili\tupos.bilivideo.com\t1280',
+	'101\t1700000100\t4\t6\t192.168.2.88\t51235\t1.1.1.1\t443\taa:bb:cc:dd:ee:88\t6\ttls_sni\t1\tcat_12019\tHonorOfKings\tpvp.qq.com\t512',
+	'100\t1700000000\t4\t17\t192.168.2.50\t51236\t192.168.2.254\t53\taa:bb:cc:dd:ee:50\t7\taudit_dns\t0\t-\t-\texample.org\t72'
+]);
+let evs = q.parse_audit_log(log_raw, 100);
+assert_eq('audit_log_len', length(evs), 3);
+assert_eq('audit_log_seq0', evs[0].seq, 102);
+assert_eq('audit_log_cos0', evs[0].cos, -1);
+
+let f_quic = q.filter_audit_events(evs, { source: 'quic_sni', grp: 7 });
+assert_eq('audit_flt_quic', f_quic.total, 1);
+assert_eq('audit_flt_host', f_quic.items[0].host, 'upos.bilivideo.com');
+
+let f_dev = q.filter_audit_events(evs, { device: 'aa:bb:cc:dd:ee:50', since_ts: 1700000050 });
+assert_eq('audit_flt_dev_ts', f_dev.total, 1);
+
+let profs = q.build_audit_device_profiles(evs, [{ mac: 'aa:bb:cc:dd:ee:50', rx_bytes: 123456, tx_bytes: 654321 }], {});
+assert_eq('audit_prof_len', length(profs), 2);
+assert_eq('audit_prof_top_mac', profs[0].mac, 'aa:bb:cc:dd:ee:50');
+assert_eq('audit_prof_hw_mon', profs[0].hw_monitored, true);
+assert_eq('audit_prof_hw_dl', profs[0].hw_dl_bytes, 654321);
+assert_eq('audit_prof_events', profs[0].events, 2);
+
+/* Visual audit analytics & until_ts slice filtering */
+let f_slice = q.filter_audit_events(evs, { since_ts: 1700000050, until_ts: 1700000150 });
+assert_eq('audit_flt_slice', f_slice.total, 1);
+assert_eq('audit_flt_slice_seq', f_slice.items[0].seq, 101);
+
+let vis = q.build_audit_visual_stats(evs, {}, 1700000250);
+assert_eq('audit_vis_buckets', length(vis.timeline), 24);
+assert_eq('audit_vis_doms', length(vis.top_domains), 3);
+assert_eq('audit_vis_devs', length(vis.flow_matrix.devices), 2);
+assert_eq('audit_vis_links', length(vis.flow_matrix.links), 3);
+
+/* 5-tier smart device identity resolution */
+let known_dir = {
+	aliases: { 'aa:bb:cc:dd:ee:01': 'Living Room TV' },
+	dhcp_names: { 'aa:bb:cc:dd:ee:01': 'dhcp-ignored', 'aa:bb:cc:dd:ee:02': 'MacBook-Pro' },
+	mac_to_ipv4: {
+		'b4:96:91:f9:1b:30': '192.168.2.129',
+		'80:9d:65:2c:e3:c7': '192.168.2.166',
+		'd6:9f:81:28:d6:8e': '192.168.2.221'
+	}
+};
+let id_t1 = q.resolve_device_identity('aa:bb:cc:dd:ee:01', '192.168.2.10', { 'api.ugnas.com': 5 }, known_dir);
+assert_eq('dev_id_t1_src', id_t1.source, 'alias');
+assert_eq('dev_id_t1_name', id_t1.name, 'Living Room TV');
+
+let id_t2 = q.resolve_device_identity('aa:bb:cc:dd:ee:02', '192.168.2.20', { 'icloud.com': 3 }, known_dir);
+assert_eq('dev_id_t2_src', id_t2.source, 'dhcp');
+assert_eq('dev_id_t2_name', id_t2.name, 'MacBook-Pro');
+
+let id_t3 = q.resolve_device_identity('80:9d:65:2c:e3:c7', '2408:8207::1', { 'cburyrobot.narwaltech.com': 4 }, known_dir);
+assert_eq('dev_id_t3_src', id_t3.source, 'fingerprint');
+assert_eq('dev_id_t3_label', id_t3.label, 'Narwal Vacuum');
+assert_eq('dev_id_t3_suf', id_t3.suffix, '.166');
+assert_eq('dev_id_t3_ipv4', id_t3.ipv4, '192.168.2.166');
+
+let id_t4_oui = q.resolve_device_identity('b4:96:91:f9:1b:30', '2408:8207::2', {}, known_dir);
+assert_eq('dev_id_t4_oui_src', id_t4_oui.source, 'oui');
+assert_eq('dev_id_t4_oui_lbl', id_t4_oui.label, 'Intel Host');
+assert_eq('dev_id_t4_oui_ip', id_t4_oui.ip, '192.168.2.129');
+
+/* Bare IP/MAC placeholder in host/console alias must fall through to fingerprint/OUI */
+let id_bare_alias = q.resolve_device_identity('b4:96:91:f9:1b:30', '192.168.2.129', {}, {
+	aliases: { 'b4:96:91:f9:1b:30': '192.168.2.129' },
+	mac_to_ipv4: { 'b4:96:91:f9:1b:30': '192.168.2.129' }
+});
+assert_eq('dev_id_bare_fallthrough_src', id_bare_alias.source, 'oui');
+assert_eq('dev_id_bare_fallthrough_lbl', id_bare_alias.label, 'Intel Host');
+
+let id_t4_rand = q.resolve_device_identity('d6:9f:81:28:d6:8e', '192.168.2.221', {}, known_dir);
+assert_eq('dev_id_t4_rand_src', id_t4_rand.source, 'oui');
+assert_eq('dev_id_t4_rand_lbl', id_t4_rand.label, 'Mobile Device');
+
+let id_t5 = q.resolve_device_identity('00:11:22:33:44:55', '192.168.2.99', {}, {});
+assert_eq('dev_id_t5_src', id_t5.source, 'ip');
+assert_eq('dev_id_t5_name', id_t5.name, '192.168.2.99');
+
+let nm_map = { 'aa:bb:cc:dd:ee:50': { name: 'UGREEN NAS (.50)', label: 'UGREEN NAS', suffix: '.50', source: 'fingerprint', ip: '192.168.2.50' } };
+let vis_named = q.build_audit_visual_stats(evs, {}, 1700000250, nm_map);
+assert_eq('audit_vis_dev_label', vis_named.flow_matrix.devices[0].name_label, 'UGREEN NAS');
+assert_eq('audit_vis_dev_src', vis_named.flow_matrix.devices[0].name_source, 'fingerprint');
+let f_byname = q.filter_audit_events(evs, { q: 'ugreen', dev_names: nm_map });
+assert_eq('audit_flt_byname', f_byname.total, 2);
+
+/* POL2 hardware app rate limiting: group plan priority + rate collection + MIB drop parsing */
+let rate_plan = q.build_audit_group_plan(
+	[
+		{ enabled: '1', match_type: 'category', category: 'video_live', cos: '4', ul_kbps: '2000', dl_kbps: '10000' },
+		{ enabled: '1', match_type: 'app', app_id: '12019', cos: '6', ul_kbps: '0', dl_kbps: '5000' }
+	],
+	drill_cat,
+	oaf,
+	{ bt_ul_kbps: '1000', bt_dl_kbps: '8000', elephant_dl_kbps: '50000' },
+	[{ enabled: '1', label: 'oaf_Douyin', ul_kbps: '0', dl_kbps: '15000' }]
+);
+assert_eq('pol2_rate_has_limits', rate_plan.has_rate_limits, true);
+assert_eq('pol2_rate_prio_app_slot11', rate_plan.app_to_grp['12019'], 11);
+assert_eq('pol2_rate_cat_vl_dl', rate_plan.rates['7'].dl_kbps, 10000);
+assert_eq('pol2_rate_cat_vl_ul', rate_plan.rates['7'].ul_kbps, 2000);
+assert_eq('pol2_rate_app_dl', rate_plan.rates['11'].dl_kbps, 5000);
+assert_eq('pol2_rate_bt_dl', rate_plan.rates['25'].dl_kbps, 8000);
+assert_eq('pol2_rate_eleph_dl', rate_plan.rates['26'].dl_kbps, 50000);
+let oaf_dy_grp = '' + rate_plan.oaf_to_grp['oaf_22001'];
+assert_eq('pol2_rate_oaf_override', rate_plan.rates[oaf_dy_grp].dl_kbps, 15000);
+
+let mib_rate_raw = join('\n', [
+	'audit_enabled=1 group64=1 policer_ready=1 pm_ready=1 pol2_cfg=0 pol1_dummy=0 rate_limited=1',
+	'grp=7 pol2_ul=7 pol2_dl=39 ul_pkts=10 ul_bytes=1000 dl_pkts=200 dl_bytes=200000 ul_kbps=2000 dl_kbps=10000 ul_drop=0 dl_drop=42 label=video_live'
+]);
+let mib_r = q.parse_audit_mib(mib_rate_raw);
+assert_eq('mib_rate_cnt', mib_r.rate_limited_groups, 1);
+assert_eq('mib_rate_dl_kbps', mib_r.by_grp['7'].dl_kbps, 10000);
+assert_eq('mib_rate_drops', mib_r.by_grp['7'].drop_pkts, 42);
+assert_eq('mib_rate_total_drops', mib_r.total_drop_pkts, 42);
+
 print(`test_qos_v2: ${passed} passed, ${failed} failed\n`);
 exit(failed > 0 ? 1 : 0);

@@ -1410,24 +1410,32 @@ function openRuleDrilldownModal(spec, hints) {
 			E('div', { class: 'rq-drill-kpi' }, [
 				E('div', { class: 'rq-drill-kpi-lbl' }, [_('Kernel DPI Hits')]),
 				E('div', { class: 'rq-drill-kpi-val' }, [_('%d hits').format(sm.dpi_hits || 0)]),
-				E('div', { class: 'rq-drill-kpi-sub' }, [sm.dpi_bytes > 0 ? qos.formatBytes(sm.dpi_bytes) : '—'])
+				E('div', { class: 'rq-drill-kpi-sub' }, [sm.dpi_bytes > 0 ? _('Initial %s').format(qos.formatBytes(sm.dpi_bytes)) : '—'])
 			]),
 			E('div', { class: 'rq-drill-kpi' }, [
 				E('div', { class: 'rq-drill-kpi-lbl' }, [
-					(d.kind === 'console' || d.kind === 'classify') ? _('nftables Sub-Rules') : _('Matched Apps')
+					sm.hw_available ? _('ASIC POL2 HW Traffic') : ((d.kind === 'console' || d.kind === 'classify') ? _('nftables Sub-Rules') : _('Matched Apps'))
 				]),
 				E('div', { class: 'rq-drill-kpi-val' }, [
-					(d.kind === 'console' || d.kind === 'classify')
-						? String(sm.subrules_count || 0)
-						: (sm.dpi_apps_total > 0 ? (String(sm.dpi_apps_hit || 0) + ' / ' + String(sm.dpi_apps_total)) : String(sm.dpi_apps_hit || 0))
+					sm.hw_available
+						? qos.formatBytes(sm.hw_total_bytes || 0)
+						: ((d.kind === 'console' || d.kind === 'classify')
+							? String(sm.subrules_count || 0)
+							: (sm.dpi_apps_total > 0 ? (String(sm.dpi_apps_hit || 0) + ' / ' + String(sm.dpi_apps_total)) : String(sm.dpi_apps_hit || 0)))
 				]),
 				E('div', { class: 'rq-drill-kpi-sub' }, [
-					(d.kind === 'console' || d.kind === 'classify') ? _('Active rule instances') : _('Per-app breakdown')
+					sm.hw_available
+						? _('↑ %s · ↓ %s').format(qos.formatBytes(sm.hw_ul_bytes || 0), qos.formatBytes(sm.hw_dl_bytes || 0))
+						: ((d.kind === 'console' || d.kind === 'classify') ? _('Active rule instances') : _('Per-app breakdown'))
 				])
 			]),
 			E('div', { class: 'rq-drill-kpi' }, [
-				E('div', { class: 'rq-drill-kpi-lbl' }, [_('Matched Connections')]),
-				E('div', { class: 'rq-drill-kpi-val' }, [String(sm.flows_total || 0)]),
+				E('div', { class: 'rq-drill-kpi-lbl' }, [_('Matched Apps / Flows')]),
+				E('div', { class: 'rq-drill-kpi-val' }, [
+					sm.dpi_apps_total > 0
+						? _('%d/%d · %d flows').format(sm.dpi_apps_hit || 0, sm.dpi_apps_total, sm.flows_total || 0)
+						: _('%d flows').format(sm.flows_total || 0)
+				]),
 				E('div', { class: 'rq-drill-kpi-sub' }, [_('Active & recent DPI flows')])
 			]),
 			E('div', { class: 'rq-drill-kpi' }, [
@@ -1490,6 +1498,10 @@ function openRuleDrilldownModal(spec, hints) {
 					_('Live hardware/kernel counters combine First-Packet DPI (/proc/rtl9617c_dpi), conntrack, and fw4 nftables.')
 				]),
 				E('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, [
+					E('a', {
+						href: L.url('admin/network/rtl9617c_audit'),
+						class: 'btn cbi-button rq-btn-sm'
+					}, [_('Hardware Audit ↗')]),
 					E('a', {
 						href: L.url('admin/network/rtl9617c_qos_v2/conntrack') + (d.cos >= 0 ? ('?q=q' + d.cos) : ''),
 						class: 'btn cbi-button rq-btn-sm'
@@ -1558,12 +1570,29 @@ function openRuleDrilldownModal(spec, hints) {
 function renderActiveRulesTable(data, catIndex, oafMeta, hints) {
 	var nft = (data && data.nft) || { active: false, rules: {}, app_sets: {}, app_ip_total: 0 };
 	var dpi = (data && data.dpi) || {};
+	var auditMib = (data && data.audit_mib) || { available: false, enabled: false, groups: [], by_grp: {}, by_label: {} };
 	var ruleMap = nft.rules || {};
 	var appSets = nft.app_sets || {};
 	var catById = (catIndex && catIndex.catById) || {};
 	var appById = (catIndex && catIndex.appById) || {};
 	var rollup = buildDpiRollup(data, catIndex);
 	var rows = [];
+
+	function renderTrafficCell(swBytes, hwRec) {
+		var hwTot = hwRec ? Number(hwRec.total_bytes || 0) : 0;
+		if (hwTot > 0) {
+			return E('td', { class: 'rq-mono' }, [
+				E('div', { style: 'display:flex;align-items:center;gap:5px' }, [
+					E('strong', {}, [qos.formatBytes(hwTot)]),
+					E('span', { class: 'rq-hw-tag', title: _('Real ASIC POL2 hardware bytes (↑ %s / ↓ %s)').format(qos.formatBytes(hwRec.ul_bytes || 0), qos.formatBytes(hwRec.dl_bytes || 0)) }, ['HW'])
+				]),
+				E('div', { class: 'rq-note', style: 'margin:0;font-size:10.5px' }, [
+					'↑' + qos.formatBytes(hwRec.ul_bytes || 0) + ' ↓' + qos.formatBytes(hwRec.dl_bytes || 0)
+				])
+			]);
+		}
+		return E('td', { class: 'rq-mono' }, [swBytes > 0 ? qos.formatBytes(swBytes) : '—']);
+	}
 
 	function makeRow(cells, drillSpec) {
 		var openFn = function(ev) {
@@ -1666,6 +1695,19 @@ function renderActiveRulesTable(data, catIndex, oafMeta, hints) {
 			hitSummary.push(_('0 hits (click to inspect)'));
 
 		var combinedBytes = Number(dpiHitBytes || 0) + Number(st.bytes || 0);
+		var hwRec = null;
+		if (auditMib.available && auditMib.enabled) {
+			if (mtype === 'category' && sec.category)
+				hwRec = (auditMib.by_label || {})[sec.category] || null;
+			else if (mtype === 'app' && sec.app_id)
+				hwRec = (auditMib.by_label || {})['app_' + sec.app_id] || (auditMib.by_label || {})['app:' + sec.app_id] || null;
+		}
+
+		var limParts = [];
+		var cfgUl = Number((hwRec && hwRec.ul_kbps) || sec.ul_kbps || 0);
+		var cfgDl = Number((hwRec && hwRec.dl_kbps) || sec.dl_kbps || 0);
+		if (cfgUl > 0) limParts.push('↑' + (cfgUl >= 1000 ? ((cfgUl / 1000).toFixed(1).replace(/\.0$/, '') + 'M') : (cfgUl + 'K')));
+		if (cfgDl > 0) limParts.push('↓' + (cfgDl >= 1000 ? ((cfgDl / 1000).toFixed(1).replace(/\.0$/, '') + 'M') : (cfgDl + 'K')));
 
 		rows.push(makeRow([
 			E('td', {}, [E('strong', {}, [title])]),
@@ -1674,13 +1716,16 @@ function renderActiveRulesTable(data, catIndex, oafMeta, hints) {
 					? (isLive ? qos.badge(_('Active'), 'good') : qos.badge(_('Pending Apply'), 'warn'))
 					: qos.badge(_('Disabled'), '')
 			]),
-			E('td', {}, [qos.queueTag(cos)]),
+			E('td', {}, [
+				qos.queueTag(cos),
+				limParts.length ? E('div', { style: 'margin-top:3px' }, [E('span', { class: 'rq-limit-tag' }, [limParts.join(' / ')])]) : null
+			]),
 			E('td', { class: 'rq-wrap' }, [
 				E('div', { class: 'rq-mono' }, [detail]),
 				renderMiniHitChips(hitApps, 3)
 			]),
 			E('td', { class: 'rq-mono' }, [hitSummary.join(' · ')]),
-			E('td', { class: 'rq-mono' }, [combinedBytes > 0 ? qos.formatBytes(combinedBytes) : '—'])
+			renderTrafficCell(combinedBytes, hwRec)
 		], {
 			kind: 'app_rule',
 			id: id,
@@ -1697,6 +1742,17 @@ function renderActiveRulesTable(data, catIndex, oafMeta, hints) {
 	if (oafAppsCnt > 0 || oafDomCnt > 0 || oafSigCnt > 0 || rollup.oaf.hits > 0) {
 		var oafTitle = _('OpenAppFilter (feature.cfg)');
 		var oafDetail = _('%d apps · %d domains · %d byte/port sigs').format(oafAppsCnt, oafDomCnt, oafSigCnt);
+		var oafHw = { ul_bytes: 0, dl_bytes: 0, total_bytes: 0 };
+		if (auditMib.available && auditMib.enabled) {
+			(auditMib.groups || []).forEach(function(g) {
+				var gl = String(g.label || '');
+				if (gl.indexOf('oaf_') === 0 || gl.indexOf('oaf:') === 0) {
+					oafHw.ul_bytes += Number(g.ul_bytes || 0);
+					oafHw.dl_bytes += Number(g.dl_bytes || 0);
+					oafHw.total_bytes += Number(g.total_bytes || 0);
+				}
+			});
+		}
 		rows.push(makeRow([
 			E('td', {}, [E('strong', {}, [oafTitle])]),
 			E('td', {}, [dpi.available && dpi.enabled ? qos.badge(_('Active'), 'good') : qos.badge(_('Paused'), 'warn')]),
@@ -1710,7 +1766,7 @@ function renderActiveRulesTable(data, catIndex, oafMeta, hints) {
 					? _('%d DPI (%d apps)').format(rollup.oaf.hits, rollup.oaf.apps.length)
 					: _('0 DPI hits')
 			]),
-			E('td', { class: 'rq-mono' }, [rollup.oaf.bytes > 0 ? qos.formatBytes(rollup.oaf.bytes) : '—'])
+			renderTrafficCell(rollup.oaf.bytes, oafHw)
 		], {
 			kind: 'oaf',
 			id: 'oaf',
@@ -1728,6 +1784,17 @@ function renderActiveRulesTable(data, catIndex, oafMeta, hints) {
 			var r = ruleMap['__dpi_q' + String(qIdx)];
 			if (r) dynBytes += Number(r.bytes || 0);
 		});
+		var dynHw = { ul_bytes: 0, dl_bytes: 0, total_bytes: 0 };
+		if (auditMib.available && auditMib.enabled) {
+			['25', '26', '27', '28'].forEach(function(gk) {
+				var gr = (auditMib.by_grp || {})[gk];
+				if (gr) {
+					dynHw.ul_bytes += Number(gr.ul_bytes || 0);
+					dynHw.dl_bytes += Number(gr.dl_bytes || 0);
+					dynHw.total_bytes += Number(gr.total_bytes || 0);
+				}
+			});
+		}
 		var dynTitle = _('Dynamic DPI Protection (BT / Elephant / PPS)');
 		var dynDetail = _('Anti-BT %d · Elephant %d · PPS Guard %d · Manual %d').format(
 			dpi.bt_hits || 0, dpi.elephant_hits || 0, dpi.pps_guard_hits || 0, dpi.manual_overrides || 0);
@@ -1737,7 +1804,7 @@ function renderActiveRulesTable(data, catIndex, oafMeta, hints) {
 			E('td', {}, [E('span', { class: 'rq-drill-tag' }, ['Q0/Q1/Q2'])]),
 			E('td', { class: 'rq-mono rq-wrap' }, [dynDetail]),
 			E('td', { class: 'rq-mono' }, [_('%d hits').format(dynHits)]),
-			E('td', { class: 'rq-mono' }, [dynBytes > 0 ? qos.formatBytes(dynBytes) : '—'])
+			renderTrafficCell(dynBytes, dynHw)
 		], {
 			kind: 'dpi_dynamic',
 			id: 'dpi_dynamic',
@@ -2003,11 +2070,12 @@ return view.extend({
 					_('%d DPI rules · %d tracked IPs').format((dpi.dom_rules || 0) + (dpi.sig_rules || 0), nft.app_ip_total || 0)
 				]),
 				E('p', { class: 'rq-note' }, [
-					_('SNI %d · HTTP %d · OAF %d · Anti-BT %d · Active nft rules: %d').format(
-						dpi.sni_hits || 0, dpi.http_hits || 0, dpi.oaf_hits || 0, dpi.bt_hits || 0,
+					_('SNI %d · QUIC %d · HTTP %d · OAF %d · Anti-BT %d · Active nft: %d').format(
+						dpi.sni_hits || 0, dpi.quic_hits || 0, dpi.http_hits || 0, dpi.oaf_hits || 0, dpi.bt_hits || 0,
 						Object.keys(nft.rules || {}).length)
 				]),
 				E('div', { class: 'rq-actions-row' }, [
+					E('a', { href: L.url('admin/network/rtl9617c_audit'), class: 'btn cbi-button rq-btn-sm' }, [_('Hardware Audit ↗')]),
 					E('a', { href: L.url('admin/network/rtl9617c_qos_v2/conntrack'), class: 'btn cbi-button rq-btn-sm' }, [_('Inspect Live Connections ↗')]),
 					E('a', { href: L.url('admin/network/rtl9617c_qos_v2/cockpit'), class: 'btn cbi-button rq-btn-sm' }, [_('Scenario Presets ↗')])
 				])
@@ -2047,6 +2115,14 @@ return view.extend({
 		for (var c = 0; c <= 7; c++) o.value(String(c), 'Q' + c);
 		o.default = '0';
 
+		o = sDpi.option(form.Value, 'bt_ul_kbps', _('BT / P2P HW Upload Limit (kbps)'),
+			_('0 or empty = unlimited (e.g. 2000 = 2 Mbps). Enforced in L3TE POL2 ASIC at 0% CPU.'));
+		o.datatype = 'range(0,32767999)'; o.placeholder = _('0 = unlimited'); o.optional = true;
+
+		o = sDpi.option(form.Value, 'bt_dl_kbps', _('BT / P2P HW Download Limit (kbps)'),
+			_('0 or empty = unlimited (e.g. 2000 = 2 Mbps). Enforced in L3TE POL2 ASIC at 0% CPU.'));
+		o.datatype = 'range(0,32767999)'; o.placeholder = _('0 = unlimited'); o.optional = true;
+
 		o = sDpi.option(form.Flag, 'elephant_enabled', _('Elephant Flow Auto-Demotion'),
 			_('Automatically demotes unclassified bulk transfers exceeding the MiB threshold while exempting allowlisted/console hosts and interactive small flows.'));
 		o.default = '1'; o.rmempty = false;
@@ -2057,6 +2133,14 @@ return view.extend({
 		o = sDpi.option(form.ListValue, 'elephant_cos', _('Elephant Flow Target Queue'));
 		for (var c2 = 0; c2 <= 7; c2++) o.value(String(c2), 'Q' + c2);
 		o.default = '1';
+
+		o = sDpi.option(form.Value, 'elephant_ul_kbps', _('Elephant Flow HW Upload Limit (kbps)'),
+			_('0 or empty = unlimited (e.g. 2000 = 2 Mbps). Enforced in L3TE POL2 ASIC at 0% CPU.'));
+		o.datatype = 'range(0,32767999)'; o.placeholder = _('0 = unlimited'); o.optional = true;
+
+		o = sDpi.option(form.Value, 'elephant_dl_kbps', _('Elephant Flow HW Download Limit (kbps)'),
+			_('0 or empty = unlimited (e.g. 2000 = 2 Mbps). Enforced in L3TE POL2 ASIC at 0% CPU.'));
+		o.datatype = 'range(0,32767999)'; o.placeholder = _('0 = unlimited'); o.optional = true;
 
 		o = sDpi.option(form.Flag, 'pps_guard_enabled', _('Game Queue PPS Guard'),
 			_('Demotes misclassified UDP floods in Q6/Q7 that exceed the packet-rate limit so gaming jitter stays flat.'));
@@ -2143,6 +2227,18 @@ return view.extend({
 		o = sApp.option(form.ListValue, 'cos', _('Target Queue'));
 		for (var cc = 7; cc >= 0; cc--) o.value(String(cc), COS_LABELS[String(cc)]);
 		o.default = '6'; o.rmempty = false;
+		o = sApp.option(form.Value, 'ul_kbps', _('HW UL Limit (kbps)'));
+		o.datatype = 'range(0,32767999)'; o.placeholder = _('0 = unlimited'); o.optional = true;
+		o.textvalue = function(sid) {
+			var v = Number(uci.get('rtl9617c_qos_v2', sid, 'ul_kbps') || 0);
+			return v > 0 ? qos.formatKbpsLimit(v) : _('Unlimited');
+		};
+		o = sApp.option(form.Value, 'dl_kbps', _('HW DL Limit (kbps)'));
+		o.datatype = 'range(0,32767999)'; o.placeholder = _('0 = unlimited'); o.optional = true;
+		o.textvalue = function(sid) {
+			var v = Number(uci.get('rtl9617c_qos_v2', sid, 'dl_kbps') || 0);
+			return v > 0 ? qos.formatKbpsLimit(v) : _('Unlimited');
+		};
 		o = sApp.option(form.Value, 'dscp_set', _('Rewrite DSCP'));
 		o.modalonly = true; o.placeholder = _('Keep unchanged'); o.rmempty = true;
 		[

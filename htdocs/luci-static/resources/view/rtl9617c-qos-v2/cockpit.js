@@ -54,8 +54,8 @@ return view.extend({
 			var dpiCard = qos.card(_('First-Packet L7 DPI'), qos.badge(dpiText, dpiTone), [
 				E('div', { class: 'rq-kpi' }, [_('%d classified').format(dpi.flows_classified || 0)]),
 				E('p', { class: 'rq-note' }, [
-					_('SNI %d · HTTP %d · OAF %d · Anti-BT %d').format(
-						dpi.sni_hits || 0, dpi.http_hits || 0, dpi.oaf_hits || 0, dpi.bt_hits || 0)
+					_('SNI %d · QUIC %d · HTTP %d · OAF %d · Anti-BT %d').format(
+						dpi.sni_hits || 0, dpi.quic_hits || 0, dpi.http_hits || 0, dpi.oaf_hits || 0, dpi.bt_hits || 0)
 				]),
 				E('p', { class: 'rq-note' }, [
 					_('Elephant %d · PPS Guard %d · Manual %d · Rules %d/%d').format(
@@ -68,8 +68,8 @@ return view.extend({
 				E('div', { class: 'rq-kpi' }, [_('%d HW flows').format(fe.total || 0)]),
 				qos.meterBar(fe.cos_explicit || 0, Math.max(1, fe.total || 1), true),
 				E('p', { class: 'rq-note' }, [
-					_('Explicit CoS %d · High(Q5-7) %d · Normal(Q2-4) %d · Bulk(Q0-1) %d').format(
-						fe.cos_explicit || 0, fe.cos_high || 0, fe.cos_normal || 0, fe.cos_low || 0)
+					_('Explicit CoS %d · High(Q5-7) %d · Normal(Q2-4) %d · Bulk(Q0-1) %d · POL2 %d').format(
+						fe.cos_explicit || 0, fe.cos_high || 0, fe.cos_normal || 0, fe.cos_low || 0, fe.pol2_bound || 0)
 				])
 			]);
 
@@ -187,10 +187,33 @@ return view.extend({
 				}
 			});
 
+			var auditMib = data.audit_mib || {};
+			var pol2Pills = [];
+			if (auditMib.available && auditMib.enabled) {
+				(auditMib.groups || []).filter(function(g) { return (g.total_bytes || 0) > 0; }).slice(0, 8).forEach(function(g) {
+					pol2Pills.push(E('span', { class: 'rq-hit-pill', title: 'POL2 #' + g.grp + ' · ↑' + qos.formatBytes(g.ul_bytes || 0) + ' ↓' + qos.formatBytes(g.dl_bytes || 0) }, [
+						E('span', { class: 'rq-hw-tag' }, ['HW']),
+						E('strong', {}, [_(g.label || ('#' + g.grp))]),
+						E('span', { class: 'rq-pill-cnt' }, [qos.formatBytes(g.total_bytes || 0)])
+					]));
+				});
+			}
+
 			var pillCard = qos.card(_('Live App & Classification Hit Pills'), qos.badge(_('%d active signatures').format(pills.length), pills.length ? 'good' : ''), [
 				pills.length
 					? E('div', { class: 'rq-pill-cloud' }, pills)
-					: E('p', { class: 'rq-note' }, [_('No L7 DPI or nftables classification hits yet. Open a game, video, or website to watch real-time per-app hits appear here.')])
+					: E('p', { class: 'rq-note' }, [_('No L7 DPI or nftables classification hits yet. Open a game, video, or website to watch real-time per-app hits appear here.')]),
+				pol2Pills.length ? E('div', { style: 'margin-top:10px;padding-top:10px;border-top:1px solid var(--rq-border)' }, [
+					E('div', { style: 'display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-bottom:4px' }, [
+						E('span', { class: 'rq-note', style: 'margin:0;font-weight:600' }, [
+							_('POL2 Hardware Traffic (%s total):').format(qos.formatBytes(auditMib.total_bytes || 0))
+						]),
+						E('a', { href: L.url('admin/network/rtl9617c_audit'), class: 'btn cbi-button rq-btn-sm' }, [_('Open Hardware Behavior Audit ↗')])
+					]),
+					E('div', { class: 'rq-pill-cloud' }, pol2Pills)
+				]) : E('div', { class: 'rq-actions-row' }, [
+					E('a', { href: L.url('admin/network/rtl9617c_audit'), class: 'btn cbi-button rq-btn-sm' }, [_('Open Hardware Behavior Audit ↗')])
+				])
 			]);
 
 			/* 4. One-Click Scenario Presets */

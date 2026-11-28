@@ -2735,3 +2735,900 @@ msgstr "未找到对应的主机游戏加速规则配置"
 
 msgid "classify section not found"
 msgstr "未找到对应的自定义分级规则配置"
+
+msgid "QUIC SNI"
+msgstr "QUIC SNI"
+
+msgid "Audit SNI"
+msgstr "通用 SNI"
+
+msgid "DNS Query"
+msgstr "DNS 解析"
+
+msgid "Group #%d"
+msgstr "分组 #%d"
+
+msgid "Unassigned"
+msgstr "未分组"
+
+msgid "Exported %d behavior audit events to CSV."
+msgstr "已导出 %d 条网络行为审计记录为 CSV。"
+
+msgid "CSV export failed: %s"
+msgstr "CSV 导出失败：%s"
+
+msgid "Kernel Offline"
+msgstr "内核未就绪"
+
+msgid "POL2 64-Slot Active"
+msgstr "POL2 64槽位运行中"
+
+msgid "POL2 Hardware Total Traffic"
+msgstr "POL2 硬件审计总流量"
+
+msgid "Live: ↑ %s · ↓ %s"
+msgstr "实时：↑ %s · ↓ %s"
+
+msgid "Cumulative: ↑ %s · ↓ %s · %d pkts"
+msgstr "累计：↑ %s · ↓ %s · %d 包"
+
+msgid "Audited ASIC Flows"
+msgstr "已绑定审计芯片流"
+
+msgid "%d / %d HW flows"
+msgstr "%d / %d 条硬件流"
+
+msgid "Orthogonal to POL1 HostPol (%d host-limited flows). Works independently of QoS shaping."
+msgstr "与 POL1 单设备限速正交独立（当前 %d 条设备限速流）；关闭 QoS 整形时依然正常工作。"
+
+msgid "Behavior Audit Events"
+msgstr "网络行为审计日志"
+
+msgid "Capturing"
+msgstr "采集中"
+
+msgid "%d / %d in ring"
+msgstr "%d / %d 条（内存环）"
+
+msgid "Total captured: %d · %d devices · %d unique domains"
+msgstr "累计捕获：%d 条 · %d 台终端 · %d 个独立域名"
+
+msgid "TLS SNI %d · QUIC %d · HTTP %d · DNS %d"
+msgstr "TLS SNI %d · QUIC %d · HTTP %d · DNS %d"
+
+msgid "USB Disk Active"
+msgstr "USB 磁盘持久化中"
+
+msgid "RAM Only · USB Ready"
+msgstr "内存模式 · USB 可用"
+
+msgid "RAM Only (No USB)"
+msgstr "纯内存模式（无 USB）"
+
+msgid "Adaptive Log Storage"
+msgstr "机型自适应日志存储"
+
+msgid "USB JSONL + RAM"
+msgstr "USB 日志 + 内存环"
+
+msgid "RAM Ring Only"
+msgstr "仅内存环形缓冲"
+
+msgid "Path: %s · %d daily files (%s)"
+msgstr "路径：%s · %d 个按日归档（%s）"
+
+msgid "USB controller detected (%d writable mounts). Enable USB persistence below or export CSV anytime."
+msgstr "检测到本机带 USB 控制器（%d 个可写挂载点），可在下方开启 USB 持久化或随时导出 CSV。"
+
+msgid "Hardware model has no USB port — locked to RAM ring (~600 KiB, zero internal flash wear)."
+msgstr "当前机型无 USB 接口，自动锁定为纯内存环形缓冲（约 600 KiB，零闪存损耗）。"
+
+msgid "POL2 Hardware Traffic Ranking (%d)"
+msgstr "POL2 硬件流量排行（%d）"
+
+msgid "Behavior Audit Log (%d)"
+msgstr "网络行为审计日志（%d）"
+
+msgid "Per-Device Profiles (%d)"
+msgstr "单设备行为画像（%d）"
+
+msgid "Click to view audit events in this group"
+msgstr "点击查看该分组对应的行为审计日志"
+
+msgid "POL2 #%d (UL %d / DL %d)"
+msgstr "POL2 #%d（上行槽 %d / 下行槽 %d）"
+
+msgid "Logs ▸"
+msgstr "日志 ▸"
+
+msgid "Kernel L3TE POL2 hardware audit interface (/sys/kernel/debug/rtl9617c_te/audit) is not available on this kernel."
+msgstr "当前内核未提供 L3TE POL2 硬件审计接口（/sys/kernel/debug/rtl9617c_te/audit）。"
+
+msgid "No POL2 hardware traffic recorded yet. Active internet traffic offloaded to L3FE ASIC will increment per-category GB/TB counters automatically with 0% CPU overhead."
+msgstr "暂未采集到 POL2 硬件流量；当上网连接进入 L3FE 芯片卸载后，各分类 GB/TB 级真实流量将零 CPU 自动累计。"
+
+msgid "Hardware state: group64=%s · policer=%s · pm=%s · pol2_cfg=%s · dummy_pol1=%s"
+msgstr "硬件寄存器状态：group64=%s · policer=%s · pm=%s · pol2_cfg=%s · dummy_pol1=%s"
+
+msgid "Real-Time ASIC Hardware Traffic Ranking (L3TE POL2 64-Slot MIBs)"
+msgstr "芯片级真实流量实时排行（L3TE POL2 64 槽位硬件计数器）"
+
+msgid "0% Steady CPU · 31 Groups"
+msgstr "稳态 0% CPU · 31 个双向分组"
+
+msgid "Counts 100% of hardware-offloaded upload & download bytes directly inside the RTL9617C L3TE ASIC across 31 bidirectional category/app buckets (slots 1..31), completely orthogonal to per-device HostPol speed limits. Click any row to inspect matching domains and devices."
+msgstr "由 RTL9617C L3TE 硬件芯片在 31 个双向分类/应用槽位（1..31）中直接统计 100% 硬件卸载上下行真实字节数，与单设备 HostPol 限速完全正交独立。点击任意行可下钻查看对应域名与终端日志。"
+
+msgid "Category / App Group"
+msgstr "分类 / 应用分组"
+
+msgid "Live UL"
+msgstr "实时上行"
+
+msgid "Live DL"
+msgstr "实时下行"
+
+msgid "Total UL"
+msgstr "累计上行"
+
+msgid "Total DL"
+msgstr "累计下行"
+
+msgid "Total Traffic"
+msgstr "累计总流量"
+
+msgid "Share"
+msgstr "流量占比"
+
+msgid "Search domain / SNI, app, IP, MAC, or port…"
+msgstr "搜索域名 / SNI、应用名、IP、MAC 或端口…"
+
+msgid "All LAN Devices"
+msgstr "全部局域网设备"
+
+msgid "All POL2 Groups"
+msgstr "全部 POL2 分组"
+
+msgid "All Engines"
+msgstr "全部识别引擎"
+
+msgid "TLS SNI (Matched App)"
+msgstr "TLS SNI（已识别应用）"
+
+msgid "QUIC v1/v2 SNI"
+msgstr "QUIC v1/v2 SNI"
+
+msgid "General TLS SNI"
+msgstr "常规网页 TLS SNI"
+
+msgid "Full Ring Buffer"
+msgstr "内存环全部记录"
+
+msgid "Last 5 Minutes"
+msgstr "最近 5 分钟"
+
+msgid "Last 1 Hour"
+msgstr "最近 1 小时"
+
+msgid "Last 24 Hours"
+msgstr "最近 24 小时"
+
+msgid "Reset Filters"
+msgstr "重置筛选"
+
+msgid "Exporting…"
+msgstr "导出中…"
+
+msgid "Export CSV"
+msgstr "导出 CSV"
+
+msgid "Filter by this device"
+msgstr "仅查看该设备的行为记录"
+
+msgid "General Traffic"
+msgstr "常规上网流量"
+
+msgid "Loading audit events…"
+msgstr "正在加载行为审计记录…"
+
+msgid "No behavior audit events match the active filters."
+msgstr "当前筛选条件下没有匹配的行为审计记录。"
+
+msgid "No behavior audit events captured in the ring buffer yet. Browse any website or open an app to watch TLS SNI / QUIC / HTTP events appear immediately."
+msgstr "内存环形缓冲中暂无审计记录；打开任意网页、视频或 App 后即可实时看到 TLS SNI / QUIC / HTTP 访问记录。"
+
+msgid "Network Behavior Audit Log (TLS SNI / QUIC v1-v2 / HTTP / DNS)"
+msgstr "网络行为审计明细（TLS SNI / QUIC v1-v2 / HTTP / DNS）"
+
+msgid "%d matched / %d in ring"
+msgstr "匹配 %d 条 / 环形缓冲共 %d 条"
+
+msgid "Filter"
+msgstr "筛选"
+
+msgid "Time"
+msgstr "时间"
+
+msgid "LAN Device"
+msgstr "局域网终端"
+
+msgid "App / POL2 Group"
+msgstr "应用 / POL2 分组"
+
+msgid "Domain (SNI/Host) & Remote Endpoint"
+msgstr "访问域名（SNI/Host）与远端地址"
+
+msgid "QoS"
+msgstr "队列"
+
+msgid "Showing %d–%d of %d matching events (4096-entry kernel ring buffer, newest first)."
+msgstr "当前显示第 %d–%d 条，共 %d 条匹配记录（4096 条内核环形缓冲，按最新倒序排列）。"
+
+msgid "← Previous"
+msgstr "← 上一页"
+
+msgid "Next →"
+msgstr "下一页 →"
+
+msgid "HostPol HW"
+msgstr "HostPol 硬件统计"
+
+msgid "Add to HostPol for HW bytes ↗"
+msgstr "加入单设备统计以查看硬件字节 ↗"
+
+msgid "View Logs ▸"
+msgstr "查看日志 ▸"
+
+msgid "No LAN devices seen in the audit ring buffer yet."
+msgstr "审计环形缓冲中暂未发现活跃局域网终端。"
+
+msgid "Per-Device Behavior Profiles"
+msgstr "单设备行为画像"
+
+msgid "%d devices"
+msgstr "%d 台设备"
+
+msgid "Aggregates recent accessed apps and domains per LAN client MAC/IP, paired with per-device ASIC HostPol byte counters when configured."
+msgstr "按局域网终端 MAC/IP 聚合最近访问的高频应用与域名，已加入单设备观察/限速的设备自动关联显示芯片真实字节统计。"
+
+msgid "Events / Last Seen"
+msgstr "审计条数 / 最近活跃"
+
+msgid "Device HW Traffic"
+msgstr "设备硬件累计流量"
+
+msgid "Top Apps"
+msgstr "高频访问应用"
+
+msgid "Top Domains / SNI"
+msgstr "高频域名 / SNI"
+
+msgid "RAM Ring Buffer Only (4096 events · Zero Flash Wear)"
+msgstr "仅内存环形缓冲（4096 条 · 零闪存损耗）"
+
+msgid "Persist to USB External Disk (Daily Rotated JSONL)"
+msgstr "持久化至外接 USB 磁盘（按日轮转 JSONL）"
+
+msgid "No writable USB partition mounted"
+msgstr "未检测到已挂载的可写 USB 分区"
+
+msgid "Log Storage Mode:"
+msgstr "日志存储方式："
+
+msgid "Retain days:"
+msgstr "保留天数："
+
+msgid "USB host controller detected on this board. USB mode writes daily rotated JSONL files under <usb>/rtl9617c-audit/ and never touches internal NAND/NOR flash."
+msgstr "检测到本机型支持 USB 存储；开启 USB 模式后将按日轮转写入 <USB挂载点>/rtl9617c-audit/，绝不写入机身闪存。"
+
+msgid "No USB Controller Detected"
+msgstr "未检测到 USB 控制器"
+
+msgid "Hardware-Adaptive Mode: RAM Ring Buffer Only (4096 events)"
+msgstr "机型自适应：纯内存环形缓冲模式（4096 条）"
+
+msgid "This router hardware does not expose a USB host port. To protect internal flash longevity, audit logs stay strictly in RAM (~600 KiB) and can be exported to CSV from the Behavior Audit Log tab anytime."
+msgstr "当前路由器机型无 USB 接口；为保护机身闪存寿命，审计日志仅保存在内存中（约 600 KiB），可随时在“网络行为审计日志”页一键导出 CSV。"
+
+msgid "Failed to save audit settings: %s"
+msgstr "保存审计配置失败：%s"
+
+msgid "unknown error"
+msgstr "未知错误"
+
+msgid "Hardware behavior audit settings saved and applied with zero connection drops."
+msgstr "硬件行为审计配置已保存并热生效（零断流）。"
+
+msgid "Save failed: %s"
+msgstr "保存失败：%s"
+
+msgid "Saving…"
+msgstr "保存中…"
+
+msgid "Save & Apply Audit Settings"
+msgstr "保存并应用审计配置"
+
+msgid "POL2 hardware traffic counters cleared."
+msgstr "POL2 硬件流量统计已清零。"
+
+msgid "Clear POL2 Counters"
+msgstr "清零 POL2 流量统计"
+
+msgid "Behavior audit ring buffer cleared."
+msgstr "网络行为审计日志缓冲已清空。"
+
+msgid "Clear Audit Log"
+msgstr "清空审计日志"
+
+msgid "Audit Engine & Hardware-Adaptive Storage Settings"
+msgstr "审计引擎与机型自适应存储设置"
+
+msgid "Independent Service"
+msgstr "独立运行"
+
+msgid "Enable Hardware Behavior Audit"
+msgstr "启用硬件行为审计引擎"
+
+msgid "Activates L3TE POL2 64-slot hardware traffic counting and kernel TLS/HTTP/QUIC behavior ring. Runs independently even when QoS shaping is disabled."
+msgstr "开启 L3TE POL2 64 槽位硬件流量统计与内核 TLS/HTTP/QUIC 行为日志环；即使关闭 QoS 流控总开关也可独立运行。"
+
+msgid "QUIC v1/v2 (HTTP/3 UDP/443) Initial SNI"
+msgstr "QUIC v1/v2（HTTP/3 UDP/443）首包 SNI 解密"
+
+msgid "Decrypts RFC 9001 Initial ClientHello SNI using ARMv8 AES/SHA256 crypto extensions for YouTube, Bilibili, Douyin, and Chrome HTTP/3 traffic."
+msgstr "基于 ARMv8 AES/SHA256 指令解密 RFC 9001 Initial 首包 SNI，覆盖 B 站、抖音、YouTube 及 Chrome HTTP/3 流量。"
+
+msgid "Audit DNS Queries (UDP/53, 60s Dedup)"
+msgstr "记录 DNS 域名解析（UDP/53，60 秒去重）"
+
+msgid "Optionally logs deduplicated LAN DNS domain lookups into the behavior ring (useful for non-TLS/DoH clients)."
+msgstr "可选将局域网终端的明文 DNS 解析按 60 秒去重后记入审计日志环。"
+
+msgid "Hardware Behavior Audit"
+msgstr "硬件行为审计"
+
+msgid "Zero-CPU RTL9617C ASIC per-category/app traffic auditing (L3TE POL2 64-slot MIBs) paired with first-packet TLS SNI, QUIC v1/v2 HTTP/3, HTTP Host, and optional DNS behavior logging."
+msgstr "基于 RTL9617C 芯片 L3TE POL2 64 槽位硬件计数器实现零 CPU 分应用/分类真实流量审计，结合首包 TLS SNI、QUIC v1/v2 HTTP/3、HTTP Host 与可选 DNS 行为记录。"
+
+msgid "RTL9617C ASIC Hardware Audit · L3TE POL2 64-Slot MIBs + QUIC/TLS First-Packet DPI"
+msgstr "RTL9617C 芯片级硬件审计 · L3TE POL2 64 槽位硬件计数 + QUIC/TLS 首包 DPI"
+
+msgid "Refresh Now"
+msgstr "立即刷新"
+
+msgid "Initial %s"
+msgstr "首包 %s"
+
+msgid "ASIC POL2 HW Traffic"
+msgstr "ASIC 硬件真实流量 (POL2)"
+
+msgid "↑ %s · ↓ %s"
+msgstr "↑ %s · ↓ %s"
+
+msgid "Matched Apps / Flows"
+msgstr "命中应用 / 连接"
+
+msgid "%d/%d · %d flows"
+msgstr "%d/%d 款 · %d 条流"
+
+msgid "%d flows"
+msgstr "%d 条流"
+
+msgid "Hardware Audit ↗"
+msgstr "硬件行为审计 ↗"
+
+msgid "Real ASIC POL2 hardware bytes (↑ %s / ↓ %s)"
+msgstr "L3TE POL2 芯片真实上下行累计流量（↑ %s / ↓ %s）"
+
+msgid "SNI %d · QUIC %d · HTTP %d · OAF %d · Anti-BT %d · Active nft: %d"
+msgstr "SNI %d · QUIC %d · HTTP %d · OAF %d · 防 BT %d · nft 规则 %d"
+
+msgid "SNI %d · QUIC %d · HTTP %d · OAF %d · Anti-BT %d"
+msgstr "SNI %d · QUIC %d · HTTP %d · OAF %d · 防 BT %d"
+
+msgid "Explicit CoS %d · High(Q5-7) %d · Normal(Q2-4) %d · Bulk(Q0-1) %d · POL2 %d"
+msgstr "显式分级 %d · 高优(Q5-7) %d · 常规(Q2-4) %d · 后台(Q0-1) %d · 审计绑定 %d"
+
+msgid "POL2 Hardware Traffic (%s total):"
+msgstr "POL2 硬件真实流量（累计 %s）："
+
+msgid "Open Hardware Behavior Audit ↗"
+msgstr "打开硬件行为审计 ↗"
+
+msgid "BitTorrent / P2P"
+msgstr "BT / P2P 下载"
+
+msgid "Elephant Bulk Transfers"
+msgstr "大象流大文件传输"
+
+msgid "UDP PPS Guard"
+msgstr "UDP 超包率护栏"
+
+msgid "Manual Queue Pins"
+msgstr "手动指定队列"
+
+msgid "Console Gaming"
+msgstr "主机游戏"
+
+msgid "Custom Rules"
+msgstr "自定义规则"
+
+msgid "General / Other Web"
+msgstr "常规网页 / 其他"
+
+msgid "mobile_game"
+msgstr "手游"
+
+msgid "pc_game"
+msgstr "端游"
+
+msgid "voice_meeting"
+msgstr "语音与会议"
+
+msgid "remote_desk"
+msgstr "远程办公"
+
+msgid "education"
+msgstr "在线教育"
+
+msgid "im_chat"
+msgstr "即时通讯"
+
+msgid "video_live"
+msgstr "视频与直播"
+
+msgid "finance"
+msgstr "金融与证券"
+
+msgid "download_bulk"
+msgstr "下载与网盘"
+
+msgid "custom"
+msgstr "自定义应用"
+
+msgid "bt_dpi"
+msgstr "BT / P2P"
+
+msgid "elephant"
+msgstr "大象流"
+
+msgid "pps_guard"
+msgstr "超包率降级"
+
+msgid "manual"
+msgstr "手动固定"
+
+msgid "console_game"
+msgstr "主机游戏"
+
+msgid "classify_custom"
+msgstr "自定义规则"
+
+msgid "other"
+msgstr "常规 / 其他"
+
+msgid "Invalid storage mode"
+msgstr "无效的日志存储模式"
+
+msgid "This hardware model has no USB controller; RAM-only mode is enforced"
+msgstr "当前机型无 USB 控制器，仅允许使用纯内存模式"
+
+msgid "No writable USB storage mount detected"
+msgstr "未检测到可写的 USB 存储挂载点"
+
+msgid "Selected path is not a valid writable USB mount"
+msgstr "所选路径不是有效的可写 USB 挂载点"
+
+msgid "Device: %s ×"
+msgstr "设备：%s ×"
+
+msgid "Group: %s ×"
+msgstr "分组：%s ×"
+
+msgid "Engine: %s ×"
+msgstr "引擎：%s ×"
+
+msgid "Keyword: %s ×"
+msgstr "关键词：%s ×"
+
+msgid "Slice: %s–%s ×"
+msgstr "时段：%s–%s ×"
+
+msgid "Active Visual Filter:"
+msgstr "联动筛选中："
+
+msgid "Open Full Log (%d) ▸"
+msgstr "查看全部日志 (%d) ▸"
+
+msgid "Clear All"
+msgstr "清除全部"
+
+msgid "Visual Audit Studio"
+msgstr "可视化总览"
+
+msgid "↓ Download: %s"
+msgstr "↓ 下行：%s"
+
+msgid "↑ Upload: %s"
+msgstr "↑ 上行：%s"
+
+msgid "Top active: %s (%s)"
+msgstr "当前主力：%s（%s）"
+
+msgid "Sampling live POL2 ASIC throughput (next tick in 4s)…"
+msgstr "正在采样 POL2 芯片实时速率（4 秒后绘制曲线）…"
+
+msgid "Active now:"
+msgstr "实时增速："
+
+msgid "Live POL2 ASIC Throughput Curve"
+msgstr "POL2 芯片实时吞吐趋势图"
+
+msgid "Peak ↓ %s"
+msgstr "峰值 ↓ %s"
+
+msgid "Download: %s"
+msgstr "下行：%s"
+
+msgid "Upload: %s"
+msgstr "上行：%s"
+
+msgid "Hover curve for exact sample"
+msgstr "悬停曲线查看采样明细"
+
+msgid "POL2 Hardware Traffic Breakdown"
+msgstr "POL2 硬件流量构成环形图"
+
+msgid "Waiting"
+msgstr "等待流量"
+
+msgid "No POL2 hardware traffic recorded yet. Once connections offload to L3FE, interactive category slices will appear here."
+msgstr "暂未采集到 POL2 硬件流量；连接进入 L3FE 卸载后，此处将实时绘制可交互分类占比环形图。"
+
+msgid "Other Groups (%d)"
+msgstr "其他分组（%d）"
+
+msgid "Total ASIC"
+msgstr "芯片总流量"
+
+msgid "%d active groups"
+msgstr "%d 个活跃分组"
+
+msgid "Total: %s"
+msgstr "合计：%s"
+
+msgid "↑ UL: %s · ↓ DL: %s"
+msgstr "↑ 上行：%s · ↓ 下行：%s"
+
+msgid "Click to filter events in POL2 #%d"
+msgstr "点击联动筛选 POL2 #%d 分组事件"
+
+msgid "Click Slice to Filter"
+msgstr "点击扇区联动筛选"
+
+msgid "Device ↔ App Behavior Flow Map"
+msgstr "终端 ↔ 应用/分类 行为流向桑基图"
+
+msgid "No Flows Yet"
+msgstr "暂无流向"
+
+msgid "No LAN device-to-app behavior events captured in the ring buffer yet."
+msgstr "环形缓冲中暂未捕获局域网终端到应用的行为流向。"
+
+msgid "%d audit events"
+msgstr "%d 条行为事件"
+
+msgid "Click ribbon to filter this device + target"
+msgstr "点击连线同时按该终端与目标联动筛选"
+
+msgid "%d audit events · Click to filter device"
+msgstr "%d 条行为事件 · 点击筛选该终端"
+
+msgid "%d audit events · Click to filter"
+msgstr "%d 条行为事件 · 点击联动筛选"
+
+msgid "Hover Highlight · Click Filter"
+msgstr "悬停高亮 · 点击筛选"
+
+msgid "Total: %d events (%d matched apps)"
+msgstr "共 %d 条事件（命中应用 %d 条）"
+
+msgid "TLS %d · QUIC %d · HTTP %d · DNS %d"
+msgstr "TLS %d · QUIC %d · HTTP %d · DNS %d"
+
+msgid "Click bar to filter this time window"
+msgstr "点击柱状条筛选该时间片事件"
+
+msgid "Click to filter domain %s"
+msgstr "点击联动筛选域名 %s"
+
+msgid "%d · %dd"
+msgstr "%d 次 · %d 设备"
+
+msgid "No visited domains captured yet."
+msgstr "暂未捕获访问域名。"
+
+msgid "Event Activity Timeline & Top Domains"
+msgstr "行为事件时间轴、协议占比与高频域名"
+
+msgid "Click Bar or Domain"
+msgstr "点击柱条或域名筛选"
+
+msgid "Top Accessed Domains / SNI (hits · devices):"
+msgstr "高频访问域名 / SNI 排行（次数 · 终端数）："
+
+msgid "Filtered Behavior Events (Linked Preview)"
+msgstr "联动筛选结果（即时预览）"
+
+msgid "Latest Behavior Audit Stream"
+msgstr "实时行为审计流（最新动态）"
+
+msgid "%d events"
+msgstr "%d 条事件"
+
+msgid "Open Full Behavior Log (%d) ▸"
+msgstr "前往完整审计明细表 (%d) ▸"
+
+msgid "Alias"
+msgstr "自定义"
+
+msgid "DHCP"
+msgstr "DHCP"
+
+msgid "Auto"
+msgstr "自动识别"
+
+msgid "Vendor"
+msgstr "厂商"
+
+msgid "Rename LAN Device"
+msgstr "设置终端备注名称"
+
+msgid "Rename device"
+msgstr "修改终端名称"
+
+msgid "Custom Device Name"
+msgstr "自定义设备名称"
+
+msgid "e.g., Living Room TV, Dad Phone, Work PC"
+msgstr "如：客厅电视、书房台式机、主力手机"
+
+msgid "Saved persistently across reboots and applied immediately across charts, Sankey flows, audit logs, and CSV exports. Clear the name to revert to DHCP / automatic fingerprint detection."
+msgstr "保存后永久生效（重启不丢失），并立即同步至桑基图、行为日志、终端画像与 CSV 导出。清空名称即可恢复 DHCP / 域名指纹自动识别。"
+
+msgid "Restore Auto Name"
+msgstr "恢复自动识别"
+
+msgid "Save Name"
+msgstr "保存名称"
+
+msgid "Device name updated: %s"
+msgstr "已更新终端名称：%s"
+
+msgid "Custom alias cleared; restored automatic device naming."
+msgstr "已清除自定义备注，恢复自动识别名称。"
+
+msgid "Failed to rename device: %s"
+msgstr "修改终端名称失败：%s"
+
+msgid "Rename"
+msgstr "重命名"
+
+msgid "Source: %s"
+msgstr "识别来源：%s"
+
+msgid "Aggregates recent accessed apps and domains per LAN client MAC/IP, paired with per-device ASIC HostPol byte counters when configured. Names resolve automatically via custom alias → DHCP hostname → domain fingerprint → MAC vendor, and can be renamed with one click."
+msgstr "按局域网终端 MAC/IP 聚合近期访问的应用与高频域名，并关联 ASIC HostPol 硬件流量统计。终端名称按「自定义备注 → DHCP 主机名 → 域名指纹 → MAC 厂商」自动识别，支持一键重命名。"
+
+msgid "Invalid MAC address"
+msgstr "无效的 MAC 地址"
+
+msgid "Narwal Vacuum"
+msgstr "云鲸扫地机"
+
+msgid "Roborock Vacuum"
+msgstr "石头扫地机"
+
+msgid "Ecovacs Vacuum"
+msgstr "科沃斯扫地机"
+
+msgid "Dreame Vacuum"
+msgstr "追觅扫地机"
+
+msgid "XiaoAi Speaker"
+msgstr "小爱音箱"
+
+msgid "XiaoAi Device"
+msgstr "小爱设备"
+
+msgid "Xiaomi Router/AP"
+msgstr "小米路由/AP"
+
+msgid "Xiaomi TV"
+msgstr "小米电视"
+
+msgid "Mi Home IoT"
+msgstr "米家设备"
+
+msgid "Aqara Smart Home"
+msgstr "绿米 Aqara"
+
+msgid "Yeelight Lamp"
+msgstr "Yeelight 灯具"
+
+msgid "Tuya Smart IoT"
+msgstr "涂鸦智能设备"
+
+msgid "EZVIZ Camera"
+msgstr "萤石摄像头"
+
+msgid "TP-Link Device"
+msgstr "TP-Link 设备"
+
+msgid "Haier Appliance"
+msgstr "海尔家电"
+
+msgid "Midea Appliance"
+msgstr "美的家电"
+
+msgid "Gree Appliance"
+msgstr "格力家电"
+
+msgid "UGREEN NAS"
+msgstr "绿联 NAS"
+
+msgid "Synology NAS"
+msgstr "群晖 NAS"
+
+msgid "QNAP NAS"
+msgstr "威联通 NAS"
+
+msgid "fnOS NAS"
+msgstr "飞牛 NAS"
+
+msgid "ZSpace NAS"
+msgstr "极空间 NAS"
+
+msgid "PlayStation Console"
+msgstr "PlayStation 主机"
+
+msgid "Nintendo Switch"
+msgstr "Switch 主机"
+
+msgid "Xbox Console"
+msgstr "Xbox 主机"
+
+msgid "vivo Phone"
+msgstr "vivo 手机"
+
+msgid "OPPO/OnePlus Phone"
+msgstr "OPPO/一加手机"
+
+msgid "Huawei Device"
+msgstr "华为/鸿蒙设备"
+
+msgid "Honor Device"
+msgstr "荣耀设备"
+
+msgid "Samsung Device"
+msgstr "三星设备"
+
+msgid "Xiaomi Device"
+msgstr "小米设备"
+
+msgid "Xiaomi Phone"
+msgstr "小米手机"
+
+msgid "Apple Device"
+msgstr "Apple 设备"
+
+msgid "Windows PC"
+msgstr "Windows 电脑"
+
+msgid "Intel Host"
+msgstr "Intel 主机"
+
+msgid "UGREEN Device"
+msgstr "绿联设备"
+
+msgid "Narwal Smart Device"
+msgstr "云鲸智能设备"
+
+msgid "Smart IoT Device"
+msgstr "智能物联网设备"
+
+msgid "Raspberry Pi"
+msgstr "树莓派"
+
+msgid "ASIX USB NIC"
+msgstr "ASIX USB 网卡"
+
+msgid "Realtek Host"
+msgstr "Realtek 主机"
+
+msgid "ASUS Device"
+msgstr "ASUS 设备"
+
+msgid "Smart Client"
+msgstr "智能终端"
+
+msgid "Mobile Device"
+msgstr "移动终端"
+
+msgid "Hardware App Rate Limit"
+msgstr "硬件应用限速"
+
+msgid "HW Limit"
+msgstr "硬件限速"
+
+msgid "Edit Limit"
+msgstr "改限速"
+
+msgid "Upload Limit (Mbps)"
+msgstr "上行限速（Mbps）"
+
+msgid "Download Limit (Mbps)"
+msgstr "下行限速（Mbps）"
+
+msgid "0 = unlimited (e.g. 2, 10, 50)"
+msgstr "0 = 不限速（例如 2、10、50）"
+
+msgid "Quick Download Presets:"
+msgstr "快捷下行限速："
+
+msgid "Quick Upload Presets:"
+msgstr "快捷上行限速："
+
+msgid "Enforced directly by the RTL9617C L3TE POL2 ASIC token bucket at 0% CPU. Changes apply in milliseconds to active connections without disconnecting, and stack orthogonally with per-device HostPol limits and Q0–Q7 queues."
+msgstr "由 RTL9617C L3TE POL2 芯片令牌桶以 0% CPU 硬件限速；修改后毫秒级生效且不断开现有连接，可与单设备限速（HostPol）及 Q0–Q7 队列优先级完全独立叠加。"
+
+msgid "Save & Apply Limit"
+msgstr "保存并即时生效"
+
+msgid "Hardware app rate limit updated for %s (↑ %s / ↓ %s)."
+msgstr "已即时生效「%s」硬件应用限速（↑ %s / ↓ %s）。"
+
+msgid "Hardware app rate limit removed for %s."
+msgstr "已解除「%s」硬件应用限速，恢复不限速。"
+
+msgid "Rate limit saved to UCI for %s (kernel POL2 rate command requires flashing the updated firmware)."
+msgstr "「%s」限速规则已保存至配置（需刷入新版固件以启用内核 POL2 硬件限速接口）。"
+
+msgid "Failed to set app rate limit: %s"
+msgstr "设置应用限速失败：%s"
+
+msgid "%d dropped"
+msgstr "限流丢包 %d"
+
+msgid "HW limits: %d groups (%d dropped pkts)"
+msgstr "硬件应用限速：%d 组生效（限流丢包 %d 包）"
+
+msgid "Invalid POL2 group slot (1..31)"
+msgstr "无效的 POL2 分组槽位（1..31）"
+
+msgid "Rate must be 0..32767999 kbps"
+msgstr "速率范围须为 0..32767999 kbps"
+
+msgid "BT / P2P HW Upload Limit (kbps)"
+msgstr "BT / P2P 硬件上行限速 (kbps)"
+
+msgid "BT / P2P HW Download Limit (kbps)"
+msgstr "BT / P2P 硬件下行限速 (kbps)"
+
+msgid "Elephant Flow HW Upload Limit (kbps)"
+msgstr "大象流硬件上行限速 (kbps)"
+
+msgid "Elephant Flow HW Download Limit (kbps)"
+msgstr "大象流硬件下行限速 (kbps)"
+
+msgid "0 or empty = unlimited (e.g. 2000 = 2 Mbps). Enforced in L3TE POL2 ASIC at 0% CPU."
+msgstr "0 或留空表示不限速（如 2000 = 2 Mbps），由 L3TE POL2 芯片以 0% CPU 硬件限速。"
+
+msgid "HW UL Limit (kbps)"
+msgstr "硬件上行限速 (kbps)"
+
+msgid "HW DL Limit (kbps)"
+msgstr "硬件下行限速 (kbps)"
+
+msgid "0 = unlimited"
+msgstr "0 = 不限速"

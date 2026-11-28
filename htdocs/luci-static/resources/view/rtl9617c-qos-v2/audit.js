@@ -1,0 +1,2362 @@
+'use strict';
+'require dom';
+'require rpc';
+'require ui';
+'require view';
+'require rtl9617c-qos-v2.common as qos';
+
+/* Resilient RPC fallbacks so a stale browser-cached common.js after sysupgrade never breaks the page. */
+function auditDecl(method, params) {
+	var spec = { object: 'luci.rtl9617c-qos-v2', method: method, expect: { '': {} }, reject: true };
+	if (params) spec.params = params;
+	return rpc.declare(spec);
+}
+var callAuditStatus = (qos && typeof qos.callAuditStatus === 'function')
+	? qos.callAuditStatus : auditDecl('audit_status');
+var callAuditEvents = auditDecl('audit_events', ['q', 'device', 'grp', 'source', 'window_sec', 'limit', 'offset', 'ts_from', 'ts_to']);
+var callAuditClear = (qos && typeof qos.callAuditClear === 'function')
+	? qos.callAuditClear : auditDecl('audit_clear', ['scope']);
+var callAuditSaveConfig = (qos && typeof qos.callAuditSaveConfig === 'function')
+	? qos.callAuditSaveConfig : auditDecl('audit_save_config', ['enabled', 'quic_sni', 'dns_audit', 'storage_mode', 'usb_path', 'retain_days']);
+var callAuditSetDeviceName = (qos && typeof qos.callAuditSetDeviceName === 'function')
+	? qos.callAuditSetDeviceName : auditDecl('audit_set_device_name', ['mac', 'name']);
+var callAuditSetGroupRate = (qos && typeof qos.callAuditSetGroupRate === 'function')
+	? qos.callAuditSetGroupRate : auditDecl('audit_set_group_rate', ['grp', 'label', 'ul_kbps', 'dl_kbps']);
+
+var SVG_NS = 'http://www.w3.org/2000/svg';
+var VIZ_COLORS = [
+	'#5e72e4', '#2dce89', '#11cdef', '#fb6340',
+	'#8965e0', '#f5365c', '#f59e0b', '#64748b'
+];
+
+function svgEl(tag, attrs, children) {
+	var el = document.createElementNS
+		? document.createElementNS(SVG_NS, tag)
+		: E(tag, {});
+	if (attrs) {
+		Object.keys(attrs).forEach(function(k) {
+			var v = attrs[k];
+			if (v == null || v === false) return;
+			if (typeof v === 'function') {
+				if (el.addEventListener) el.addEventListener(k, v);
+			} else if (el.setAttribute) {
+				el.setAttribute(k, String(v));
+			}
+		});
+	}
+	if (children) {
+		(Array.isArray(children) ? children : [children]).forEach(function(c) {
+			if (c == null || c === false) return;
+			if (typeof c === 'string' || typeof c === 'number') {
+				if (document.createTextNode && el.appendChild)
+					el.appendChild(document.createTextNode(String(c)));
+				else if (el.children)
+					el.children.push(String(c));
+			} else if (el.appendChild) {
+				el.appendChild(c);
+			}
+		});
+	}
+	return el;
+}
+
+function auditSourceLabel(src) {
+	if (src === 'quic_sni') return _('QUIC SNI');
+	if (src === 'audit_sni') return _('Audit SNI');
+	if (src === 'audit_dns') return _('DNS Query');
+	return qos.sourceLabel(src);
+}
+
+function formatClock(tsSec) {
+	if (!tsSec || !isFinite(Number(tsSec)))
+		return '—';
+	var d = new Date(Number(tsSec) * 1000);
+	var pad = function(n) { return n < 10 ? ('0' + n) : String(n); };
+	var now = new Date();
+	var timeStr = pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+	if (d.getDate() === now.getDate() && d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear())
+		return timeStr;
+	return pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + timeStr;
+}
+
+function formatShortTime(tsSec) {
+	if (!tsSec || !isFinite(Number(tsSec)))
+		return '';
+	var d = new Date(Number(tsSec) * 1000);
+	var pad = function(n) { return n < 10 ? ('0' + n) : String(n); };
+	return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+}
+
+function formatIsoTime(tsSec) {
+	if (!tsSec || !isFinite(Number(tsSec)))
+		return '';
+	var d = new Date(Number(tsSec) * 1000);
+	var pad = function(n) { return n < 10 ? ('0' + n) : String(n); };
+	return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' +
+		pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+}
+
+function csvCell(v) {
+	var s = String(v == null ? '' : v);
+	if (/[",\r\n]/.test(s))
+		return '"' + s.replace(/"/g, '""') + '"';
+	return s;
+}
+
+function isIpv4Addr(ip) {
+	return !!(ip && ip.indexOf('.') > 0 && ip.indexOf(':') < 0);
+}
+
+function formatSmartDeviceName(rec) {
+	if (!rec) return '';
+	if ((rec.source === 'fingerprint' || rec.source === 'oui') && rec.label)
+		return _(rec.label) + (rec.suffix ? (' (' + rec.suffix + ')') : '');
+	return rec.name || '';
+}
+
+function deviceSourceLabel(source) {
+	if (source === 'alias') return _('Alias');
+	if (source === 'dhcp') return _('DHCP');
+	if (source === 'fingerprint') return _('Auto');
+	if (source === 'oui') return _('Vendor');
+	return '';
+}
+
+function deviceSourceBadge(source) {
+	var txt = deviceSourceLabel(source);
+	if (!txt) return null;
+	var cls = 'rq-dev-src' + (source === 'alias' ? ' is-alias' : (source === 'dhcp' ? ' is-dhcp' : (source === 'fingerprint' ? ' is-fp' : '')));
+	return E('span', { class: cls }, [txt]);
+}
+
+function resolveDevice(mac, ip, hints, devNames, fallbackObj) {
+	var m = String(mac || '').toLowerCase();
+	var ipL = String(ip || '').toLowerCase();
+	var dn = (m && devNames && devNames[m]) || (ipL && devNames && devNames[ipL]) || null;
+	var rec = (m && hints && hints[m]) || (hints && hints._byIp && hints._byIp[ipL]) || null;
+	if (!m && rec && rec.mac) {
+		m = rec.mac;
+		if (!dn && devNames && devNames[m])
+			dn = devNames[m];
+	}
+	var fb = (!dn && fallbackObj && (fallbackObj.display_name || fallbackObj.name_label))
+		? { name: fallbackObj.display_name, label: fallbackObj.name_label, suffix: fallbackObj.name_suffix, source: fallbackObj.name_source, ip: fallbackObj.ipv4 || fallbackObj.ip }
+		: null;
+	var srcRec = dn || fb;
+	var ipv4 = (srcRec && isIpv4Addr(srcRec.ip) ? srcRec.ip : '') ||
+		(isIpv4Addr(ip) ? ip : '') ||
+		((rec && rec.ips) ? (rec.ips.filter(isIpv4Addr)[0] || '') : '');
+	var dispIp = ipv4 || ip || '';
+
+	var name = '';
+	var source = 'ip';
+	var rawAlias = '';
+	if (srcRec && srcRec.source === 'alias' && srcRec.name) {
+		name = srcRec.name;
+		source = 'alias';
+		rawAlias = srcRec.name;
+	} else if (srcRec && srcRec.source === 'dhcp' && srcRec.name) {
+		name = srcRec.name;
+		source = 'dhcp';
+	} else if (rec && rec.name) {
+		name = rec.name;
+		source = 'dhcp';
+	} else if (srcRec && (srcRec.source === 'fingerprint' || srcRec.source === 'oui')) {
+		name = formatSmartDeviceName(srcRec);
+		source = srcRec.source;
+	} else if (srcRec && srcRec.name && srcRec.name !== dispIp && srcRec.name !== m) {
+		name = srcRec.name;
+		source = srcRec.source || 'ip';
+	}
+
+	return {
+		mac: m,
+		ip: dispIp,
+		ipv4: ipv4,
+		name: name,
+		source: name ? source : 'ip',
+		rawAlias: rawAlias
+	};
+}
+
+function groupDisplayName(grp, groupMeta, fallbackLabel) {
+	var m = groupMeta && groupMeta[String(grp)];
+	if (m && m.name)
+		return _(m.name);
+	if (fallbackLabel)
+		return _(fallbackLabel);
+	return grp > 0 ? _('Group #%d').format(grp) : _('Unassigned');
+}
+
+function truncLabel(str, maxChars) {
+	var s = String(str || '');
+	return s.length > maxChars ? (s.slice(0, maxChars - 1) + '…') : s;
+}
+
+function fmtKbpsShort(kbps) {
+	var n = Number(kbps || 0);
+	if (!isFinite(n) || n <= 0) return '';
+	if (n >= 1000000) return (n / 1000000).toFixed(2).replace(/\.?0+$/, '') + 'G';
+	if (n >= 1000) return (n / 1000).toFixed(1).replace(/\.0$/, '') + 'M';
+	return Math.round(n) + 'K';
+}
+
+function formatGroupLimitSummary(ulKbps, dlKbps) {
+	var parts = [];
+	if (Number(ulKbps || 0) > 0) parts.push('↑' + fmtKbpsShort(ulKbps));
+	if (Number(dlKbps || 0) > 0) parts.push('↓' + fmtKbpsShort(dlKbps));
+	return parts.join(' / ');
+}
+
+return view.extend({
+	load: function() {
+		return Promise.all([
+			callAuditStatus().catch(function() { return null; }),
+			qos.callHostHints().catch(function() { return {}; })
+		]);
+	},
+
+	render: function(loaded) {
+		var initStatus = loaded[0] || {};
+		var hints = qos.normalizeHints(loaded[1]);
+
+		var state = {
+			tab: 'visual',
+			status: initStatus,
+			prevStatus: null,
+			rates: {},
+			totalUlBps: 0,
+			totalDlBps: 0,
+			history: [],
+			events: (initStatus && initStatus.recent_events) || [],
+			eventsTotal: (initStatus && initStatus.ring_summary && initStatus.ring_summary.total_in_ring) || 0,
+			eventsRingCount: (initStatus && initStatus.ring_summary && initStatus.ring_summary.total_in_ring) || 0,
+			eventsLoading: false,
+			filterQ: '',
+			filterDev: '',
+			filterGrp: 0,
+			filterSrc: '',
+			filterWin: 0,
+			filterTsFrom: 0,
+			filterTsTo: 0,
+			pageOffset: 0,
+			pageLimit: 100,
+			exporting: false,
+			savingCfg: false,
+			cfgDirty: false,
+			cfgDraft: null
+		};
+
+		/* Single floating tooltip attached to body */
+		var tipEl = E('div', { class: 'rq-viz-tip' });
+		if (document.body && document.body.appendChild)
+			document.body.appendChild(tipEl);
+
+		function showTip(ev, title, lines) {
+			if (!tipEl) return;
+			dom.content(tipEl, [
+				E('strong', {}, [title]),
+				E('div', { class: 'rq-tip-sub' }, (lines || []).map(function(ln) { return E('div', {}, [ln]); }))
+			]);
+			tipEl.style.display = 'block';
+			if (ev && typeof ev.clientX === 'number') {
+				var x = ev.clientX + 14;
+				var y = ev.clientY + 14;
+				var vw = window.innerWidth || 1200;
+				var vh = window.innerHeight || 800;
+				if (x + 260 > vw) x = Math.max(8, ev.clientX - 250);
+				if (y + 110 > vh) y = Math.max(8, ev.clientY - 100);
+				tipEl.style.left = x + 'px';
+				tipEl.style.top = y + 'px';
+			}
+		}
+
+		function hideTip() {
+			if (tipEl) tipEl.style.display = 'none';
+		}
+
+		var liveMount = E('div');
+		var kpiMount = E('div');
+		var tabBarMount = E('div');
+		var filterBarMount = E('div');
+		var tabBodyMount = E('div');
+		var cfgMount = E('div');
+		var lastRefresh = null;
+		var canWriteView = L.hasViewPermission();
+
+		function devNamesMap() {
+			return (state.status && state.status.device_names) || {};
+		}
+
+		function openRenameModal(mac, devInfo) {
+			if (!canWriteView || !mac) return;
+			var initialVal = (devInfo && devInfo.rawAlias) ? devInfo.rawAlias : ((devInfo && devInfo.name && devInfo.source !== 'ip') ? devInfo.name : '');
+			var nameInp = E('input', {
+				type: 'text',
+				value: initialVal,
+				maxlength: '40',
+				placeholder: _('e.g., Living Room TV, Dad Phone, Work PC'),
+				style: 'width:100%;box-sizing:border-box;padding:7px 10px;border:1px solid var(--rq-border-2);border-radius:var(--rq-radius-ctl,6px);background:var(--rq-surface-2,var(--rq-surface));color:var(--rq-text);font-size:13px'
+			});
+
+			function submitRename(newName) {
+				var clean = String(newName == null ? '' : newName).trim();
+				callAuditSetDeviceName(mac, clean).then(function(res) {
+					if (!res || !res.ok) {
+						ui.addNotification(null, E('p', {}, [_('Failed to rename device: %s').format((res && res.error) ? _(res.error) : _('unknown error'))]), 'error');
+						return;
+					}
+					ui.hideModal();
+					ui.addNotification(null, E('p', {}, [
+						clean ? _('Device name updated: %s').format(clean) : _('Custom alias cleared; restored automatic device naming.')
+					]), 'info');
+					if (lastRefresh) lastRefresh();
+					if (state.tab === 'logs' || hasActiveFilters()) fetchEvents();
+				}).catch(function(err) {
+					ui.addNotification(null, E('p', {}, [_('Failed to rename device: %s').format(err && err.message ? err.message : String(err))]), 'error');
+				});
+			}
+
+			nameInp.addEventListener('keydown', function(ev) {
+				if (ev.key === 'Enter') {
+					ev.preventDefault();
+					submitRename(nameInp.value);
+				}
+			});
+
+			var metaLine = (devInfo && devInfo.ip ? (devInfo.ip + ' · ') : '') + mac;
+			var btns = [
+				E('button', { type: 'button', class: 'btn cbi-button', click: function() { ui.hideModal(); } }, [_('Cancel')])
+			];
+			if (devInfo && devInfo.rawAlias) {
+				btns.push(E('button', {
+					type: 'button',
+					class: 'btn cbi-button',
+					click: function() { submitRename(''); }
+				}, [_('Restore Auto Name')]));
+			}
+			btns.push(E('button', {
+				type: 'button',
+				class: 'btn cbi-button cbi-button-apply',
+				click: function() { submitRename(nameInp.value); }
+			}, [_('Save Name')]));
+
+			ui.showModal(_('Rename LAN Device'), [
+				E('div', { style: 'display:flex;flex-direction:column;gap:10px;min-width:min(360px,82vw)' }, [
+					E('div', { class: 'rq-mono rq-note', style: 'margin:0' }, [metaLine]),
+					E('label', { style: 'font-weight:600;font-size:12.5px;margin:0' }, [_('Custom Device Name')]),
+					nameInp,
+					E('p', { class: 'rq-note', style: 'margin:0;line-height:1.5' }, [
+						_('Saved persistently across reboots and applied immediately across charts, Sankey flows, audit logs, and CSV exports. Clear the name to revert to DHCP / automatic fingerprint detection.')
+					]),
+					E('div', { style: 'display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:4px' }, btns)
+				])
+			]);
+			window.setTimeout(function() {
+				if (nameInp && nameInp.focus) {
+					nameInp.focus();
+					if (nameInp.select) nameInp.select();
+				}
+			}, 30);
+		}
+
+		function makeRenameBtn(mac, devInfo) {
+			if (!canWriteView || !mac) return null;
+			return E('button', {
+				type: 'button',
+				class: 'rq-rename-btn',
+				title: _('Rename device'),
+				click: function(ev) {
+					ev.preventDefault();
+					ev.stopPropagation();
+					openRenameModal(mac, devInfo);
+				}
+			}, ['✎']);
+		}
+
+		function openGroupRateLimitModal(g, friendlyName) {
+			if (!canWriteView || !g || !g.grp) return;
+			var curUl = Number(g.ul_kbps || 0);
+			var curDl = Number(g.dl_kbps || 0);
+			var toMbpsStr = function(k) { return k > 0 ? String(Number((k / 1000).toFixed(3))) : '0'; };
+
+			var inpStyle = 'width:100%;box-sizing:border-box;padding:7px 10px;border:1px solid var(--rq-border-2);border-radius:var(--rq-radius-ctl,6px);background:var(--rq-surface-2,var(--rq-surface));color:var(--rq-text);font-size:13px';
+			var dlInp = E('input', {
+				type: 'number', min: '0', max: '32767', step: 'any',
+				value: toMbpsStr(curDl),
+				placeholder: _('0 = unlimited (e.g. 2, 10, 50)'),
+				style: inpStyle
+			});
+			var ulInp = E('input', {
+				type: 'number', min: '0', max: '32767', step: 'any',
+				value: toMbpsStr(curUl),
+				placeholder: _('0 = unlimited (e.g. 2, 10, 50)'),
+				style: inpStyle
+			});
+
+			function submitLimit(ulMbps, dlMbps) {
+				var ulK = Math.max(0, Math.min(32767999, Math.round((parseFloat(ulMbps) || 0) * 1000)));
+				var dlK = Math.max(0, Math.min(32767999, Math.round((parseFloat(dlMbps) || 0) * 1000)));
+				callAuditSetGroupRate(Number(g.grp), String(g.label || ''), ulK, dlK).then(function(res) {
+					if (!res || !res.ok) {
+						ui.addNotification(null, E('p', {}, [_('Failed to set app rate limit: %s').format((res && res.error) ? _(res.error) : _('unknown error'))]), 'error');
+						return;
+					}
+					ui.hideModal();
+					if (res.hw_applied === false) {
+						ui.addNotification(null, E('p', {}, [_('Rate limit saved to UCI for %s (kernel POL2 rate command requires flashing the updated firmware).').format(friendlyName)]), 'warning');
+					} else if (ulK === 0 && dlK === 0) {
+						ui.addNotification(null, E('p', {}, [_('Hardware app rate limit removed for %s.').format(friendlyName)]), 'info');
+					} else {
+						ui.addNotification(null, E('p', {}, [
+							_('Hardware app rate limit updated for %s (↑ %s / ↓ %s).').format(
+								friendlyName,
+								ulK > 0 ? fmtKbpsShort(ulK) + 'bps' : _('Unlimited'),
+								dlK > 0 ? fmtKbpsShort(dlK) + 'bps' : _('Unlimited')
+							)
+						]), 'info');
+					}
+					if (lastRefresh) lastRefresh();
+				}).catch(function(err) {
+					ui.addNotification(null, E('p', {}, [_('Failed to set app rate limit: %s').format(err && err.message ? err.message : String(err))]), 'error');
+				});
+			}
+
+			var onEnter = function(ev) {
+				if (ev.key === 'Enter') {
+					ev.preventDefault();
+					submitLimit(ulInp.value, dlInp.value);
+				}
+			};
+			dlInp.addEventListener('keydown', onEnter);
+			ulInp.addEventListener('keydown', onEnter);
+
+			var dlPresets = [0, 2, 5, 10, 20, 50, 100].map(function(m) {
+				return E('button', {
+					type: 'button',
+					class: 'rq-btn-xs',
+					click: function() { dlInp.value = String(m); }
+				}, [m === 0 ? _('Unlimited') : (m + ' Mbps')]);
+			});
+			var ulPresets = [0, 1, 2, 5, 10, 20].map(function(m) {
+				return E('button', {
+					type: 'button',
+					class: 'rq-btn-xs',
+					click: function() { ulInp.value = String(m); }
+				}, [m === 0 ? _('Unlimited') : (m + ' Mbps')]);
+			});
+
+			var btns = [
+				E('button', { type: 'button', class: 'btn cbi-button', click: function() { ui.hideModal(); } }, [_('Cancel')])
+			];
+			if (curUl > 0 || curDl > 0) {
+				btns.push(E('button', {
+					type: 'button',
+					class: 'btn cbi-button',
+					click: function() { submitLimit(0, 0); }
+				}, [_('Remove Limit')]));
+			}
+			btns.push(E('button', {
+				type: 'button',
+				class: 'btn cbi-button cbi-button-apply',
+				click: function() { submitLimit(ulInp.value, dlInp.value); }
+			}, [_('Save & Apply Limit')]));
+
+			ui.showModal(_('Hardware App Rate Limit') + ' · ' + friendlyName, [
+				E('div', { style: 'display:flex;flex-direction:column;gap:10px;min-width:min(400px,86vw)' }, [
+					E('div', { class: 'rq-mono rq-note', style: 'margin:0' }, [
+						_('POL2 #%d (UL %d / DL %d)').format(g.grp, g.pol2_ul || g.grp, g.pol2_dl || (32 + g.grp)) +
+							(g.label ? (' · ' + g.label) : '')
+					]),
+					E('div', { style: 'display:grid;grid-template-columns:1fr 1fr;gap:10px' }, [
+						E('div', {}, [
+							E('label', { style: 'display:block;font-weight:600;font-size:12.5px;margin:0 0 4px' }, [_('Download Limit (Mbps)')]),
+							dlInp
+						]),
+						E('div', {}, [
+							E('label', { style: 'display:block;font-weight:600;font-size:12.5px;margin:0 0 4px' }, [_('Upload Limit (Mbps)')]),
+							ulInp
+						])
+					]),
+					E('div', { style: 'display:flex;flex-direction:column;gap:5px' }, [
+						E('div', { class: 'rq-note', style: 'margin:0;font-size:11.5px' }, [_('Quick Download Presets:')]),
+						E('div', { class: 'rq-limit-presets' }, dlPresets),
+						E('div', { class: 'rq-note', style: 'margin:2px 0 0;font-size:11.5px' }, [_('Quick Upload Presets:')]),
+						E('div', { class: 'rq-limit-presets' }, ulPresets)
+					]),
+					E('p', { class: 'rq-note', style: 'margin:0;line-height:1.5' }, [
+						_('Enforced directly by the RTL9617C L3TE POL2 ASIC token bucket at 0% CPU. Changes apply in milliseconds to active connections without disconnecting, and stack orthogonally with per-device HostPol limits and Q0–Q7 queues.')
+					]),
+					E('div', { style: 'display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:4px' }, btns)
+				])
+			]);
+			window.setTimeout(function() { if (dlInp && dlInp.focus) dlInp.focus(); }, 30);
+		}
+
+		function hasActiveFilters() {
+			return !!(state.filterQ || state.filterDev || state.filterGrp || state.filterSrc || state.filterWin || state.filterTsFrom || state.filterTsTo);
+		}
+
+		function syncDraftFromStatus(st) {
+			if (!st || !st.config || state.cfgDirty)
+				return;
+			state.cfgDraft = {
+				enabled: !!st.config.enabled,
+				quic_sni: !!st.config.quic_sni,
+				dns_audit: !!st.config.dns_audit,
+				storage_mode: st.config.storage_mode || 'auto',
+				usb_path: st.config.usb_path || '',
+				retain_days: Number(st.config.retain_days || 7)
+			};
+		}
+		syncDraftFromStatus(initStatus);
+
+		function computeRates(next, prev) {
+			var nextMap = {};
+			var totUl = 0, totDl = 0;
+			var topGrp = 0, topBps = 0;
+			var curMib = (next && next.audit_mib) || {};
+			var prevMib = (prev && prev.audit_mib) || {};
+			var dtMs = (next && prev && next.uptime_ms != null && prev.uptime_ms != null)
+				? (Number(next.uptime_ms) - Number(prev.uptime_ms)) : 0;
+
+			if (dtMs >= 500 && dtMs <= 60000 && curMib.available && prevMib.available) {
+				var dtSec = dtMs / 1000;
+				(curMib.groups || []).forEach(function(g) {
+					var p = (prevMib.by_grp || {})[String(g.grp)];
+					if (!p) return;
+					var dUl = Math.max(0, Number(g.ul_bytes || 0) - Number(p.ul_bytes || 0));
+					var dDl = Math.max(0, Number(g.dl_bytes || 0) - Number(p.dl_bytes || 0));
+					var ulBps = (dUl * 8) / dtSec;
+					var dlBps = (dDl * 8) / dtSec;
+					nextMap[String(g.grp)] = { ul: ulBps, dl: dlBps };
+					totUl += ulBps;
+					totDl += dlBps;
+					if (ulBps + dlBps > topBps) {
+						topBps = ulBps + dlBps;
+						topGrp = g.grp;
+					}
+				});
+			}
+			state.rates = nextMap;
+			state.totalUlBps = totUl;
+			state.totalDlBps = totDl;
+
+			if (next && next.queried_at) {
+				state.history.push({
+					ts: Number(next.queried_at),
+					ulBps: totUl,
+					dlBps: totDl,
+					topGrp: topGrp,
+					topBps: topBps
+				});
+				if (state.history.length > 36)
+					state.history.shift();
+			}
+		}
+
+		function fetchEvents() {
+			state.eventsLoading = true;
+			var lim = state.tab === 'visual' ? 12 : state.pageLimit;
+			var off = state.tab === 'visual' ? 0 : state.pageOffset;
+			return callAuditEvents(
+				state.filterQ,
+				state.filterDev,
+				Number(state.filterGrp || 0),
+				state.filterSrc,
+				Number(state.filterWin || 0),
+				lim,
+				off,
+				Number(state.filterTsFrom || 0),
+				Number(state.filterTsTo || 0)
+			).then(function(res) {
+				state.eventsLoading = false;
+				if (res && res.ok) {
+					state.events = res.items || [];
+					state.eventsTotal = Number(res.total || 0);
+					state.eventsRingCount = Number(res.ring_count || 0);
+				}
+				if (state.tab === 'logs' || state.tab === 'visual')
+					renderTabBody();
+			}).catch(function() {
+				state.eventsLoading = false;
+				if (state.tab === 'logs' || state.tab === 'visual')
+					renderTabBody();
+			});
+		}
+
+		function applyVisualFilter(patch, switchToLogs) {
+			if (patch.reset) {
+				state.filterQ = '';
+				state.filterDev = '';
+				state.filterGrp = 0;
+				state.filterSrc = '';
+				state.filterWin = 0;
+				state.filterTsFrom = 0;
+				state.filterTsTo = 0;
+			}
+			if (patch.q !== undefined) state.filterQ = String(patch.q);
+			if (patch.device !== undefined) state.filterDev = String(patch.device);
+			if (patch.grp !== undefined) state.filterGrp = Number(patch.grp || 0);
+			if (patch.source !== undefined) state.filterSrc = String(patch.source);
+			if (patch.window_sec !== undefined) {
+				state.filterWin = Number(patch.window_sec || 0);
+				state.filterTsFrom = 0;
+				state.filterTsTo = 0;
+			}
+			if (patch.ts_from !== undefined || patch.ts_to !== undefined) {
+				state.filterTsFrom = Number(patch.ts_from || 0);
+				state.filterTsTo = Number(patch.ts_to || 0);
+				state.filterWin = 0;
+			}
+			state.pageOffset = 0;
+			if (switchToLogs)
+				state.tab = 'logs';
+			hideTip();
+			renderTabBar();
+			renderFilterBar();
+			renderTabBody();
+			fetchEvents();
+		}
+
+		function exportCsv() {
+			if (state.exporting)
+				return;
+			state.exporting = true;
+			renderTabBody();
+
+			var collected = [];
+			var chunk = 200;
+			var gMeta = (state.status && state.status.group_meta) || {};
+
+			function nextPage(off) {
+				return callAuditEvents(
+					state.filterQ,
+					state.filterDev,
+					Number(state.filterGrp || 0),
+					state.filterSrc,
+					Number(state.filterWin || 0),
+					chunk,
+					off,
+					Number(state.filterTsFrom || 0),
+					Number(state.filterTsTo || 0)
+				).then(function(res) {
+					var list = (res && res.items) || [];
+					for (var i = 0; i < list.length; i++)
+						collected.push(list[i]);
+					var total = Number((res && res.total) || 0);
+					if (list.length === chunk && off + chunk < total && collected.length < 4096)
+						return nextPage(off + chunk);
+					return collected;
+				});
+			}
+
+			nextPage(0).then(function(rows) {
+				state.exporting = false;
+				var header = [
+					'Seq', 'Timestamp', 'LAN Device', 'LAN IP', 'LAN MAC',
+					'Proto', 'Remote IP', 'Remote Port', 'Source',
+					'POL2 Group', 'App Name', 'App ID', 'Domain / SNI', 'Queue', 'Initial Bytes'
+				].map(csvCell).join(',');
+				var lines = [header];
+				rows.forEach(function(e) {
+					var dev = resolveDevice(e.mac, e.src, hints, devNamesMap());
+					lines.push([
+						e.seq,
+						formatIsoTime(e.ts),
+						dev.name || dev.ip || e.src,
+						dev.ip || e.src,
+						dev.mac,
+						e.proto === 17 ? 'UDP' : 'TCP',
+						e.dst,
+						e.dport,
+						auditSourceLabel(e.source),
+						groupDisplayName(e.audit_grp, gMeta, ''),
+						e.app_name || '',
+						e.app_id || '',
+						e.host || '',
+						e.cos >= 0 ? ('Q' + e.cos) : '',
+						e.bytes || 0
+					].map(csvCell).join(','));
+				});
+				var bom = '\uFEFF';
+				var blob = new Blob([bom + lines.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' });
+				var url = URL.createObjectURL(blob);
+				var now = new Date();
+				var pad = function(n) { return n < 10 ? ('0' + n) : String(n); };
+				var fname = 'rtl9617c-audit-' + now.getFullYear() + pad(now.getMonth() + 1) + pad(now.getDate()) + '-' +
+					pad(now.getHours()) + pad(now.getMinutes()) + pad(now.getSeconds()) + '.csv';
+				var a = E('a', { href: url, download: fname });
+				a.click();
+				window.setTimeout(function() { URL.revokeObjectURL(url); }, 1000);
+				ui.addNotification(null, E('p', {}, [_('Exported %d behavior audit events to CSV.').format(rows.length)]), 'info');
+				renderTabBody();
+			}).catch(function(err) {
+				state.exporting = false;
+				ui.addNotification(null, E('p', {}, [_('CSV export failed: %s').format(err && err.message ? err.message : String(err))]), 'error');
+				renderTabBody();
+			});
+		}
+
+		function renderFilterBar() {
+			if (!hasActiveFilters()) {
+				dom.content(filterBarMount, []);
+				return;
+			}
+			var gMeta = (state.status && state.status.group_meta) || {};
+			var chips = [];
+			if (state.filterDev) {
+				var dInfo = resolveDevice(state.filterDev, state.filterDev, hints, devNamesMap());
+				chips.push(E('button', {
+					type: 'button',
+					class: 'rq-viz-chip',
+					click: function() { applyVisualFilter({ device: '' }, false); }
+				}, [_('Device: %s ×').format(dInfo.name || dInfo.ip || state.filterDev)]));
+			}
+			if (state.filterGrp > 0) {
+				chips.push(E('button', {
+					type: 'button',
+					class: 'rq-viz-chip',
+					click: function() { applyVisualFilter({ grp: 0 }, false); }
+				}, [_('Group: %s ×').format(groupDisplayName(state.filterGrp, gMeta, ''))]));
+			}
+			if (state.filterSrc) {
+				chips.push(E('button', {
+					type: 'button',
+					class: 'rq-viz-chip',
+					click: function() { applyVisualFilter({ source: '' }, false); }
+				}, [_('Engine: %s ×').format(auditSourceLabel(state.filterSrc))]));
+			}
+			if (state.filterQ) {
+				chips.push(E('button', {
+					type: 'button',
+					class: 'rq-viz-chip',
+					click: function() { applyVisualFilter({ q: '' }, false); }
+				}, [_('Keyword: %s ×').format(state.filterQ)]));
+			}
+			if (state.filterTsFrom > 0 && state.filterTsTo > 0) {
+				chips.push(E('button', {
+					type: 'button',
+					class: 'rq-viz-chip',
+					click: function() { applyVisualFilter({ ts_from: 0, ts_to: 0 }, false); }
+				}, [_('Slice: %s–%s ×').format(formatShortTime(state.filterTsFrom), formatShortTime(state.filterTsTo))]));
+			}
+
+			dom.content(filterBarMount, [
+				E('div', { class: 'rq-viz-filterbar' }, [
+					E('strong', {}, [_('Active Visual Filter:')])
+				].concat(chips).concat([
+					E('span', { style: 'margin-left:auto;display:inline-flex;gap:6px;flex-wrap:wrap' }, [
+						state.tab !== 'logs' ? E('button', {
+							type: 'button',
+							class: 'btn cbi-button cbi-button-apply rq-btn-sm',
+							click: function() { state.tab = 'logs'; renderTabBar(); renderTabBody(); fetchEvents(); }
+						}, [_('Open Full Log (%d) ▸').format(state.eventsTotal)]) : null,
+						E('button', {
+							type: 'button',
+							class: 'btn cbi-button rq-btn-sm',
+							click: function() { applyVisualFilter({ reset: true }, false); }
+						}, [_('Clear All')])
+					])
+				]))
+			]);
+		}
+
+		function renderKpis() {
+			var st = state.status || {};
+			var mib = st.audit_mib || {};
+			var dpi = st.dpi || {};
+			var fe = st.fe_summary || { total: 0, pol2_bound: 0, pol_host: 0 };
+			var rs = st.ring_summary || { total_in_ring: 0, unique_devices: 0, unique_hosts: 0, sources: {} };
+			var sto = st.storage || { has_usb_host: false, mounts: [], active_mode: 'ram' };
+
+			var mibTone = !mib.available ? 'danger' : (mib.enabled ? 'good' : 'warn');
+			var mibBadge = !mib.available ? _('Kernel Offline') : (mib.enabled ? _('POL2 64-Slot Active') : _('Paused'));
+			var k1 = qos.card(_('POL2 Hardware Total Traffic'), qos.badge(mibBadge, mibTone), [
+				E('div', { class: 'rq-kpi' }, [qos.formatBytes(mib.total_bytes || 0)]),
+				E('p', { class: 'rq-note' }, [
+					_('Live: ↑ %s · ↓ %s').format(qos.formatBps(state.totalUlBps), qos.formatBps(state.totalDlBps))
+				]),
+				E('p', { class: 'rq-note' }, [
+					_('Cumulative: ↑ %s · ↓ %s · %d pkts').format(
+						qos.formatBytes(mib.total_ul_bytes || 0),
+						qos.formatBytes(mib.total_dl_bytes || 0),
+						mib.total_pkts || 0
+					)
+				]),
+				(mib.rate_limited_groups || mib.rate_limited) > 0 ? E('p', { class: 'rq-note', style: 'color:var(--rq-warn);font-weight:500' }, [
+					_('HW limits: %d groups (%d dropped pkts)').format(mib.rate_limited_groups || mib.rate_limited || 0, mib.total_drop_pkts || 0)
+				]) : null
+			]);
+
+			var feBound = fe.pol2_bound || 0;
+			var feTot = fe.total || 0;
+			var k2 = qos.card(_('Audited ASIC Flows'), qos.badge(feBound > 0 ? _('0% Steady CPU') : _('Standby'), feBound > 0 ? 'good' : ''), [
+				E('div', { class: 'rq-kpi' }, [_('%d / %d HW flows').format(feBound, feTot)]),
+				qos.meterBar(feBound, Math.max(1, feTot), true),
+				E('p', { class: 'rq-note' }, [
+					_('Orthogonal to POL1 HostPol (%d host-limited flows). Works independently of QoS shaping.').format(fe.pol_host || 0)
+				])
+			]);
+
+			var ringCnt = dpi.audit_ring_count != null ? dpi.audit_ring_count : (rs.total_in_ring || 0);
+			var ringCap = dpi.audit_ring_cap || 4096;
+			var srcs = rs.sources || {};
+			var k3 = qos.card(_('Behavior Audit Events'), qos.badge(dpi.audit_enabled ? _('Capturing') : _('Paused'), dpi.audit_enabled ? 'good' : 'warn'), [
+				E('div', { class: 'rq-kpi' }, [_('%d / %d in ring').format(ringCnt, ringCap)]),
+				E('p', { class: 'rq-note' }, [
+					_('Total captured: %d · %d devices · %d unique domains').format(
+						dpi.audit_events || 0, rs.unique_devices || 0, rs.unique_hosts || 0
+					)
+				]),
+				E('p', { class: 'rq-note' }, [
+					_('TLS SNI %d · QUIC %d · HTTP %d · DNS %d').format(
+						(srcs.tls_sni || 0) + (srcs.audit_sni || 0),
+						srcs.quic_sni || 0,
+						srcs.http_host || 0,
+						srcs.audit_dns || 0
+					)
+				])
+			]);
+
+			var stoBadgeText = sto.active_mode === 'usb'
+				? _('USB Disk Active')
+				: (sto.has_usb_host ? _('RAM Only · USB Ready') : _('RAM Only (No USB)'));
+			var stoBadgeTone = sto.active_mode === 'usb' ? 'good' : 'info';
+			var usbInfo = sto.usb_stats;
+			var k4 = qos.card(_('Adaptive Log Storage'), qos.badge(stoBadgeText, stoBadgeTone), [
+				E('div', { class: 'rq-kpi' }, [
+					sto.active_mode === 'usb' ? _('USB JSONL + RAM') : _('RAM Ring Only')
+				]),
+				E('p', { class: 'rq-note' }, [
+					sto.active_mode === 'usb'
+						? _('Path: %s · %d daily files (%s)').format(
+							(usbInfo && usbInfo.dir) || (sto.active_usb_path + '/rtl9617c-audit'),
+							(usbInfo && usbInfo.files) || 0,
+							qos.formatBytes((usbInfo && usbInfo.total_bytes) || 0)
+						)
+						: (sto.has_usb_host
+							? _('USB controller detected (%d writable mounts). Enable USB persistence below or export CSV anytime.').format((sto.mounts || []).length)
+							: _('Hardware model has no USB port — locked to RAM ring (~600 KiB, zero internal flash wear).'))
+				])
+			]);
+
+			dom.content(kpiMount, [E('div', { class: 'rq-grid' }, [k1, k2, k3, k4])]);
+		}
+
+		function renderTabBar() {
+			var st = state.status || {};
+			var activeGrps = ((st.audit_mib && st.audit_mib.groups) || []).filter(function(g) { return g.total_bytes > 0 || g.total_pkts > 0; }).length;
+			var ringCnt = (st.dpi && st.dpi.audit_ring_count != null) ? st.dpi.audit_ring_count : ((st.ring_summary && st.ring_summary.total_in_ring) || 0);
+			var devCnt = (st.devices || []).length;
+
+			var tabs = [
+				{ id: 'visual', label: _('Visual Audit Studio') },
+				{ id: 'ranking', label: _('POL2 Hardware Traffic Ranking (%d)').format(activeGrps) },
+				{ id: 'logs', label: _('Behavior Audit Log (%d)').format(ringCnt) },
+				{ id: 'devices', label: _('Per-Device Profiles (%d)').format(devCnt) }
+			];
+
+			dom.content(tabBarMount, [
+				E('div', { class: 'rq-audit-tabs' }, tabs.map(function(t) {
+					return E('button', {
+						type: 'button',
+						class: 'rq-audit-tab' + (state.tab === t.id ? ' is-active' : ''),
+						click: function() {
+							state.tab = t.id;
+							hideTip();
+							renderTabBar();
+							renderFilterBar();
+							renderTabBody();
+							if (t.id === 'logs' || (t.id === 'visual' && hasActiveFilters()))
+								fetchEvents();
+						}
+					}, [t.label]);
+				}))
+			]);
+		}
+
+		/* --- Chart 1: Live POL2 ASIC Dual-Area Throughput Chart --- */
+		function buildThroughputCard() {
+			var st = state.status || {};
+			var gMeta = st.group_meta || {};
+			var hist = state.history;
+			var W = 780, H = 206, padL = 72, padR = 14, padT = 12, padB = 22;
+			var plotW = W - padL - padR;
+			var plotH = H - padT - padB;
+
+			var peakDl = 0, peakUl = 0;
+			hist.forEach(function(p) {
+				if (p.dlBps > peakDl) peakDl = p.dlBps;
+				if (p.ulBps > peakUl) peakUl = p.ulBps;
+			});
+			var maxY = Math.max(100000, peakDl, peakUl) * 1.15;
+
+			var defs = svgEl('defs', {}, [
+				svgEl('linearGradient', { id: 'rqGradDl', x1: '0', y1: '0', x2: '0', y2: '1' }, [
+					svgEl('stop', { offset: '0%', 'stop-color': '#2dce89', 'stop-opacity': '0.35' }),
+					svgEl('stop', { offset: '100%', 'stop-color': '#2dce89', 'stop-opacity': '0.02' })
+				]),
+				svgEl('linearGradient', { id: 'rqGradUl', x1: '0', y1: '0', x2: '0', y2: '1' }, [
+					svgEl('stop', { offset: '0%', 'stop-color': '#5e72e4', 'stop-opacity': '0.32' }),
+					svgEl('stop', { offset: '100%', 'stop-color': '#5e72e4', 'stop-opacity': '0.02' })
+				])
+			]);
+
+			var nodes = [defs];
+			for (var gi = 0; gi <= 3; gi++) {
+				var gy = padT + (plotH * gi) / 3;
+				var yVal = maxY * (1 - gi / 3);
+				nodes.push(svgEl('line', {
+					x1: padL, y1: gy.toFixed(1), x2: W - padR, y2: gy.toFixed(1),
+					stroke: 'var(--rq-border)', 'stroke-dasharray': gi === 3 ? null : '3 3', 'stroke-width': '1'
+				}));
+				nodes.push(svgEl('text', {
+					x: padL - 7, y: (gy + 4).toFixed(1), 'text-anchor': 'end',
+					fill: 'var(--rq-muted)', 'font-size': '12'
+				}, [qos.formatBps(yVal)]));
+			}
+
+			var crossLine = svgEl('line', {
+				x1: 0, y1: padT, x2: 0, y2: padT + plotH,
+				stroke: 'var(--rq-accent)', 'stroke-width': '1', 'stroke-dasharray': '3 2', visibility: 'hidden'
+			});
+			var dotDl = svgEl('circle', { r: '4', fill: '#2dce89', stroke: '#ffffff', 'stroke-width': '1.5', visibility: 'hidden' });
+			var dotUl = svgEl('circle', { r: '4', fill: '#5e72e4', stroke: '#ffffff', 'stroke-width': '1.5', visibility: 'hidden' });
+
+			if (hist.length >= 2) {
+				var ptsDl = [], ptsUl = [];
+				var n = hist.length;
+				for (var i = 0; i < n; i++) {
+					var x = padL + (plotW * i) / Math.max(1, n - 1);
+					var yDl = padT + plotH - Math.min(1, hist[i].dlBps / maxY) * plotH;
+					var yUl = padT + plotH - Math.min(1, hist[i].ulBps / maxY) * plotH;
+					ptsDl.push([x, yDl]);
+					ptsUl.push([x, yUl]);
+				}
+				var lineD = function(pts) {
+					return pts.map(function(p, idx) { return (idx === 0 ? 'M' : 'L') + p[0].toFixed(1) + ',' + p[1].toFixed(1); }).join(' ');
+				};
+				var areaD = function(pts) {
+					var base = (padT + plotH).toFixed(1);
+					return lineD(pts) + ' L' + pts[pts.length - 1][0].toFixed(1) + ',' + base + ' L' + pts[0][0].toFixed(1) + ',' + base + ' Z';
+				};
+				nodes.push(svgEl('path', { d: areaD(ptsDl), fill: 'url(#rqGradDl)' }));
+				nodes.push(svgEl('path', { d: areaD(ptsUl), fill: 'url(#rqGradUl)' }));
+				nodes.push(svgEl('path', { d: lineD(ptsDl), fill: 'none', stroke: '#2dce89', 'stroke-width': '2', 'stroke-linejoin': 'round' }));
+				nodes.push(svgEl('path', { d: lineD(ptsUl), fill: 'none', stroke: '#5e72e4', 'stroke-width': '2', 'stroke-linejoin': 'round' }));
+
+				/* X-axis start/mid/end timestamps */
+				[0, Math.floor((n - 1) / 2), n - 1].forEach(function(ti) {
+					var tx = padL + (plotW * ti) / Math.max(1, n - 1);
+					nodes.push(svgEl('text', {
+						x: tx.toFixed(1), y: H - 4, 'text-anchor': ti === 0 ? 'start' : (ti === n - 1 ? 'end' : 'middle'),
+						fill: 'var(--rq-muted)', 'font-size': '12'
+					}, [formatShortTime(hist[ti].ts)]));
+				});
+
+				nodes.push(crossLine, dotDl, dotUl);
+
+				/* Interactive invisible hover slices */
+				var colW = plotW / Math.max(1, n - 1);
+				for (var hi = 0; hi < n; hi++) {
+					(function(idx) {
+						var p = hist[idx];
+						var px = ptsDl[idx][0];
+						var rx = Math.max(padL, px - colW / 2);
+						var rw = Math.min(W - padR - rx, colW);
+						nodes.push(svgEl('rect', {
+							x: rx.toFixed(1), y: padT, width: Math.max(6, rw).toFixed(1), height: plotH,
+							fill: 'transparent', style: 'cursor:crosshair',
+							mouseenter: function(ev) {
+								crossLine.setAttribute('x1', px.toFixed(1));
+								crossLine.setAttribute('x2', px.toFixed(1));
+								crossLine.setAttribute('visibility', 'visible');
+								dotDl.setAttribute('cx', px.toFixed(1));
+								dotDl.setAttribute('cy', ptsDl[idx][1].toFixed(1));
+								dotDl.setAttribute('visibility', 'visible');
+								dotUl.setAttribute('cx', px.toFixed(1));
+								dotUl.setAttribute('cy', ptsUl[idx][1].toFixed(1));
+								dotUl.setAttribute('visibility', 'visible');
+								var lines = [
+									_('↓ Download: %s').format(qos.formatBps(p.dlBps)),
+									_('↑ Upload: %s').format(qos.formatBps(p.ulBps))
+								];
+								if (p.topGrp > 0 && p.topBps > 0)
+									lines.push(_('Top active: %s (%s)').format(groupDisplayName(p.topGrp, gMeta, ''), qos.formatBps(p.topBps)));
+								showTip(ev, formatShortTime(p.ts), lines);
+							},
+							mousemove: function(ev) {
+								var lines = [
+									_('↓ Download: %s').format(qos.formatBps(p.dlBps)),
+									_('↑ Upload: %s').format(qos.formatBps(p.ulBps))
+								];
+								if (p.topGrp > 0 && p.topBps > 0)
+									lines.push(_('Top active: %s (%s)').format(groupDisplayName(p.topGrp, gMeta, ''), qos.formatBps(p.topBps)));
+								showTip(ev, formatShortTime(p.ts), lines);
+							},
+							mouseleave: function() {
+								crossLine.setAttribute('visibility', 'hidden');
+								dotDl.setAttribute('visibility', 'hidden');
+								dotUl.setAttribute('visibility', 'hidden');
+								hideTip();
+							}
+						}));
+					})(hi);
+				}
+			} else {
+				nodes.push(svgEl('text', {
+					x: (padL + plotW / 2).toFixed(1), y: (padT + plotH / 2).toFixed(1),
+					'text-anchor': 'middle', fill: 'var(--rq-muted)', 'font-size': '12'
+				}, [_('Sampling live POL2 ASIC throughput (next tick in 4s)…')]));
+			}
+
+			var svg = svgEl('svg', {
+				class: 'rq-viz-svg rq-viz-svg-spark',
+				viewBox: '0 0 ' + W + ' ' + H,
+				width: String(W),
+				height: String(H),
+				preserveAspectRatio: 'xMidYMid meet'
+			}, nodes);
+
+			/* Live speed tickers by active POL2 group */
+			var activeTickers = Object.keys(state.rates).map(function(k) {
+				var r = state.rates[k];
+				return { grp: Number(k), ul: r.ul || 0, dl: r.dl || 0, tot: (r.ul || 0) + (r.dl || 0) };
+			}).filter(function(x) { return x.tot > 0; }).sort(function(a, b) { return b.tot - a.tot; }).slice(0, 4);
+
+			var tickerRow = activeTickers.length
+				? E('div', { class: 'rq-viz-ticker-row' }, [
+					E('span', { class: 'rq-note rq-viz-ticker-lbl' }, [_('Active now:')]),
+					E('div', { class: 'rq-viz-ticker-list' }, activeTickers.map(function(tk) {
+						return E('button', {
+							type: 'button',
+							class: 'rq-viz-ticker',
+							click: function() { applyVisualFilter({ grp: tk.grp }, false); }
+						}, [
+							E('strong', {}, [groupDisplayName(tk.grp, gMeta, '')]),
+							E('span', { class: 'rq-mono', style: 'color:var(--rq-good)' }, ['↓' + qos.formatBps(tk.dl)]),
+							E('span', { class: 'rq-mono', style: 'color:var(--rq-accent)' }, ['↑' + qos.formatBps(tk.ul)])
+						]);
+					}))
+				])
+				: null;
+
+			return qos.card(
+				_('Live POL2 ASIC Throughput Curve'),
+				qos.badge(_('Peak ↓ %s').format(qos.formatBps(peakDl)), peakDl > 0 ? 'good' : ''),
+				[
+					E('div', { class: 'rq-viz-inner rq-viz-spark-body' }, [
+						E('div', { class: 'rq-viz-spark-meta' }, [
+							E('span', { style: 'display:inline-flex;align-items:center;gap:5px' }, [
+								E('span', { class: 'rq-viz-dot', style: 'background:#2dce89' }),
+								E('strong', {}, [_('Download: %s').format(qos.formatBps(state.totalDlBps))])
+							]),
+							E('span', { style: 'display:inline-flex;align-items:center;gap:5px' }, [
+								E('span', { class: 'rq-viz-dot', style: 'background:#5e72e4' }),
+								E('strong', {}, [_('Upload: %s').format(qos.formatBps(state.totalUlBps))])
+							]),
+							E('span', { class: 'rq-note', style: 'margin:0 0 0 auto' }, [_('Hover curve for exact sample')])
+						]),
+						svg,
+						tickerRow
+					])
+				]
+			);
+		}
+
+		/* --- Chart 2: Interactive POL2 Traffic Composition Donut Chart --- */
+		function buildDonutCard() {
+			var st = state.status || {};
+			var mib = st.audit_mib || { groups: [], total_bytes: 0 };
+			var gMeta = st.group_meta || {};
+			var nonZero = (mib.groups || []).filter(function(g) { return Number(g.total_bytes || 0) > 0; });
+			var total = Number(mib.total_bytes || 0);
+
+			if (!nonZero.length || total <= 0) {
+				return qos.card(_('POL2 Hardware Traffic Breakdown'), qos.badge(_('Waiting'), ''), [
+					E('p', { class: 'rq-note' }, [_('No POL2 hardware traffic recorded yet. Once connections offload to L3FE, interactive category slices will appear here.')])
+				]);
+			}
+
+			var slices = [];
+			var topN = nonZero.slice(0, 6);
+			var restUl = 0, restDl = 0, restTot = 0;
+			for (var ri = 6; ri < nonZero.length; ri++) {
+				restUl += Number(nonZero[ri].ul_bytes || 0);
+				restDl += Number(nonZero[ri].dl_bytes || 0);
+				restTot += Number(nonZero[ri].total_bytes || 0);
+			}
+			topN.forEach(function(g, idx) {
+				slices.push({
+					grp: g.grp,
+					name: groupDisplayName(g.grp, gMeta, g.label),
+					ul: Number(g.ul_bytes || 0),
+					dl: Number(g.dl_bytes || 0),
+					total: Number(g.total_bytes || 0),
+					pct: (Number(g.total_bytes || 0) / total) * 100,
+					color: VIZ_COLORS[idx % VIZ_COLORS.length]
+				});
+			});
+			if (restTot > 0) {
+				slices.push({
+					grp: 0,
+					name: _('Other Groups (%d)').format(nonZero.length - 6),
+					ul: restUl, dl: restDl, total: restTot,
+					pct: (restTot / total) * 100,
+					color: '#94a3b8'
+				});
+			}
+
+			var cx = 100, cy = 100, r = 68, circ = 2 * Math.PI * r;
+			var centerTitle = svgEl('text', {
+				x: cx, y: cy - 10, 'text-anchor': 'middle',
+				fill: 'var(--rq-muted)', 'font-size': '11'
+			}, [_('Total ASIC')]);
+			var centerVal = svgEl('text', {
+				x: cx, y: cy + 12, 'text-anchor': 'middle',
+				fill: 'var(--rq-text)', 'font-size': '16', 'font-weight': '700'
+			}, [qos.formatBytes(total)]);
+			var centerSub = svgEl('text', {
+				x: cx, y: cy + 28, 'text-anchor': 'middle',
+				fill: 'var(--rq-muted)', 'font-size': '10'
+			}, [_('%d active groups').format(nonZero.length)]);
+
+			var arcEls = [];
+			var legEls = [];
+			var offset = 0;
+
+			function setHighlight(idx) {
+				arcEls.forEach(function(a, i) {
+					a.setAttribute('class', 'rq-viz-slice' + (idx < 0 ? '' : (i === idx ? ' is-hi' : ' is-dim')));
+				});
+				legEls.forEach(function(l, i) {
+					var isAct = (idx === i) || (idx < 0 && state.filterGrp > 0 && slices[i].grp === state.filterGrp);
+					l.className = 'rq-viz-leg-item' + (isAct ? ' is-active' : '');
+				});
+				if (idx >= 0 && slices[idx]) {
+					var sl = slices[idx];
+					centerTitle.textContent = truncLabel(sl.name, 12);
+					centerVal.textContent = qos.formatBytes(sl.total);
+					centerSub.textContent = sl.pct.toFixed(1) + '%';
+				} else {
+					centerTitle.textContent = _('Total ASIC');
+					centerVal.textContent = qos.formatBytes(total);
+					centerSub.textContent = _('%d active groups').format(nonZero.length);
+				}
+			}
+
+			var ringNodes = [];
+
+			slices.forEach(function(sl, idx) {
+				var frac = sl.total / total;
+				var segLen = Math.max(2, frac * circ);
+				var dash = segLen.toFixed(2) + ' ' + Math.max(0, circ - segLen).toFixed(2);
+				var dashOff = (-offset).toFixed(2);
+				offset += frac * circ;
+
+				var onClick = function() {
+					if (sl.grp > 0)
+						applyVisualFilter({ grp: state.filterGrp === sl.grp ? 0 : sl.grp }, false);
+				};
+				var onHover = function(ev) {
+					setHighlight(idx);
+					showTip(ev, sl.name + ' (' + sl.pct.toFixed(1) + '%)', [
+						_('Total: %s').format(qos.formatBytes(sl.total)),
+						_('↑ UL: %s · ↓ DL: %s').format(qos.formatBytes(sl.ul), qos.formatBytes(sl.dl)),
+						sl.grp > 0 ? _('Click to filter events in POL2 #%d').format(sl.grp) : ''
+					].filter(Boolean));
+				};
+				var onLeave = function() {
+					setHighlight(-1);
+					hideTip();
+				};
+
+				var arc = svgEl('circle', {
+					class: 'rq-viz-slice',
+					cx: cx, cy: cy, r: r, fill: 'none',
+					stroke: sl.color, 'stroke-width': '22',
+					'stroke-dasharray': dash,
+					'stroke-dashoffset': dashOff,
+					mouseenter: onHover,
+					mousemove: onHover,
+					mouseleave: onLeave,
+					click: onClick
+				});
+				arcEls.push(arc);
+				ringNodes.push(arc);
+
+				var leg = E('div', {
+					class: 'rq-viz-leg-item' + (state.filterGrp > 0 && sl.grp === state.filterGrp ? ' is-active' : ''),
+					mouseenter: onHover,
+					mouseleave: onLeave,
+					click: onClick
+				}, [
+					E('span', { class: 'rq-viz-dot', style: 'background:' + sl.color }),
+					E('div', { style: 'min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap' }, [
+						E('strong', {}, [sl.name]),
+						E('div', { class: 'rq-note rq-mono', style: 'margin:0;font-size:10.5px' }, [
+							'↑' + qos.formatBytes(sl.ul) + ' ↓' + qos.formatBytes(sl.dl)
+						])
+					]),
+					E('div', { class: 'rq-mono', style: 'text-align:right;font-weight:600' }, [
+						qos.formatBytes(sl.total),
+						E('div', { class: 'rq-note', style: 'margin:0;font-size:10.5px' }, [sl.pct.toFixed(1) + '%'])
+					])
+				]);
+				legEls.push(leg);
+			});
+
+			var svgNodes = [
+				svgEl('circle', { cx: cx, cy: cy, r: r, fill: 'none', stroke: 'var(--rq-inset)', 'stroke-width': '22' }),
+				svgEl('g', { transform: 'rotate(-90 100 100)' }, ringNodes),
+				centerTitle, centerVal, centerSub
+			];
+			var donutSvg = svgEl('svg', { class: 'rq-viz-svg rq-viz-svg-donut', viewBox: '0 0 200 200', width: '176', height: '176' }, svgNodes);
+
+			return qos.card(
+				_('POL2 Hardware Traffic Breakdown'),
+				qos.badge(_('Click Slice to Filter'), 'info'),
+				[
+					E('div', { class: 'rq-viz-donut-layout' }, [
+						donutSvg,
+						E('div', { class: 'rq-viz-legend' }, legEls)
+					])
+				]
+			);
+		}
+
+		/* --- Chart 3: Interactive Device <-> App/Category Flow Sankey Diagram --- */
+		function buildSankeyCard() {
+			var st = state.status || {};
+			var gMeta = st.group_meta || {};
+			var fm = (st.visual && st.visual.flow_matrix) || { devices: [], targets: [], links: [] };
+			var devs = fm.devices || [];
+			var tgts = fm.targets || [];
+			var links = fm.links || [];
+
+			if (!devs.length || !tgts.length || !links.length) {
+				return qos.card(_('Device ↔ App Behavior Flow Map'), qos.badge(_('No Flows Yet'), ''), [
+					E('p', { class: 'rq-note' }, [_('No LAN device-to-app behavior events captured in the ring buffer yet.')])
+				]);
+			}
+
+			var W = 780, H = 292;
+			var leftX = 176, rightX = 588, nodeW = 13;
+			var topY = 10, botY = H - 10, usableH = botY - topY, gap = 9;
+
+			function layoutCol(items) {
+				var tot = 0;
+				items.forEach(function(it) { tot += Math.max(1, Number(it.count || 1)); });
+				var availH = Math.max(40, usableH - gap * Math.max(0, items.length - 1));
+				var y = topY;
+				return items.map(function(it, i) {
+					var h = Math.max(12, (Math.max(1, Number(it.count || 1)) / Math.max(1, tot)) * availH);
+					var box = { y: y, h: h, off: 0, color: VIZ_COLORS[i % VIZ_COLORS.length] };
+					y += h + gap;
+					return box;
+				});
+			}
+
+			var devBoxes = layoutCol(devs);
+			var tgtBoxes = layoutCol(tgts);
+
+			/* Normalize column overflow if min-heights exceeded usableH */
+			[devBoxes, tgtBoxes].forEach(function(col) {
+				var last = col[col.length - 1];
+				if (last && last.y + last.h > botY) {
+					var scale = usableH / ((last.y + last.h) - topY);
+					col.forEach(function(b) {
+						b.y = topY + (b.y - topY) * scale;
+						b.h = Math.max(8, b.h * scale);
+					});
+				}
+			});
+
+			/* Compute sum of connected link weights per node so ribbons fill node heights cleanly */
+			var devLinkSum = devs.map(function() { return 0; });
+			var tgtLinkSum = tgts.map(function() { return 0; });
+			links.forEach(function(lk) {
+				devLinkSum[lk.src] = (devLinkSum[lk.src] || 0) + lk.count;
+				tgtLinkSum[lk.dst] = (tgtLinkSum[lk.dst] || 0) + lk.count;
+			});
+
+			var linkEls = [];
+			var devNodeEls = [];
+			var tgtNodeEls = [];
+
+			function highlightSankey(kind, idx) {
+				if (kind === 'none') {
+					linkEls.forEach(function(o) { o.el.setAttribute('class', 'rq-viz-sankey-link'); });
+					devNodeEls.forEach(function(el) { el.setAttribute('class', 'rq-viz-sankey-node'); });
+					tgtNodeEls.forEach(function(el) { el.setAttribute('class', 'rq-viz-sankey-node'); });
+					return;
+				}
+				var activeDevs = {}, activeTgts = {};
+				linkEls.forEach(function(o, li) {
+					var match = (kind === 'dev' && o.lk.src === idx) ||
+						(kind === 'tgt' && o.lk.dst === idx) ||
+						(kind === 'link' && li === idx);
+					o.el.setAttribute('class', 'rq-viz-sankey-link ' + (match ? 'is-hi' : 'is-dim'));
+					if (match) {
+						activeDevs[o.lk.src] = true;
+						activeTgts[o.lk.dst] = true;
+					}
+				});
+				devNodeEls.forEach(function(el, i) {
+					el.setAttribute('class', 'rq-viz-sankey-node' + (activeDevs[i] ? '' : ' is-dim'));
+				});
+				tgtNodeEls.forEach(function(el, i) {
+					el.setAttribute('class', 'rq-viz-sankey-node' + (activeTgts[i] ? '' : ' is-dim'));
+				});
+			}
+
+			var svgNodes = [];
+			var x1 = leftX + nodeW;
+			var x2 = rightX;
+			var midX = (x1 + x2) / 2;
+
+			/* 1. Ribbons */
+			links.forEach(function(lk, li) {
+				var db = devBoxes[lk.src];
+				var tb = tgtBoxes[lk.dst];
+				if (!db || !tb) return;
+				var sh = Math.max(2, (lk.count / Math.max(1, devLinkSum[lk.src])) * db.h);
+				var th = Math.max(2, (lk.count / Math.max(1, tgtLinkSum[lk.dst])) * tb.h);
+				var y1a = db.y + db.off;
+				var y1b = Math.min(db.y + db.h, y1a + sh);
+				db.off += sh;
+				var y2a = tb.y + tb.off;
+				var y2b = Math.min(tb.y + tb.h, y2a + th);
+				tb.off += th;
+
+				var dPath = [
+					'M', x1.toFixed(1), y1a.toFixed(1),
+					'C', midX.toFixed(1), y1a.toFixed(1), midX.toFixed(1), y2a.toFixed(1), x2.toFixed(1), y2a.toFixed(1),
+					'L', x2.toFixed(1), y2b.toFixed(1),
+					'C', midX.toFixed(1), y2b.toFixed(1), midX.toFixed(1), y1b.toFixed(1), x1.toFixed(1), y1b.toFixed(1),
+					'Z'
+				].join(' ');
+
+				var devInfo = resolveDevice(devs[lk.src].mac, devs[lk.src].ip, hints, devNamesMap(), devs[lk.src]);
+				var devLabel = devInfo.name || devInfo.ip || devs[lk.src].ip || devs[lk.src].mac;
+				var tgt = tgts[lk.dst];
+				var tgtLabel = tgt.is_app ? _(tgt.name) : groupDisplayName(tgt.grp, gMeta, '');
+
+				var onHover = function(ev) {
+					highlightSankey('link', li);
+					showTip(ev, devLabel + ' → ' + tgtLabel, [
+						_('%d audit events').format(lk.count),
+						_('Click ribbon to filter this device + target')
+					]);
+				};
+				var pathEl = svgEl('path', {
+					class: 'rq-viz-sankey-link',
+					d: dPath,
+					fill: db.color,
+					mouseenter: onHover,
+					mousemove: onHover,
+					mouseleave: function() { highlightSankey('none', -1); hideTip(); },
+					click: function() {
+						var patch = { device: devs[lk.src].mac || devs[lk.src].ip };
+						if (tgt.is_app) patch.q = tgt.name;
+						else patch.grp = tgt.grp;
+						applyVisualFilter(patch, false);
+					}
+				});
+				linkEls.push({ el: pathEl, lk: lk });
+				svgNodes.push(pathEl);
+			});
+
+			/* 2. Left device nodes */
+			devs.forEach(function(d, i) {
+				var b = devBoxes[i];
+				var info = resolveDevice(d.mac, d.ip, hints, devNamesMap(), d);
+				var lbl = info.name || info.ip || d.ip || d.mac;
+				var srcTxt = deviceSourceLabel(info.source);
+				var onHover = function(ev) {
+					highlightSankey('dev', i);
+					var tipLines = [];
+					if (info.ip || d.mac)
+						tipLines.push((info.ip || d.ip || '') + (d.mac ? ((info.ip || d.ip ? ' · ' : '') + d.mac) : ''));
+					if (srcTxt)
+						tipLines.push(_('Source: %s').format(srcTxt));
+					tipLines.push(_('%d audit events · Click to filter device').format(d.count));
+					showTip(ev, lbl, tipLines);
+				};
+				var gEl = svgEl('g', {
+					class: 'rq-viz-sankey-node',
+					mouseenter: onHover,
+					mousemove: onHover,
+					mouseleave: function() { highlightSankey('none', -1); hideTip(); },
+					click: function() {
+						var key = d.mac || d.ip;
+						applyVisualFilter({ device: state.filterDev === key ? '' : key }, false);
+					}
+				}, [
+					svgEl('rect', { x: leftX, y: b.y.toFixed(1), width: nodeW, height: b.h.toFixed(1), rx: '3', fill: b.color }),
+					svgEl('text', {
+						x: leftX - 8, y: (b.y + b.h / 2 + 4).toFixed(1),
+						'text-anchor': 'end', fill: 'var(--rq-text)', 'font-size': '12', 'font-weight': '600'
+					}, [truncLabel(lbl, 16)])
+				]);
+				devNodeEls.push(gEl);
+				svgNodes.push(gEl);
+			});
+
+			/* 3. Right target app/group nodes */
+			tgts.forEach(function(t, i) {
+				var b = tgtBoxes[i];
+				var lbl = t.is_app ? _(t.name) : groupDisplayName(t.grp, gMeta, '');
+				var onHover = function(ev) {
+					highlightSankey('tgt', i);
+					showTip(ev, lbl, [
+						_('%d audit events · Click to filter').format(t.count)
+					]);
+				};
+				var gEl = svgEl('g', {
+					class: 'rq-viz-sankey-node',
+					mouseenter: onHover,
+					mousemove: onHover,
+					mouseleave: function() { highlightSankey('none', -1); hideTip(); },
+					click: function() {
+						if (t.is_app)
+							applyVisualFilter({ q: state.filterQ === t.name ? '' : t.name }, false);
+						else
+							applyVisualFilter({ grp: state.filterGrp === t.grp ? 0 : t.grp }, false);
+					}
+				}, [
+					svgEl('rect', { x: rightX, y: b.y.toFixed(1), width: nodeW, height: b.h.toFixed(1), rx: '3', fill: b.color }),
+					svgEl('text', {
+						x: rightX + nodeW + 8, y: (b.y + b.h / 2 + 4).toFixed(1),
+						'text-anchor': 'start', fill: 'var(--rq-text)', 'font-size': '12', 'font-weight': '500'
+					}, [truncLabel(lbl, 18) + ' (' + t.count + ')'])
+				]);
+				tgtNodeEls.push(gEl);
+				svgNodes.push(gEl);
+			});
+
+			return qos.card(
+				_('Device ↔ App Behavior Flow Map'),
+				qos.badge(_('Hover Highlight · Click Filter'), 'info'),
+				[
+					E('div', { class: 'rq-viz-inner' }, [
+						svgEl('svg', {
+							class: 'rq-viz-svg rq-viz-svg-sankey',
+							viewBox: '0 0 ' + W + ' ' + H,
+							width: String(W),
+							height: String(H),
+							preserveAspectRatio: 'xMidYMid meet'
+						}, svgNodes)
+					])
+				]
+			);
+		}
+
+		/* --- Chart 4: Interactive Activity Timeline + Protocol Mix + Top Domains --- */
+		function buildTimelineAndDomainsCard() {
+			var st = state.status || {};
+			var vis = st.visual || {};
+			var timeline = vis.timeline || [];
+			var topDoms = (vis.top_domains || []).slice(0, 6);
+			var srcs = (st.ring_summary && st.ring_summary.sources) || {};
+
+			/* 4a. 24-bucket stacked SVG histogram */
+			var W = 780, H = 94, padL = 36, padR = 10, padT = 8, padB = 18;
+			var plotW = W - padL - padR, plotH = H - padT - padB;
+			var maxB = 1;
+			timeline.forEach(function(b) { if (b.total > maxB) maxB = b.total; });
+
+			var hNodes = [
+				svgEl('line', { x1: padL, y1: padT + plotH, x2: W - padR, y2: padT + plotH, stroke: 'var(--rq-border)', 'stroke-width': '1' }),
+				svgEl('text', { x: padL - 6, y: padT + 8, 'text-anchor': 'end', fill: 'var(--rq-muted)', 'font-size': '10.5' }, [String(maxB)]),
+				svgEl('text', { x: padL - 6, y: padT + plotH, 'text-anchor': 'end', fill: 'var(--rq-muted)', 'font-size': '10.5' }, ['0'])
+			];
+
+			if (timeline.length) {
+				var slotW = plotW / timeline.length;
+				var barW = Math.max(5, slotW - 4);
+				timeline.forEach(function(b, i) {
+					var bx = padL + i * slotW + (slotW - barW) / 2;
+					var totH = b.total > 0 ? Math.max(3, (b.total / maxB) * plotH) : 0;
+					var appH = b.app > 0 ? Math.max(2, (b.app / maxB) * plotH) : 0;
+					var genH = Math.max(0, totH - appH);
+					var isSel = (state.filterTsFrom === b.start && state.filterTsTo === b.end);
+
+					var onHover = function(ev) {
+						showTip(ev, formatShortTime(b.start) + ' – ' + formatShortTime(b.end), [
+							_('Total: %d events (%d matched apps)').format(b.total, b.app),
+							_('TLS %d · QUIC %d · HTTP %d · DNS %d').format(b.tls, b.quic, b.http, b.dns),
+							_('Click bar to filter this time window')
+						]);
+					};
+					var gBar = svgEl('g', {
+						class: 'rq-viz-histo-bar',
+						mouseenter: onHover,
+						mousemove: onHover,
+						mouseleave: hideTip,
+						click: function() {
+							if (b.total <= 0) return;
+							if (isSel) applyVisualFilter({ ts_from: 0, ts_to: 0 }, false);
+							else applyVisualFilter({ ts_from: b.start, ts_to: b.end }, false);
+						}
+					}, [
+						svgEl('rect', { x: bx.toFixed(1), y: padT, width: barW.toFixed(1), height: plotH, fill: isSel ? 'var(--rq-accent-soft)' : 'transparent', rx: '2' }),
+						genH > 0 ? svgEl('rect', { x: bx.toFixed(1), y: (padT + plotH - totH).toFixed(1), width: barW.toFixed(1), height: genH.toFixed(1), rx: '2', fill: '#5e72e4', opacity: isSel ? '1' : '0.72' }) : null,
+						appH > 0 ? svgEl('rect', { x: bx.toFixed(1), y: (padT + plotH - appH).toFixed(1), width: barW.toFixed(1), height: appH.toFixed(1), rx: '2', fill: '#2dce89' }) : null
+					]);
+					hNodes.push(gBar);
+				});
+
+				[0, Math.floor(timeline.length / 2), timeline.length - 1].forEach(function(ti) {
+					var tx = padL + (ti + 0.5) * slotW;
+					hNodes.push(svgEl('text', {
+						x: tx.toFixed(1), y: H - 3,
+						'text-anchor': ti === 0 ? 'start' : (ti === timeline.length - 1 ? 'end' : 'middle'),
+						fill: 'var(--rq-muted)', 'font-size': '10'
+					}, [formatShortTime(timeline[ti].start)]));
+				});
+			}
+
+			var histoSvg = svgEl('svg', {
+				class: 'rq-viz-svg rq-viz-svg-histo',
+				viewBox: '0 0 ' + W + ' ' + H,
+				width: String(W),
+				height: String(H),
+				preserveAspectRatio: 'xMidYMid meet'
+			}, hNodes);
+
+			/* 4b. Protocol / Engine Segmented Bar */
+			var protoDefs = [
+				{ k: 'tls_sni', label: _('TLS SNI'), cnt: Number(srcs.tls_sni || 0), color: '#2dce89' },
+				{ k: 'quic_sni', label: _('QUIC SNI'), cnt: Number(srcs.quic_sni || 0), color: '#11cdef' },
+				{ k: 'audit_sni', label: _('Audit SNI'), cnt: Number(srcs.audit_sni || 0), color: '#5e72e4' },
+				{ k: 'http_host', label: _('HTTP Host'), cnt: Number(srcs.http_host || 0), color: '#fb6340' },
+				{ k: 'audit_dns', label: _('DNS Query'), cnt: Number(srcs.audit_dns || 0), color: '#8965e0' }
+			].filter(function(p) { return p.cnt > 0; });
+			var protoSum = 0;
+			protoDefs.forEach(function(p) { protoSum += p.cnt; });
+
+			var protoBar = protoSum > 0 ? E('div', { class: 'rq-viz-proto-bar' }, protoDefs.map(function(p) {
+				var pct = (p.cnt / protoSum) * 100;
+				return E('div', {
+					class: 'rq-viz-proto-seg',
+					style: 'width:' + pct.toFixed(1) + '%;background:' + p.color,
+					title: p.label + ': ' + p.cnt + ' (' + pct.toFixed(1) + '%)',
+					click: function() { applyVisualFilter({ source: state.filterSrc === p.k ? '' : p.k }, false); }
+				});
+			})) : null;
+
+			var protoPills = protoSum > 0 ? E('div', { class: 'rq-viz-proto-pills' }, protoDefs.map(function(p) {
+				return E('button', {
+					type: 'button',
+					class: 'rq-btn-xs' + (state.filterSrc === p.k ? ' is-on' : ''),
+					click: function() { applyVisualFilter({ source: state.filterSrc === p.k ? '' : p.k }, false); }
+				}, [
+					E('span', { class: 'rq-viz-dot', style: 'background:' + p.color + ';width:7px;height:7px;margin-right:4px' }),
+					p.label + ' ' + p.cnt
+				]);
+			})) : null;
+
+			/* 4c. Top Domains Horizontal Bar Chart */
+			var maxDom = topDoms.length ? Math.max(1, topDoms[0].count) : 1;
+			var domList = topDoms.length ? E('div', { class: 'rq-viz-dom-list' }, topDoms.map(function(d) {
+				var pct = Math.min(100, (d.count / maxDom) * 100);
+				return E('div', {
+					class: 'rq-viz-dom-row',
+					title: _('Click to filter domain %s').format(d.host),
+					click: function() { applyVisualFilter({ q: state.filterQ === d.host ? '' : d.host }, false); }
+				}, [
+					E('div', { class: 'rq-mono', style: 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--rq-text)' }, [
+						d.host,
+						d.app_name ? E('span', { class: 'rq-note', style: 'margin-left:5px' }, ['· ' + _(d.app_name)]) : null
+					]),
+					E('div', { class: 'rq-viz-dom-bar' }, [E('span', { style: 'width:' + pct.toFixed(1) + '%' })]),
+					E('div', { class: 'rq-mono', style: 'text-align:right;color:var(--rq-muted);white-space:nowrap' }, [
+						_('%d · %dd').format(d.count, d.devices || 1)
+					])
+				]);
+			})) : E('p', { class: 'rq-note' }, [_('No visited domains captured yet.')]);
+
+			return qos.card(
+				_('Event Activity Timeline & Top Domains'),
+				qos.badge(_('Click Bar or Domain'), 'info'),
+				[
+					E('div', { class: 'rq-viz-inner' }, [
+						histoSvg,
+						protoBar,
+						protoPills,
+						E('div', { style: 'font-size:11.5px;font-weight:600;color:var(--rq-muted);margin:2px 0 5px' }, [_('Top Accessed Domains / SNI (hits · devices):')]),
+						domList
+					])
+				]
+			);
+		}
+
+		/* --- Inline Linked Live Preview Table inside Visual Studio --- */
+		function buildLinkedEventsCard() {
+			var st = state.status || {};
+			var gMeta = st.group_meta || {};
+			var list = hasActiveFilters() ? (state.events || []) : ((st.recent_events && st.recent_events.length) ? st.recent_events : (state.events || []));
+			var visible = list.slice(0, 10);
+
+			var rows = visible.map(function(e) {
+				var dev = resolveDevice(e.mac, e.src, hints, devNamesMap());
+				var protoStr = e.proto === 17 ? 'UDP' : 'TCP';
+				var grpName = e.audit_grp > 0 ? groupDisplayName(e.audit_grp, gMeta, '') : '—';
+				var subIp = dev.ipv4 || e.src;
+				return E('tr', {}, [
+					E('td', { class: 'rq-mono' }, [formatClock(e.ts)]),
+					E('td', { class: 'rq-wrap' }, [
+						E('div', { class: 'rq-dev-head' }, [
+							E('a', {
+								href: '#',
+								style: 'font-weight:600;color:var(--rq-text);text-decoration:none',
+								click: function(ev) { ev.preventDefault(); applyVisualFilter({ device: dev.mac || e.src }, false); }
+							}, [dev.name || subIp]),
+							deviceSourceBadge(dev.source),
+							makeRenameBtn(dev.mac, dev)
+						]),
+						E('div', { class: 'rq-mono rq-note', style: 'margin:0' }, [
+							subIp + (subIp !== e.src ? (' · ' + e.src) : '')
+						])
+					]),
+					E('td', { class: 'rq-wrap' }, [
+						e.app_name ? E('strong', {}, [_(e.app_name)]) : E('span', { class: 'rq-note', style: 'margin:0' }, [_('General Traffic')]),
+						e.audit_grp > 0 ? E('span', { class: 'rq-drill-tag is-accent', style: 'margin-left:6px' }, ['#' + e.audit_grp + ' ' + grpName]) : null
+					]),
+					E('td', { class: 'rq-wrap' }, [
+						e.host ? E('span', { class: 'rq-mono', style: 'color:var(--rq-accent);font-weight:600;margin-right:6px' }, [e.host]) : null,
+						E('span', { class: 'rq-mono rq-note' }, [protoStr + ' ' + e.dst + ':' + e.dport])
+					]),
+					E('td', {}, [
+						E('span', {
+							class: 'rq-drill-tag' + (e.source === 'quic_sni' || e.source === 'tls_sni' ? ' is-good' : (e.source === 'bt_dpi' ? ' is-warn' : ''))
+						}, [auditSourceLabel(e.source)])
+					])
+				]);
+			});
+
+			if (!rows.length) {
+				rows.push(E('tr', {}, [
+					E('td', { colspan: 5, class: 'rq-note' }, [
+						state.eventsLoading ? _('Loading audit events…') : _('No behavior audit events match the active filters.')
+					])
+				]));
+			}
+
+			var totalShown = hasActiveFilters() ? state.eventsTotal : ((st.ring_summary && st.ring_summary.total_in_ring) || visible.length);
+			return qos.card(
+				hasActiveFilters() ? _('Filtered Behavior Events (Linked Preview)') : _('Latest Behavior Audit Stream'),
+				qos.badge(_('%d events').format(totalShown), totalShown > 0 ? 'good' : ''),
+				[
+					E('div', { class: 'rq-table-wrap' }, [
+						E('table', { class: 'rq-table' }, [
+							E('thead', {}, [E('tr', {}, [
+								E('th', {}, [_('Time')]),
+								E('th', {}, [_('LAN Device')]),
+								E('th', {}, [_('App / POL2 Group')]),
+								E('th', {}, [_('Domain (SNI/Host) & Remote Endpoint')]),
+								E('th', {}, [_('Engine')])
+							])]),
+							E('tbody', {}, rows)
+						])
+					]),
+					E('div', { class: 'rq-actions-row' }, [
+						E('button', {
+							type: 'button',
+							class: 'btn cbi-button cbi-button-apply rq-btn-sm',
+							click: function() { state.tab = 'logs'; renderTabBar(); renderFilterBar(); renderTabBody(); fetchEvents(); }
+						}, [_('Open Full Behavior Log (%d) ▸').format(totalShown)]),
+						E('button', {
+							type: 'button',
+							class: 'btn cbi-button rq-btn-sm',
+							disabled: state.exporting ? 'disabled' : null,
+							click: exportCsv
+						}, [state.exporting ? _('Exporting…') : _('Export CSV')])
+					])
+				]
+			);
+		}
+
+		function renderVisualTab() {
+			return E('div', {}, [
+				E('div', { class: 'rq-viz-grid' }, [
+					buildThroughputCard(),
+					buildDonutCard(),
+					buildSankeyCard(),
+					buildTimelineAndDomainsCard()
+				]),
+				buildLinkedEventsCard()
+			]);
+		}
+
+		function renderRankingTab() {
+			var st = state.status || {};
+			var mib = st.audit_mib || { available: false, enabled: false, groups: [], total_bytes: 0 };
+			var gMeta = st.group_meta || {};
+			var totalBytes = Math.max(1, Number(mib.total_bytes || 0));
+
+			var groups = (mib.groups || []).filter(function(g) {
+				return (g.total_bytes > 0 || g.total_pkts > 0 || g.ul_kbps > 0 || g.dl_kbps > 0 || g.label !== '');
+			});
+
+			var rows = groups.map(function(g) {
+				var r = state.rates[String(g.grp)] || { ul: 0, dl: 0 };
+				var share = mib.total_bytes > 0 ? Math.min(100, (Number(g.total_bytes || 0) / totalBytes) * 100) : 0;
+				var friendly = groupDisplayName(g.grp, gMeta, g.label);
+				var limSummary = formatGroupLimitSummary(g.ul_kbps, g.dl_kbps);
+				var isLimited = limSummary !== '';
+				var dropCnt = Number(g.drop_pkts || ((g.ul_drop || 0) + (g.dl_drop || 0)) || 0);
+				var openFn = function(ev) {
+					if (ev) ev.stopPropagation();
+					applyVisualFilter({ reset: true, grp: g.grp }, true);
+				};
+				var limitFn = function(ev) {
+					if (ev) ev.stopPropagation();
+					openGroupRateLimitModal(g, friendly);
+				};
+
+				return E('tr', { class: 'rq-row-drill', click: openFn, title: _('Click to view audit events in this group') }, [
+					E('td', { class: 'rq-wrap' }, [
+						E('strong', {}, [friendly]),
+						E('div', { class: 'rq-note rq-mono', style: 'margin:2px 0 0' }, [
+							_('POL2 #%d (UL %d / DL %d)').format(g.grp, g.pol2_ul, g.pol2_dl) +
+								(g.label ? (' · ' + g.label) : '')
+						])
+					]),
+					E('td', { class: 'rq-mono' }, [
+						E('span', { style: r.ul > 0 ? 'color:var(--rq-accent);font-weight:600' : 'color:var(--rq-muted)' }, [qos.formatBps(r.ul)])
+					]),
+					E('td', { class: 'rq-mono' }, [
+						E('span', { style: r.dl > 0 ? 'color:var(--rq-good);font-weight:600' : 'color:var(--rq-muted)' }, [qos.formatBps(r.dl)])
+					]),
+					E('td', { class: 'rq-mono' }, [qos.formatBytes(g.ul_bytes || 0)]),
+					E('td', { class: 'rq-mono' }, [qos.formatBytes(g.dl_bytes || 0)]),
+					E('td', { class: 'rq-mono' }, [
+						E('strong', {}, [qos.formatBytes(g.total_bytes || 0)]),
+						E('div', { class: 'rq-note', style: 'margin:0' }, [_('%d pkts').format(g.total_pkts || 0)])
+					]),
+					E('td', { class: 'rq-mono' }, [
+						isLimited ? E('span', { class: 'rq-limit-tag' }, [limSummary]) : E('span', { class: 'rq-note', style: 'margin:0' }, [_('Unlimited')]),
+						dropCnt > 0 ? E('div', { class: 'rq-note', style: 'margin:2px 0 0;font-size:10.5px;color:var(--rq-warn)' }, [_('%d dropped').format(dropCnt)]) : null
+					]),
+					E('td', { class: 'rq-mono' }, [
+						E('span', { class: 'rq-rank-bar' }, [E('span', { style: 'width:' + share.toFixed(1) + '%' })]),
+						share.toFixed(1) + '%'
+					]),
+					E('td', {}, [
+						E('div', { style: 'display:flex;gap:6px;flex-wrap:wrap' }, [
+							canWriteView ? E('button', {
+								type: 'button',
+								class: 'btn cbi-button rq-btn-sm' + (isLimited ? ' cbi-button-action' : ''),
+								click: limitFn
+							}, [isLimited ? _('Edit Limit') : _('Limit')]) : null,
+							E('button', { type: 'button', class: 'btn cbi-button rq-btn-sm', click: openFn }, [_('Logs ▸')])
+						])
+					])
+				]);
+			});
+
+			if (!rows.length) {
+				rows.push(E('tr', {}, [
+					E('td', { colspan: 9, class: 'rq-note' }, [
+						!mib.available
+							? _('Kernel L3TE POL2 hardware audit interface (/sys/kernel/debug/rtl9617c_te/audit) is not available on this kernel.')
+							: _('No POL2 hardware traffic recorded yet. Active internet traffic offloaded to L3FE ASIC will increment per-category GB/TB counters automatically with 0% CPU overhead.')
+					])
+				]));
+			}
+
+			var hwNote = mib.available
+				? _('Hardware state: group64=%s · policer=%s · pm=%s · pol2_cfg=%s · dummy_pol1=%s').format(
+					mib.group64 ? 'ON' : 'OFF',
+					mib.policer_ready ? 'ON' : 'OFF',
+					mib.pm_ready ? 'ON' : 'OFF',
+					mib.pol2_cfg ? 'ON' : 'OFF',
+					mib.pol1_dummy ? 'ON' : 'OFF'
+				)
+				: '';
+
+			return qos.card(
+				_('Real-Time ASIC Hardware Traffic Ranking (L3TE POL2 64-Slot MIBs)'),
+				qos.badge(_('0% Steady CPU · 31 Groups'), mib.enabled ? 'good' : ''),
+				[
+					E('p', { class: 'rq-note', style: 'margin:0 0 10px' }, [
+						_('Counts 100% of hardware-offloaded upload & download bytes directly inside the RTL9617C L3TE ASIC across 31 bidirectional category/app buckets (slots 1..31), completely orthogonal to per-device HostPol speed limits. Click any row to inspect matching domains and devices.')
+					]),
+					E('div', { class: 'rq-table-wrap' }, [
+						E('table', { class: 'rq-table' }, [
+							E('thead', {}, [E('tr', {}, [
+								E('th', {}, [_('Category / App Group')]),
+								E('th', {}, [_('Live UL')]),
+								E('th', {}, [_('Live DL')]),
+								E('th', {}, [_('Total UL')]),
+								E('th', {}, [_('Total DL')]),
+								E('th', {}, [_('Total Traffic')]),
+								E('th', {}, [_('HW Limit')]),
+								E('th', {}, [_('Share')]),
+								E('th', {}, [_('Action')])
+							])]),
+							E('tbody', {}, rows)
+						])
+					]),
+					hwNote ? E('p', { class: 'rq-note rq-mono', style: 'margin:10px 0 0' }, [hwNote]) : null
+				]
+			);
+		}
+
+		function renderLogsTab() {
+			var st = state.status || {};
+			var gMeta = st.group_meta || {};
+			var devs = st.devices || [];
+			var composing = false;
+
+			var searchInp = E('input', {
+				type: 'search',
+				value: state.filterQ,
+				placeholder: _('Search domain / SNI, app, IP, MAC, or port…'),
+				compositionstart: function() { composing = true; },
+				compositionend: function(ev) {
+					composing = false;
+					applyVisualFilter({ q: ev.target.value }, false);
+				},
+				keydown: function(ev) {
+					if (ev.key === 'Enter')
+						applyVisualFilter({ q: ev.target.value }, false);
+				},
+				change: function(ev) {
+					if (composing) return;
+					applyVisualFilter({ q: ev.target.value }, false);
+				}
+			});
+
+			var devOpts = [E('option', { value: '' }, [_('All LAN Devices')])];
+			var seenDev = {};
+			devs.forEach(function(d) {
+				var val = d.mac || d.ip;
+				if (!val || seenDev[val]) return;
+				seenDev[val] = true;
+				var info = resolveDevice(d.mac, d.ip, hints, devNamesMap(), d);
+				var dispIp = info.ip || d.ip || d.mac;
+				var lbl = (info.name ? (info.name + ' · ') : '') + dispIp + ' (' + d.events + ')';
+				devOpts.push(E('option', { value: val, selected: state.filterDev === val ? 'selected' : null }, [lbl]));
+			});
+			var devSel = E('select', {
+				change: function(ev) { applyVisualFilter({ device: ev.target.value }, false); }
+			}, devOpts);
+
+			var grpOpts = [E('option', { value: '0' }, [_('All POL2 Groups')])];
+			Object.keys(gMeta).sort(function(a, b) { return Number(a) - Number(b); }).forEach(function(k) {
+				var gm = gMeta[k];
+				grpOpts.push(E('option', {
+					value: String(gm.grp),
+					selected: Number(state.filterGrp) === Number(gm.grp) ? 'selected' : null
+				}, ['#' + gm.grp + ' · ' + _(gm.name || gm.label)]));
+			});
+			var grpSel = E('select', {
+				change: function(ev) { applyVisualFilter({ grp: Number(ev.target.value || 0) }, false); }
+			}, grpOpts);
+
+			var srcSel = E('select', {
+				change: function(ev) { applyVisualFilter({ source: ev.target.value }, false); }
+			}, [
+				['', _('All Engines')],
+				['tls_sni', _('TLS SNI (Matched App)')],
+				['quic_sni', _('QUIC v1/v2 SNI')],
+				['http_host', _('HTTP Host')],
+				['audit_sni', _('General TLS SNI')],
+				['audit_dns', _('DNS Query')],
+				['oaf_bytes', _('OAF Bytes')],
+				['bt_dpi', _('Anti-BT DPI')],
+				['elephant', _('Elephant')]
+			].map(function(p) {
+				return E('option', { value: p[0], selected: state.filterSrc === p[0] ? 'selected' : null }, [p[1]]);
+			}));
+
+			var winSel = E('select', {
+				change: function(ev) { applyVisualFilter({ window_sec: Number(ev.target.value || 0) }, false); }
+			}, [
+				[0, _('Full Ring Buffer')],
+				[300, _('Last 5 Minutes')],
+				[3600, _('Last 1 Hour')],
+				[86400, _('Last 24 Hours')]
+			].map(function(p) {
+				return E('option', { value: String(p[0]), selected: Number(state.filterWin) === p[0] ? 'selected' : null }, [p[1]]);
+			}));
+
+			var clearFilterBtn = hasActiveFilters() ? E('button', {
+				type: 'button',
+				class: 'btn cbi-button rq-btn-sm',
+				click: function() { applyVisualFilter({ reset: true }, false); }
+			}, [_('Reset Filters')]) : null;
+
+			var exportBtn = E('button', {
+				type: 'button',
+				class: 'btn cbi-button cbi-button-action rq-btn-sm',
+				disabled: state.exporting ? 'disabled' : null,
+				click: exportCsv
+			}, [state.exporting ? _('Exporting…') : _('Export CSV')]);
+
+			var rows = (state.events || []).map(function(e) {
+				var dev = resolveDevice(e.mac, e.src, hints, devNamesMap());
+				var protoStr = e.proto === 17 ? 'UDP' : 'TCP';
+				var grpName = e.audit_grp > 0 ? groupDisplayName(e.audit_grp, gMeta, '') : '—';
+				var subIp = dev.ipv4 || e.src;
+
+				return E('tr', {}, [
+					E('td', { class: 'rq-mono' }, [formatClock(e.ts)]),
+					E('td', { class: 'rq-wrap' }, [
+						E('div', { class: 'rq-dev-head' }, [
+							E('a', {
+								href: '#',
+								style: 'font-weight:600;color:var(--rq-text);text-decoration:none',
+								title: _('Filter by this device'),
+								click: function(ev) {
+									ev.preventDefault();
+									applyVisualFilter({ device: dev.mac || e.src }, false);
+								}
+							}, [dev.name || subIp]),
+							deviceSourceBadge(dev.source),
+							makeRenameBtn(dev.mac, dev)
+						]),
+						E('div', { class: 'rq-mono rq-note', style: 'margin:0' }, [
+							subIp + (dev.mac ? (' · ' + dev.mac) : '')
+						])
+					]),
+					E('td', { class: 'rq-wrap' }, [
+						e.app_name ? E('strong', {}, [_(e.app_name)]) : E('span', { class: 'rq-note', style: 'margin:0' }, [_('General Traffic')]),
+						e.audit_grp > 0 ? E('div', { class: 'rq-note', style: 'margin:2px 0 0' }, [
+							E('span', { class: 'rq-drill-tag is-accent' }, ['#' + e.audit_grp + ' ' + grpName])
+						]) : null
+					]),
+					E('td', { class: 'rq-wrap' }, [
+						e.host ? E('div', { class: 'rq-mono', style: 'color:var(--rq-accent);font-weight:600;word-break:break-all' }, [e.host]) : null,
+						E('div', { class: 'rq-mono rq-note', style: 'margin:0' }, [protoStr + ' ' + e.dst + ':' + e.dport])
+					]),
+					E('td', {}, [
+						E('span', {
+							class: 'rq-drill-tag' + (e.source === 'quic_sni' || e.source === 'tls_sni' ? ' is-good' : (e.source === 'bt_dpi' ? ' is-warn' : ''))
+						}, [auditSourceLabel(e.source)])
+					]),
+					E('td', {}, [
+						e.cos >= 0 ? qos.queueTag(e.cos) : E('span', { class: 'rq-note', style: 'margin:0' }, ['—'])
+					])
+				]);
+			});
+
+			if (!rows.length) {
+				rows.push(E('tr', {}, [
+					E('td', { colspan: 6, class: 'rq-note' }, [
+						state.eventsLoading
+							? _('Loading audit events…')
+							: (hasActiveFilters()
+								? _('No behavior audit events match the active filters.')
+								: _('No behavior audit events captured in the ring buffer yet. Browse any website or open an app to watch TLS SNI / QUIC / HTTP events appear immediately.'))
+					])
+				]));
+			}
+
+			var startIdx = state.eventsTotal > 0 ? (state.pageOffset + 1) : 0;
+			var endIdx = Math.min(state.eventsTotal, state.pageOffset + (state.events || []).length);
+			var hasPrev = state.pageOffset > 0;
+			var hasNext = (state.pageOffset + state.pageLimit) < state.eventsTotal;
+
+			return qos.card(
+				_('Network Behavior Audit Log (TLS SNI / QUIC v1-v2 / HTTP / DNS)'),
+				qos.badge(_('%d matched / %d in ring').format(state.eventsTotal, state.eventsRingCount), state.eventsTotal > 0 ? 'good' : ''),
+				[
+					E('div', { class: 'rq-toolbar' }, [
+						searchInp, devSel, grpSel, srcSel, winSel,
+						E('button', { type: 'button', class: 'btn cbi-button rq-btn-sm', click: function() { state.pageOffset = 0; fetchEvents(); } }, [_('Filter')]),
+						clearFilterBtn,
+						exportBtn
+					]),
+					E('div', { class: 'rq-table-wrap' }, [
+						E('table', { class: 'rq-table' }, [
+							E('thead', {}, [E('tr', {}, [
+								E('th', {}, [_('Time')]),
+								E('th', {}, [_('LAN Device')]),
+								E('th', {}, [_('App / POL2 Group')]),
+								E('th', {}, [_('Domain (SNI/Host) & Remote Endpoint')]),
+								E('th', {}, [_('Engine')]),
+								E('th', {}, [_('QoS')])
+							])]),
+							E('tbody', {}, rows)
+						])
+					]),
+					E('div', { class: 'rq-pager' }, [
+						E('span', { class: 'rq-note', style: 'margin:0' }, [
+							_('Showing %d–%d of %d matching events (4096-entry kernel ring buffer, newest first).').format(startIdx, endIdx, state.eventsTotal)
+						]),
+						E('div', { style: 'display:flex;gap:8px' }, [
+							E('button', {
+								type: 'button',
+								class: 'btn cbi-button rq-btn-sm',
+								disabled: !hasPrev ? 'disabled' : null,
+								click: function() {
+									state.pageOffset = Math.max(0, state.pageOffset - state.pageLimit);
+									fetchEvents();
+								}
+							}, [_('← Previous')]),
+							E('button', {
+								type: 'button',
+								class: 'btn cbi-button rq-btn-sm',
+								disabled: !hasNext ? 'disabled' : null,
+								click: function() {
+									state.pageOffset += state.pageLimit;
+									fetchEvents();
+								}
+							}, [_('Next →')])
+						])
+					])
+				]
+			);
+		}
+
+		function renderDevicesTab() {
+			var st = state.status || {};
+			var devs = st.devices || [];
+
+			var rows = devs.map(function(d) {
+				var info = resolveDevice(d.mac, d.ip, hints, devNamesMap(), d);
+				var targetKey = d.mac || d.ip;
+				var dispIp = info.ip || d.ip || '';
+				var appChips = (d.top_apps || []).map(function(a) {
+					return E('button', {
+						type: 'button',
+						class: 'rq-btn-xs',
+						click: function() { applyVisualFilter({ reset: true, device: targetKey, q: a.name }, true); }
+					}, [_(a.name) + ' (' + a.count + ')']);
+				});
+				var hostChips = (d.top_hosts || []).map(function(h) {
+					return E('button', {
+						type: 'button',
+						class: 'rq-btn-xs rq-mono',
+						click: function() { applyVisualFilter({ reset: true, device: targetKey, q: h.name }, true); }
+					}, [h.name + ' (' + h.count + ')']);
+				});
+
+				return E('tr', {}, [
+					E('td', { class: 'rq-wrap' }, [
+						E('div', { class: 'rq-dev-head' }, [
+							E('strong', {}, [info.name || dispIp || d.mac]),
+							deviceSourceBadge(info.source),
+							makeRenameBtn(d.mac || info.mac, info)
+						]),
+						E('div', { class: 'rq-mono rq-note', style: 'margin:0' }, [
+							dispIp + (dispIp && d.mac ? ' · ' : '') + (d.mac || '')
+						])
+					]),
+					E('td', { class: 'rq-mono' }, [
+						E('strong', {}, [String(d.events || 0)]),
+						E('div', { class: 'rq-note', style: 'margin:0' }, [d.last_ts ? formatClock(d.last_ts) : '—'])
+					]),
+					E('td', { class: 'rq-mono' }, [
+						d.hw_monitored
+							? E('div', {}, [
+								E('span', { class: 'rq-hw-tag' }, [_('HostPol HW')]),
+								E('div', { style: 'margin-top:2px' }, [
+									'↑ ' + qos.formatBytes(d.hw_ul_bytes || 0) + ' / ↓ ' + qos.formatBytes(d.hw_dl_bytes || 0)
+								])
+							])
+							: E('a', {
+								href: L.url('admin/network/rtl9617c_qos_v2/hosts'),
+								class: 'rq-note',
+								style: 'color:var(--rq-accent)'
+							}, [_('Add to HostPol for HW bytes ↗')])
+					]),
+					E('td', { class: 'rq-wrap' }, [
+						appChips.length
+							? E('div', { class: 'rq-cat-chips' }, appChips)
+							: E('span', { class: 'rq-note', style: 'margin:0' }, ['—'])
+					]),
+					E('td', { class: 'rq-wrap' }, [
+						hostChips.length
+							? E('div', { class: 'rq-cat-chips' }, hostChips)
+							: E('span', { class: 'rq-note', style: 'margin:0' }, ['—'])
+					]),
+					E('td', {}, [
+						E('div', { style: 'display:flex;gap:6px;flex-wrap:wrap' }, [
+							(canWriteView && (d.mac || info.mac)) ? E('button', {
+								type: 'button',
+								class: 'btn cbi-button rq-btn-sm',
+								click: function() { openRenameModal(d.mac || info.mac, info); }
+							}, [_('Rename')]) : null,
+							E('button', {
+								type: 'button',
+								class: 'btn cbi-button rq-btn-sm',
+								click: function() { applyVisualFilter({ reset: true, device: targetKey }, true); }
+							}, [_('View Logs ▸')])
+						])
+					])
+				]);
+			});
+
+			if (!rows.length) {
+				rows.push(E('tr', {}, [
+					E('td', { colspan: 6, class: 'rq-note' }, [
+						_('No LAN devices seen in the audit ring buffer yet.')
+					])
+				]));
+			}
+
+			return qos.card(
+				_('Per-Device Behavior Profiles'),
+				qos.badge(_('%d devices').format(devs.length), devs.length ? 'good' : ''),
+				[
+					E('p', { class: 'rq-note', style: 'margin:0 0 10px' }, [
+						_('Aggregates recent accessed apps and domains per LAN client MAC/IP, paired with per-device ASIC HostPol byte counters when configured. Names resolve automatically via custom alias → DHCP hostname → domain fingerprint → MAC vendor, and can be renamed with one click.')
+					]),
+					E('div', { class: 'rq-table-wrap' }, [
+						E('table', { class: 'rq-table' }, [
+							E('thead', {}, [E('tr', {}, [
+								E('th', {}, [_('LAN Device')]),
+								E('th', {}, [_('Events / Last Seen')]),
+								E('th', {}, [_('Device HW Traffic')]),
+								E('th', {}, [_('Top Apps')]),
+								E('th', {}, [_('Top Domains / SNI')]),
+								E('th', {}, [_('Action')])
+							])]),
+							E('tbody', {}, rows)
+						])
+					])
+				]
+			);
+		}
+
+		function renderTabBody() {
+			var node;
+			if (state.tab === 'visual')
+				node = renderVisualTab();
+			else if (state.tab === 'logs')
+				node = renderLogsTab();
+			else if (state.tab === 'devices')
+				node = renderDevicesTab();
+			else
+				node = renderRankingTab();
+			dom.content(tabBodyMount, [node]);
+		}
+
+		function renderConfigCard() {
+			var st = state.status || {};
+			var sto = st.storage || { has_usb_host: false, mounts: [], active_mode: 'ram' };
+			var draft = state.cfgDraft || { enabled: true, quic_sni: true, dns_audit: false, storage_mode: 'auto', usb_path: '', retain_days: 7 };
+			var canWrite = L.hasViewPermission();
+
+			function makeToggle(key, title, desc) {
+				var cb = E('input', {
+					type: 'checkbox',
+					checked: draft[key] ? 'checked' : null,
+					disabled: !canWrite ? 'disabled' : null,
+					change: function(ev) {
+						draft[key] = !!ev.target.checked;
+						state.cfgDirty = true;
+					}
+				});
+				return E('label', { class: 'rq-audit-toggle' }, [
+					cb,
+					E('div', {}, [
+						E('div', { style: 'font-weight:600;font-size:13px' }, [title]),
+						E('div', { class: 'rq-note', style: 'margin:2px 0 0' }, [desc])
+					])
+				]);
+			}
+
+			var storageControls = [];
+			if (sto.has_usb_host) {
+				var modeSel = E('select', {
+					class: 'rq-sel',
+					disabled: !canWrite ? 'disabled' : null,
+					change: function(ev) {
+						draft.storage_mode = ev.target.value;
+						if (draft.storage_mode === 'usb' && !draft.usb_path && (sto.mounts || []).length)
+							draft.usb_path = sto.mounts[0].path;
+						state.cfgDirty = true;
+						renderConfigCard();
+					}
+				}, [
+					E('option', { value: 'ram', selected: draft.storage_mode !== 'usb' ? 'selected' : null }, [_('RAM Ring Buffer Only (4096 events · Zero Flash Wear)')]),
+					E('option', { value: 'usb', selected: draft.storage_mode === 'usb' ? 'selected' : null }, [_('Persist to USB External Disk (Daily Rotated JSONL)')])
+				]);
+
+				var mountOpts = (sto.mounts || []).length
+					? (sto.mounts || []).map(function(m) {
+						return E('option', {
+							value: m.path,
+							selected: draft.usb_path === m.path ? 'selected' : null
+						}, [m.path + ' (' + m.dev + ' · ' + m.fstype + ')']);
+					})
+					: [E('option', { value: '' }, [_('No writable USB partition mounted')])];
+
+				var mountSel = E('select', {
+					class: 'rq-sel',
+					disabled: (!canWrite || draft.storage_mode !== 'usb' || !(sto.mounts || []).length) ? 'disabled' : null,
+					change: function(ev) {
+						draft.usb_path = ev.target.value;
+						state.cfgDirty = true;
+					}
+				}, mountOpts);
+
+				var retainInp = E('input', {
+					type: 'number',
+					min: '1',
+					max: '90',
+					value: String(draft.retain_days || 7),
+					disabled: (!canWrite || draft.storage_mode !== 'usb') ? 'disabled' : null,
+					style: 'width:88px;padding:4px 8px;border:1px solid var(--rq-border-2);border-radius:var(--rq-radius-ctl);background:var(--rq-surface-2);color:var(--rq-text)',
+					change: function(ev) {
+						draft.retain_days = Math.max(1, Math.min(90, parseInt(ev.target.value, 10) || 7));
+						state.cfgDirty = true;
+					}
+				});
+
+				storageControls.push(E('div', { style: 'display:flex;flex-wrap:wrap;gap:10px;align-items:center' }, [
+					E('strong', { style: 'font-size:12.5px' }, [_('Log Storage Mode:')]),
+					modeSel,
+					draft.storage_mode === 'usb' ? mountSel : null,
+					draft.storage_mode === 'usb' ? E('label', { style: 'display:inline-flex;align-items:center;gap:6px;margin:0;font-size:12px' }, [_('Retain days:'), retainInp]) : null
+				]));
+				storageControls.push(E('p', { class: 'rq-note', style: 'margin:0' }, [
+					_('USB host controller detected on this board. USB mode writes daily rotated JSONL files under <usb>/rtl9617c-audit/ and never touches internal NAND/NOR flash.')
+				]));
+			} else {
+				storageControls.push(E('div', { style: 'display:flex;flex-wrap:wrap;gap:8px;align-items:center' }, [
+					qos.badge(_('No USB Controller Detected'), 'info'),
+					E('strong', { style: 'font-size:12.5px' }, [_('Hardware-Adaptive Mode: RAM Ring Buffer Only (4096 events)')])
+				]));
+				storageControls.push(E('p', { class: 'rq-note', style: 'margin:0' }, [
+					_('This router hardware does not expose a USB host port. To protect internal flash longevity, audit logs stay strictly in RAM (~600 KiB) and can be exported to CSV from the Behavior Audit Log tab anytime.')
+				]));
+			}
+
+			var saveBtn = canWrite ? E('button', {
+				type: 'button',
+				class: 'btn cbi-button cbi-button-apply rq-btn-sm',
+				disabled: state.savingCfg ? 'disabled' : null,
+				click: function() {
+					state.savingCfg = true;
+					renderConfigCard();
+					callAuditSaveConfig(
+						draft.enabled,
+						draft.quic_sni,
+						draft.dns_audit,
+						sto.has_usb_host ? draft.storage_mode : 'ram',
+						sto.has_usb_host && draft.storage_mode === 'usb' ? draft.usb_path : '',
+						draft.retain_days
+					).then(function(res) {
+						state.savingCfg = false;
+						if (!res || !res.ok) {
+							ui.addNotification(null, E('p', {}, [_('Failed to save audit settings: %s').format((res && res.error) ? _(res.error) : _('unknown error'))]), 'error');
+							renderConfigCard();
+							return;
+						}
+						state.cfgDirty = false;
+						ui.addNotification(null, E('p', {}, [_('Hardware behavior audit settings saved and applied with zero connection drops.')]), 'info');
+						if (lastRefresh) lastRefresh();
+					}).catch(function(err) {
+						state.savingCfg = false;
+						ui.addNotification(null, E('p', {}, [_('Save failed: %s').format(err && err.message ? err.message : String(err))]), 'error');
+						renderConfigCard();
+					});
+				}
+			}, [state.savingCfg ? _('Saving…') : _('Save & Apply Audit Settings')]) : null;
+
+			var clearMibBtn = canWrite ? E('button', {
+				type: 'button',
+				class: 'btn cbi-button rq-btn-sm',
+				click: function() {
+					callAuditClear('mib').then(function() {
+						state.history = [];
+						ui.addNotification(null, E('p', {}, [_('POL2 hardware traffic counters cleared.')]), 'info');
+						if (lastRefresh) lastRefresh();
+					});
+				}
+			}, [_('Clear POL2 Counters')]) : null;
+
+			var clearLogBtn = canWrite ? E('button', {
+				type: 'button',
+				class: 'btn cbi-button rq-btn-sm',
+				click: function() {
+					callAuditClear('log').then(function() {
+						ui.addNotification(null, E('p', {}, [_('Behavior audit ring buffer cleared.')]), 'info');
+						if (lastRefresh) lastRefresh();
+						if (state.tab === 'logs' || hasActiveFilters()) fetchEvents();
+					});
+				}
+			}, [_('Clear Audit Log')]) : null;
+
+			dom.content(cfgMount, [
+				qos.card(
+					_('Audit Engine & Hardware-Adaptive Storage Settings'),
+					qos.badge(draft.enabled ? _('Independent Service') : _('Disabled'), draft.enabled ? 'good' : 'warn'),
+					[
+						E('div', { class: 'rq-audit-cfg-grid' }, [
+							makeToggle('enabled', _('Enable Hardware Behavior Audit'),
+								_('Activates L3TE POL2 64-slot hardware traffic counting and kernel TLS/HTTP/QUIC behavior ring. Runs independently even when QoS shaping is disabled.')),
+							makeToggle('quic_sni', _('QUIC v1/v2 (HTTP/3 UDP/443) Initial SNI'),
+								_('Decrypts RFC 9001 Initial ClientHello SNI using ARMv8 AES/SHA256 crypto extensions for YouTube, Bilibili, Douyin, and Chrome HTTP/3 traffic.')),
+							makeToggle('dns_audit', _('Audit DNS Queries (UDP/53, 60s Dedup)'),
+								_('Optionally logs deduplicated LAN DNS domain lookups into the behavior ring (useful for non-TLS/DoH clients).'))
+						]),
+						E('div', { class: 'rq-storage-box' }, storageControls),
+						E('div', { class: 'rq-actions-row' }, [saveBtn, clearMibBtn, clearLogBtn])
+					]
+				)
+			]);
+		}
+
+		dom.content(liveMount, [kpiMount, tabBarMount, filterBarMount, tabBodyMount, cfgMount]);
+
+		function onStatusUpdate(next, prev) {
+			if (!next) return;
+			computeRates(next, prev || state.status);
+			state.prevStatus = state.status;
+			state.status = next;
+			syncDraftFromStatus(next);
+			renderKpis();
+			renderTabBar();
+			renderFilterBar();
+			if (state.tab === 'visual' || state.tab === 'ranking' || state.tab === 'devices')
+				renderTabBody();
+			if (state.tab === 'visual' && hasActiveFilters())
+				fetchEvents();
+			if (!state.cfgDirty)
+				renderConfigCard();
+		}
+
+		renderKpis();
+		renderTabBar();
+		renderFilterBar();
+		renderTabBody();
+		renderConfigCard();
+
+		return qos.setupLivePage(
+			_('Hardware Behavior Audit'),
+			_('Zero-CPU RTL9617C ASIC per-category/app traffic auditing (L3TE POL2 64-slot MIBs) paired with first-packet TLS SNI, QUIC v1/v2 HTTP/3, HTTP Host, and optional DNS behavior logging.'),
+			liveMount,
+			onStatusUpdate,
+			null,
+			{
+				interval: 4,
+				fetcher: callAuditStatus,
+				hideApply: true,
+				eyebrow: _('RTL9617C ASIC Hardware Audit · L3TE POL2 64-Slot MIBs + QUIC/TLS First-Packet DPI'),
+				extraControls: [
+					function(refreshFn) {
+						lastRefresh = refreshFn;
+						return E('button', {
+							type: 'button',
+							class: 'btn cbi-button',
+							click: function() {
+								refreshFn();
+								if (state.tab === 'logs' || hasActiveFilters())
+									fetchEvents();
+							}
+						}, [_('Refresh Now')]);
+					}
+				]
+			}
+		);
+	}
+});

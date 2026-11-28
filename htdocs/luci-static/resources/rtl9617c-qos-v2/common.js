@@ -38,6 +38,12 @@ var callAppCatalogDeleteAppRpc = decl('app_catalog_delete_app', ['id']);
 var callAppCatalogImportRpc = decl('app_catalog_import', ['format', 'mode', 'payload', 'default_cat', 'target_app_id', 'target_app_name']);
 var callAppCatalogResetRpc = decl('app_catalog_reset');
 var callApplyCatalogRulesRpc = decl('apply_catalog_rules', ['mode', 'match_type', 'target_id', 'cos']);
+var callAuditStatusRpc = decl('audit_status');
+var callAuditEventsRpc = decl('audit_events', ['q', 'device', 'grp', 'source', 'window_sec', 'limit', 'offset', 'ts_from', 'ts_to']);
+var callAuditClearRpc = decl('audit_clear', ['scope']);
+var callAuditSaveConfigRpc = decl('audit_save_config', ['enabled', 'quic_sni', 'dns_audit', 'storage_mode', 'usb_path', 'retain_days']);
+var callAuditSetDeviceNameRpc = decl('audit_set_device_name', ['mac', 'name']);
+var callAuditSetGroupRateRpc = decl('audit_set_group_rate', ['grp', 'label', 'ul_kbps', 'dl_kbps']);
 
 var callHostHintsRpc = rpc.declare({
 	object: 'luci-rpc',
@@ -53,7 +59,7 @@ function ensureCss() {
 	document.head.appendChild(E('link', {
 		id: id,
 		rel: 'stylesheet',
-		href: L.resource('rtl9617c-qos-v2/common.css') + '?v=20261128e'
+		href: L.resource('rtl9617c-qos-v2/common.css') + '?v=20261128m'
 	}));
 }
 
@@ -71,7 +77,10 @@ function queueTag(cos) {
 function sourceLabel(src) {
 	var map = {
 		tls_sni: _('TLS SNI'),
+		quic_sni: _('QUIC SNI'),
 		http_host: _('HTTP Host'),
+		audit_sni: _('Audit SNI'),
+		audit_dns: _('DNS Query'),
 		oaf_bytes: _('OAF Bytes'),
 		oaf_overlap: _('OAF Priority'),
 		oaf: _('OAF'),
@@ -229,7 +238,7 @@ function setupLivePage(title, subtitle, liveMount, onData, formNode, opts) {
 		}
 	}, [_('Pause refresh')]);
 
-	var applyBtn = E('button', {
+	var applyBtn = opts.hideApply ? null : E('button', {
 		type: 'button',
 		class: 'btn cbi-button cbi-button-apply',
 		click: function() {
@@ -254,11 +263,11 @@ function setupLivePage(title, subtitle, liveMount, onData, formNode, opts) {
 	return E('div', { class: 'rtlqos' }, [
 		E('div', { class: 'rq-header' }, [
 			E('div', {}, [
-				E('p', { class: 'rq-eyebrow' }, [_('RTL9617C Smart Hardware SQM v2 · First-Packet DPI + Full ASIC Offload')]),
+				E('p', { class: 'rq-eyebrow' }, [opts.eyebrow || _('RTL9617C Smart Hardware SQM v2 · First-Packet DPI + Full ASIC Offload')]),
 				E('h2', {}, [title]),
 				E('p', { class: 'rq-note' }, [subtitle])
 			]),
-			E('div', { class: 'rq-controls' }, [updatedEl, toggleBtn].concat(extraBtns).concat([L.hasViewPermission() ? applyBtn : null]))
+			E('div', { class: 'rq-controls' }, [updatedEl, toggleBtn].concat(extraBtns).concat([applyBtn && L.hasViewPermission() ? applyBtn : null]))
 		]),
 		liveMount,
 		formNode ? E('div', { class: 'rq-form' }, [formNode]) : null
@@ -288,6 +297,12 @@ return baseclass.extend({
 	callAppCatalogImport: callAppCatalogImportRpc,
 	callAppCatalogReset: callAppCatalogResetRpc,
 	callApplyCatalogRules: callApplyCatalogRulesRpc,
+	callAuditStatus: callAuditStatusRpc,
+	callAuditEvents: callAuditEventsRpc,
+	callAuditClear: callAuditClearRpc,
+	callAuditSaveConfig: callAuditSaveConfigRpc,
+	callAuditSetDeviceName: callAuditSetDeviceNameRpc,
+	callAuditSetGroupRate: callAuditSetGroupRateRpc,
 	callHostHints: callHostHintsRpc,
 	ensureCss: ensureCss,
 	badge: badge,

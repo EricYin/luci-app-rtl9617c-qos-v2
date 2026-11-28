@@ -38,6 +38,9 @@ enum dpi_source_kind {
 	DPI_SRC_MANUAL,
 	DPI_SRC_EXEMPT,
 	DPI_SRC_NFT_RULE,
+	DPI_SRC_QUIC_SNI,
+	DPI_SRC_AUDIT_SNI,
+	DPI_SRC_AUDIT_DNS,
 };
 
 #define DPI_APP_ID_LEN		32
@@ -57,9 +60,25 @@ enum dpi_source_kind {
 #define DPI_MAX_LITERAL_LEN	48U
 #define DPI_PAYLOAD_CAP		1500U
 
+/* Reserved L3TE POL2 hardware audit groups (1..31; 0 = unassigned) */
+#define DPI_AUDIT_GRP_MAX	31U
+#define DPI_AUDIT_GRP_BT	25U
+#define DPI_AUDIT_GRP_ELEPHANT	26U
+#define DPI_AUDIT_GRP_PPS	27U
+#define DPI_AUDIT_GRP_MANUAL	28U
+#define DPI_AUDIT_GRP_OTHER	31U
+
+#define DPI_AUDIT_RING_SIZE	4096U
+#define DPI_AUDIT_RING_MASK	(DPI_AUDIT_RING_SIZE - 1U)
+#define DPI_DNS_DEDUP_SLOTS	256U
+#define DPI_DNS_DEDUP_SEC	60U
+
 struct dpi_config {
 	bool enabled;
 	bool anti_bt;
+	bool audit_enabled;
+	bool audit_quic;
+	bool audit_dns;
 	u8 bt_cos;
 	u8 elephant_cos;
 	u8 pps_guard_cos;
@@ -74,6 +93,7 @@ struct dpi_stats {
 	atomic64_t pkts_inspected;
 	atomic64_t flows_classified;
 	atomic64_t sni_hits;
+	atomic64_t quic_hits;
 	atomic64_t http_hits;
 	atomic64_t oaf_hits;
 	atomic64_t bt_hits;
@@ -81,12 +101,14 @@ struct dpi_stats {
 	atomic64_t elephant_hits;
 	atomic64_t pps_guard_hits;
 	atomic64_t manual_overrides;
+	atomic64_t audit_events;
 };
 
 struct dpi_app_stat {
 	u16 slot;
 	u8 cos;
 	u8 source;
+	u8 audit_grp;
 	char app_id[DPI_APP_ID_LEN];
 	char app_name[DPI_APP_NAME_LEN];
 	atomic64_t hits;
@@ -98,6 +120,7 @@ struct dpi_dom_rule {
 	u32 hash;
 	u16 app_slot;
 	u8 cos;
+	u8 audit_grp;
 	u8 dom_len;
 	char domain[DPI_HOST_LEN];
 };
@@ -110,6 +133,7 @@ struct dpi_byte_check {
 struct dpi_sig_rule {
 	u16 app_slot;
 	u8 cos;
+	u8 audit_grp;
 	u8 proto;	/* 0 = any, IPPROTO_TCP, IPPROTO_UDP */
 	u16 port_min;
 	u16 port_max;
@@ -166,7 +190,11 @@ struct dpi_flow_entry {
 	u16 app_slot;
 	u8 cos;
 	u8 source;
+	u8 audit_grp;
 	u8 flags;	/* bit0=done, bit1=bt, bit2=manual, bit3=exempt, bit4=cos_valid */
+	u8 lan_mac[6];
+	bool has_mac;
+	bool audit_logged;
 	u32 pkts;
 	u64 bytes;
 	unsigned long last_jiffies;
@@ -187,7 +215,37 @@ struct dpi_match_result {
 	bool is_bt;
 	u8 cos;
 	u8 source;
+	u8 host_source;	/* source of extracted host even if no QoS rule matched */
+	u8 audit_grp;
 	u16 app_slot;
+	char host[DPI_HOST_LEN];
+};
+
+struct dpi_audit_event {
+	u64 seq;
+	s64 ts_sec;
+	u8 family;
+	u8 proto;
+	u8 cos;
+	u8 source;
+	u8 audit_grp;
+	u8 has_mac;
+	u8 lan_mac[6];
+	__be16 sport;
+	__be16 dport;
+	union {
+		struct {
+			__be32 src;
+			__be32 dst;
+		} v4;
+		struct {
+			struct in6_addr src;
+			struct in6_addr dst;
+		} v6;
+	} ip;
+	u64 bytes;
+	char app_id[DPI_APP_ID_LEN];
+	char app_name[DPI_APP_NAME_LEN];
 	char host[DPI_HOST_LEN];
 };
 
@@ -205,12 +263,22 @@ extern spinlock_t dpi_flow_lock;
 extern struct hlist_head dpi_flow_ht[DPI_FLOW_HASH_BUCKETS];
 extern u32 dpi_flow_count;
 
+extern spinlock_t dpi_audit_lock;
+extern struct dpi_audit_event *dpi_audit_ring;
+extern u64 dpi_audit_next_seq;
+extern u32 dpi_audit_count;
+
 /* dpi_main.c helpers */
 const char *dpi_source_name(u8 src);
-u16 dpi_find_or_add_app(const char *app_id, const char *app_name, u8 cos, u8 src);
+u16 dpi_find_or_add_app(const char *app_id, const char *app_name, u8 cos,
+			u8 src, u8 audit_grp);
 void dpi_record_app_hit(u16 app_slot, u64 bytes);
 void dpi_reset_stats_all(void);
 void dpi_clear_all_flows(void);
+void dpi_clear_audit_ring(void);
+void dpi_audit_emit(const struct dpi_tuple_key *key, const u8 *lan_mac,
+		    bool has_mac, u8 cos, u8 source, u8 audit_grp,
+		    u16 app_slot, const char *host, u64 bytes);
 struct dpi_flow_entry *dpi_flow_lookup_locked(const struct dpi_tuple_key *key, u32 hash);
 struct dpi_flow_entry *dpi_flow_upsert_locked(const struct dpi_tuple_key *key, u32 hash);
 u32 dpi_tuple_hash(const struct dpi_tuple_key *key);
@@ -219,10 +287,12 @@ void dpi_ct_mark_update(struct nf_conn *ct, u32 set_bits, u32 clear_bits);
 /* dpi_parse.c helpers */
 u32 dpi_domain_hash(const char *s, size_t len);
 bool dpi_is_exempt_rcu(const struct dpi_ruleset *rs, const struct dpi_tuple_key *key);
+size_t dpi_extract_dns_qname(const u8 *data, size_t len, char *out, size_t out_cap);
 void dpi_inspect_payload(const struct dpi_ruleset *rs,
 			 u8 proto, u16 sport, u16 dport,
 			 const u8 *payload, size_t len,
-			 bool anti_bt, u8 bt_cos,
+			 u8 *quic_work_buf, size_t quic_work_cap,
+			 bool anti_bt, u8 bt_cos, bool allow_quic,
 			 struct dpi_match_result *res);
 
 /* dpi_proc.c helpers */

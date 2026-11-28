@@ -8,6 +8,8 @@
 					"status",
 					"conntrack_flows",
 					"rule_hits_detail",
+					"audit_status",
+					"audit_events",
 					"oaf_get",
 					"app_catalog",
 					"app_catalog_full"
@@ -34,7 +36,11 @@
 					"app_catalog_delete_app",
 					"app_catalog_import",
 					"app_catalog_reset",
-					"apply_catalog_rules"
+					"apply_catalog_rules",
+					"audit_clear",
+					"audit_save_config",
+					"audit_set_device_name",
+					"audit_set_group_rate"
 				]
 			}
 		}

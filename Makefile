@@ -3,7 +3,7 @@ include $(INCLUDE_DIR)/kernel.mk
 
 PKG_NAME:=luci-app-rtl9617c-qos-v2
 PKG_VERSION:=2.0.0
-PKG_RELEASE:=6
+PKG_RELEASE:=8
 PKG_LICENSE:=GPL-2.0-or-later
 PKG_BUILD_DEPENDS:=luci-base/host
 
@@ -97,6 +97,7 @@ if [ -z "$${IPKG_INSTROOT}" ]; then
 		 /usr/libexec/rtl9617c-qos-v2-apply \
 		 /usr/libexec/rtl9617c-qos-v2-autorate \
 		 /usr/libexec/rtl9617c-qos-v2-fw4-include \
+		 /usr/libexec/rtl9617c-audit-logger \
 		 /etc/init.d/rtl9617c-qos-v2 \
 		 /etc/hotplug.d/iface/90-rtl9617c-qos-v2 \
 		 /etc/hotplug.d/firewall/90-rtl9617c-qos-v2; do

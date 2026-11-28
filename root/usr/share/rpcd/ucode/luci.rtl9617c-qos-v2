@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 'use strict';
 
-import { access, chmod, glob, mkdir, open, popen, readfile, rename, unlink, writefile } from 'fs';
+import { access, chmod, glob, mkdir, open, popen, readfile, rename, stat, unlink, writefile } from 'fs';
 import { cursor } from 'uci';
 import * as qos from 'rtl9617c.qos_v2';
 
@@ -203,6 +203,26 @@ function read_nft_stats() {
 	return out;
 }
 
+function read_audit_mib_fresh() {
+	return qos.parse_audit_mib(readfile(qos.te_file('audit')));
+}
+
+function inspect_usb_audit_dir(usb_path) {
+	if (!usb_path || usb_path == '')
+		return { dir: '', files: 0, total_bytes: 0, latest: '' };
+	let dir = usb_path + '/rtl9617c-audit';
+	let files = glob(dir + '/audit-*.jsonl') || [];
+	sort(files);
+	let total_bytes = 0;
+	for (let f in files) {
+		let st = stat(f);
+		if (st && st.size)
+			total_bytes += st.size;
+	}
+	let latest = length(files) ? files[length(files) - 1] : '';
+	return { dir, files: length(files), total_bytes, latest };
+}
+
 function read_fe_qos_summary() {
 	let candidates = glob('/sys/kernel/debug/*.ethernet/flows');
 	let path = length(candidates) ? candidates[0] : '/sys/kernel/debug/4f4300000.ethernet/flows';
@@ -210,7 +230,7 @@ function read_fe_qos_summary() {
 	if (raw == null)
 		return null;
 	let total = 0, cos_explicit = 0, cos_high = 0, cos_normal = 0, cos_low = 0;
-	let pol_flow = 0, pol_host = 0;
+	let pol_flow = 0, pol_host = 0, pol2_bound = 0;
 	let cos_counts = [0, 0, 0, 0, 0, 0, 0, 0];
 	for (let line in split(trim(raw), '\n')) {
 		if (line == '' || match(line, /\bdeleting=1\b/) != null)
@@ -229,8 +249,11 @@ function read_fe_qos_summary() {
 			if (pm[2] == '1') pol_host++;
 			else pol_flow++;
 		}
+		let p2 = match(line, /\bpol2=([0-9]+)\b/);
+		if (p2 != null && +p2[1] > 0)
+			pol2_bound++;
 	}
-	return { total, cos_explicit, cos_high, cos_normal, cos_low, cos_counts, pol_flow, pol_host };
+	return { total, cos_explicit, cos_high, cos_normal, cos_low, cos_counts, pol_flow, pol_host, pol2_bound };
 }
 
 function read_ip_to_mac_map() {
@@ -248,6 +271,131 @@ function read_ip_to_mac_map() {
 			map_ip[lc(m[1])] = lc(m[2]);
 	}
 	return map_ip;
+}
+
+function clean_hostname_str(raw) {
+	let s = trim('' + (raw ?? ''));
+	if (s == '' || s == '*' || s == '-')
+		return '';
+	if (length(s) > 4 && lc(substr(s, length(s) - 4)) == '.lan')
+		s = substr(s, 0, length(s) - 4);
+	return s;
+}
+
+function read_lan_device_directory(ctx) {
+	let aliases = {};
+	let dhcp_names = {};
+	let mac_to_ipv4 = {};
+	let ip_to_mac = {};
+
+	/* 1. ARP (IPv4) & NDP (IPv6) neighbor tables */
+	let arp = readfile('/proc/net/arp') || '';
+	for (let line in split(arp, '\n')) {
+		let f = split(trim(line), /\s+/);
+		if (length(f) >= 4 && match(f[3], /^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$/) && f[3] != '00:00:00:00:00:00') {
+			let ip = f[0], mac = lc(f[3]);
+			ip_to_mac[ip] = mac;
+			if (!exists(mac_to_ipv4, mac) || f[2] != '0x0')
+				mac_to_ipv4[mac] = ip;
+		}
+	}
+	let n6 = read_cmd_output('ip -6 neigh show');
+	for (let line in split(n6, '\n')) {
+		let m = match(trim(line), /^([0-9a-fA-F:]+)\s+dev\s+\S+\s+lladdr\s+([0-9a-fA-F:]{17})/);
+		if (m != null)
+			ip_to_mac[lc(m[1])] = lc(m[2]);
+	}
+
+	/* 2. DHCP active leases (/tmp/dhcp.leases) */
+	let leases = readfile('/tmp/dhcp.leases') || '';
+	for (let line in split(leases, '\n')) {
+		let f = split(trim(line), /\s+/);
+		if (length(f) < 4) continue;
+		let mac = lc(f[1]), ip = f[2], nm = clean_hostname_str(f[3]);
+		if (match(mac, /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/) && mac != '00:00:00:00:00:00') {
+			if (index(ip, '.') > 0) {
+				ip_to_mac[ip] = mac;
+				if (!exists(mac_to_ipv4, mac))
+					mac_to_ipv4[mac] = ip;
+			}
+			if (nm != '') {
+				dhcp_names[mac] = nm;
+				if (ip != '') dhcp_names[ip] = nm;
+			}
+		}
+	}
+
+	/* 3. /etc/hosts, /tmp/hosts/odhcpd, /tmp/hosts/dhcp* */
+	let host_files = ['/etc/hosts', '/tmp/hosts/odhcpd'];
+	for (let hf in (glob('/tmp/hosts/dhcp*') || []))
+		push(host_files, hf);
+	for (let hf in host_files) {
+		let raw = readfile(hf);
+		if (!raw) continue;
+		for (let line in split(raw, '\n')) {
+			let s = trim(line);
+			if (s == '' || substr(s, 0, 1) == '#') continue;
+			let f = split(s, /\s+/);
+			if (length(f) < 2) continue;
+			let ip = lc(f[0]);
+			if (ip == '127.0.0.1' || ip == '::1' || substr(ip, 0, 4) == 'ff02') continue;
+			let nm = clean_hostname_str(f[1]);
+			if (nm == '' || nm == 'localhost' || substr(nm, 0, 4) == 'ip6-') continue;
+			if (!exists(dhcp_names, ip))
+				dhcp_names[ip] = nm;
+			let mac = ip_to_mac[ip];
+			if (mac && !exists(dhcp_names, mac))
+				dhcp_names[mac] = nm;
+		}
+	}
+
+	/* 4. UCI dhcp static leases (config host) */
+	let dctx = cursor();
+	dctx.load('dhcp');
+	dctx.foreach('dhcp', 'host', (s) => {
+		let nm = clean_hostname_str(s.name);
+		let ip = trim('' + (s.ip ?? ''));
+		let macs = type(s.mac) == 'array' ? s.mac : (s.mac ? split(trim('' + s.mac), /\s+/) : []);
+		if (nm != '' && ip != '')
+			dhcp_names[ip] = nm;
+		for (let raw_m in macs) {
+			let mac = lc(trim('' + raw_m));
+			if (!match(mac, /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/)) continue;
+			if (ip != '' && index(ip, '.') > 0) {
+				if (!exists(ip_to_mac, ip)) ip_to_mac[ip] = mac;
+				if (!exists(mac_to_ipv4, mac)) mac_to_ipv4[mac] = ip;
+			}
+			if (nm != '')
+				dhcp_names[mac] = nm;
+		}
+	});
+
+	/* 5. User custom aliases in UCI rtl9617c_qos_v2: host < console_game < audit_device */
+	let qctx = ctx || cursor();
+	if (!ctx) qctx.load('rtl9617c_qos_v2');
+	qctx.foreach('rtl9617c_qos_v2', 'host', (s) => {
+		let nm = trim('' + (s.name ?? ''));
+		let mac = lc(trim('' + (s.mac ?? '')));
+		if (nm != '' && mac != '')
+			aliases[mac] = nm;
+	});
+	qctx.foreach('rtl9617c_qos_v2', 'console_game', (s) => {
+		let nm = trim('' + (s.name ?? ''));
+		let mac = lc(trim('' + (s.mac ?? '')));
+		let ip = trim('' + (s.ip ?? ''));
+		if (nm != '') {
+			if (mac != '') aliases[mac] = nm;
+			if (ip != '') aliases[ip] = nm;
+		}
+	});
+	qctx.foreach('rtl9617c_qos_v2', 'audit_device', (s) => {
+		let nm = trim('' + (s.name ?? ''));
+		let mac = lc(trim('' + (s.mac ?? '')));
+		if (nm != '' && mac != '')
+			aliases[mac] = nm;
+	});
+
+	return { aliases, dhcp_names, mac_to_ipv4, ip_to_mac };
 }
 
 function read_fe_mirror() {
@@ -489,6 +637,7 @@ const methods = {
 				queue_roles: qos.QUEUE_ROLES,
 				queue_preset: g.queue_preset || 'smart_default',
 				hostpol: read_hostpol_fresh(),
+				audit_mib: read_audit_mib_fresh(),
 				te_flow: qos.parse_te_flow(readfile(qos.te_file('te_flow'))),
 				dos: qos.parse_dos(readfile(qos.te_file('dos'))),
 				ni_ports: inspect_ni_ports(),
@@ -580,7 +729,8 @@ const methods = {
 					nft_by_key,
 					set_elems,
 					catalog,
-					oaf_parsed
+					oaf_parsed,
+					audit_mib: read_audit_mib_fresh()
 				}
 			);
 			res.uptime_ms = uptime_ms();
@@ -1138,6 +1288,393 @@ const methods = {
 				return { ok: rc == 0, code: rc, mode, removed: length(old) };
 			}
 			return { ok: false, error: 'Unknown mode: ' + mode };
+		}
+	},
+
+	audit_status: {
+		call: function() {
+			let ctx = cursor();
+			ctx.load('rtl9617c_qos_v2');
+			let asec = ctx.get_all('rtl9617c_qos_v2', 'audit') || {};
+			let gsec = ctx.get_all('rtl9617c_qos_v2', 'global') || {};
+			let dsec = ctx.get_all('rtl9617c_qos_v2', 'dpi') || {};
+			let app_secs = [];
+			let limit_secs = [];
+			ctx.foreach('rtl9617c_qos_v2', 'app_rule', (s) => push(app_secs, s));
+			ctx.foreach('rtl9617c_qos_v2', 'app_limit', (s) => push(limit_secs, s));
+
+			let cfg = {
+				enabled: qos.is_truthy(asec.enabled ?? '1'),
+				quic_sni: qos.is_truthy(asec.quic_sni ?? '1'),
+				dns_audit: qos.is_truthy(asec.dns_audit ?? '0'),
+				storage_mode: (asec.storage_mode == 'usb' || asec.storage_mode == 'ram') ? asec.storage_mode : 'auto',
+				usb_path: trim('' + (asec.usb_path ?? '')),
+				retain_days: qos.parse_uint(asec.retain_days ?? '7', 1, 90) ?? 7,
+				qos_enabled: qos.is_truthy(gsec.enabled ?? '1')
+			};
+
+			let dpi = qos.parse_dpi_status(readfile(qos.dpi_proc_file('status')));
+			let dpi_apps = qos.parse_dpi_apps(readfile(qos.dpi_proc_file('apps')));
+			let audit_mib = read_audit_mib_fresh();
+			let hostpol = read_hostpol_fresh();
+			let fe_summary = read_fe_qos_summary();
+			let dev_dir = read_lan_device_directory(ctx);
+			let ip_to_mac = dev_dir.ip_to_mac;
+			let events = qos.parse_audit_log(readfile(qos.dpi_proc_file('audit_log')), 4096);
+			let devices = qos.build_audit_device_profiles(events, hostpol.items, ip_to_mac, dev_dir);
+
+			/* Build compact device name directory keyed by MAC (and IP when MAC absent) */
+			let dev_name_map = {};
+			for (let d in devices) {
+				let rec = {
+					name: d.display_name || d.ip || d.mac,
+					label: d.name_label || '',
+					suffix: d.name_suffix || '',
+					source: d.name_source || 'ip',
+					ip: d.ipv4 || d.ip || ''
+				};
+				if (d.mac != '') dev_name_map[d.mac] = rec;
+				else if (d.ip != '') dev_name_map[d.ip] = rec;
+			}
+
+			let unique_hosts = {};
+			let src_counts = { tls_sni: 0, quic_sni: 0, http_host: 0, audit_sni: 0, audit_dns: 0, other: 0 };
+			for (let e in events) {
+				if (e.host != '') unique_hosts[e.host] = true;
+				if (exists(src_counts, e.source)) src_counts[e.source]++;
+				else src_counts.other++;
+			}
+
+			let storage = qos.discover_usb_storage();
+			let eff_usb = '';
+			if (cfg.storage_mode == 'usb' && length(storage.mounts)) {
+				for (let m in storage.mounts) {
+					if (m.path == cfg.usb_path) { eff_usb = m.path; break; }
+				}
+				if (eff_usb == '' && cfg.usb_path == '')
+					eff_usb = storage.mounts[0].path;
+			}
+			let usb_active = (cfg.enabled && cfg.storage_mode == 'usb' && eff_usb != '');
+			storage.active_mode = usb_active ? 'usb' : 'ram';
+			storage.active_usb_path = eff_usb;
+			storage.logger_running = is_proc_running('rtl9617c-audit-') || (usb_active && trim(read_cmd_output('pgrep -f rtl9617c-audit-logger')) != '');
+			storage.usb_stats = eff_usb != '' ? inspect_usb_audit_dir(eff_usb) : null;
+
+			/* Build friendly names for POL2 audit group slots (1..31) */
+			let catalog = qos.load_app_catalog();
+			let oaf_loaded = qos.load_oaf_text();
+			let oaf_parsed = qos.parse_oaf_config(oaf_loaded.text || '', 5);
+			let plan = qos.build_audit_group_plan(app_secs, catalog, oaf_parsed, dsec, limit_secs);
+			let cat_name = {};
+			for (let c in (catalog.categories || []))
+				cat_name[c.id] = c.name || c.id;
+			let group_meta = {};
+			for (let g in (audit_mib.groups || [])) {
+				let lbl = g.label || plan.labels['' + g.grp] || ('grp_' + g.grp);
+				let friendly = lbl;
+				if (exists(cat_name, lbl)) friendly = cat_name[lbl];
+				else if (substr(lbl, 0, 4) == 'oaf_' || substr(lbl, 0, 4) == 'oaf:') friendly = 'OAF · ' + substr(lbl, 4);
+				else if (substr(lbl, 0, 4) == 'app_' || substr(lbl, 0, 4) == 'app:') {
+					let ap = catalog.by_id[substr(lbl, 4)];
+					friendly = ap ? ap.name : substr(lbl, 4);
+				} else if (lbl == 'bt_dpi') friendly = 'BitTorrent / P2P';
+				else if (lbl == 'elephant') friendly = 'Elephant Bulk Transfers';
+				else if (lbl == 'pps_guard') friendly = 'UDP PPS Guard';
+				else if (lbl == 'manual') friendly = 'Manual Queue Pins';
+				else if (lbl == 'console_game') friendly = 'Console Gaming';
+				else if (lbl == 'classify_custom') friendly = 'Custom Rules';
+				else if (lbl == 'other') friendly = 'General / Other Web';
+				group_meta['' + g.grp] = { grp: g.grp, label: lbl, name: friendly };
+			}
+
+			let now_s = time();
+			let visual = qos.build_audit_visual_stats(events, ip_to_mac, now_s, dev_name_map);
+			let recent_events = length(events) > 10 ? slice(events, 0, 10) : events;
+			for (let re in recent_events) {
+				if (re.mac == '' && ip_to_mac[re.src])
+					re.mac = ip_to_mac[re.src];
+			}
+			let compact_mib = { ...audit_mib };
+			delete compact_mib.by_label;
+
+			return {
+				ok: true,
+				config: cfg,
+				dpi,
+				audit_mib: compact_mib,
+				group_meta,
+				fe_summary,
+				storage,
+				ring_summary: {
+					total_in_ring: length(events),
+					unique_devices: length(devices),
+					unique_hosts: length(keys(unique_hosts)),
+					sources: src_counts
+				},
+				visual,
+				device_names: dev_name_map,
+				recent_events,
+				devices: length(devices) > 36 ? slice(devices, 0, 36) : devices,
+				uptime_ms: uptime_ms(),
+				queried_at: now_s
+			};
+		}
+	},
+
+	audit_events: {
+		args: { q: '', device: '', grp: 0, source: '', window_sec: 0, limit: 120, offset: 0, ts_from: 0, ts_to: 0 },
+		call: function(req) {
+			let all = qos.parse_audit_log(readfile(qos.dpi_proc_file('audit_log')), 4096);
+			let dev_dir = read_lan_device_directory(null);
+			let ip_to_mac = dev_dir.ip_to_mac;
+			let win = qos.parse_uint(req.args.window_sec ?? '0', 0, 86400 * 30) ?? 0;
+			let lim = qos.parse_uint(req.args.limit ?? '120', 10, 200) ?? 120;
+			let off = qos.parse_uint(req.args.offset ?? '0', 0, 4096) ?? 0;
+			let ts_from = req.args.ts_from != null ? +req.args.ts_from : 0;
+			let ts_to = req.args.ts_to != null ? +req.args.ts_to : 0;
+			let now_s = time();
+			let since_ts = ts_from > 0 ? ts_from : (win > 0 ? (now_s - win) : 0);
+
+			let dev_names = null;
+			if (trim('' + (req.args.q ?? '')) != '') {
+				let profs = qos.build_audit_device_profiles(all, [], ip_to_mac, dev_dir);
+				dev_names = {};
+				for (let d in profs) {
+					if (d.mac != '') dev_names[d.mac] = { name: d.display_name };
+					if (d.ip != '') dev_names[d.ip] = { name: d.display_name };
+				}
+			}
+
+			let res = qos.filter_audit_events(all, {
+				q: req.args.q,
+				device: req.args.device,
+				grp: req.args.grp,
+				source: req.args.source,
+				since_ts,
+				until_ts: ts_to > 0 ? ts_to : 0,
+				limit: lim,
+				offset: off,
+				ip_to_mac,
+				dev_names
+			});
+			for (let it in (res.items || [])) {
+				if (it.mac == '' && ip_to_mac[it.src])
+					it.mac = ip_to_mac[it.src];
+			}
+			return {
+				ok: true,
+				ring_count: length(all),
+				total: res.total,
+				offset: off,
+				limit: lim,
+				items: res.items,
+				queried_at: now_s
+			};
+		}
+	},
+
+	audit_set_device_name: {
+		args: { mac: '', name: '' },
+		call: function(req) {
+			let mac = qos.normalize_mac(req.args.mac);
+			if (!mac)
+				return { ok: false, error: 'Invalid MAC address' };
+			let clean = trim(replace('' + (req.args.name ?? ''), /[\r\n\t]+/g, ' '));
+			if (length(clean) > 40)
+				clean = substr(clean, 0, 40);
+
+			let ctx = cursor();
+			ctx.load('rtl9617c_qos_v2');
+			let matched_sids = [];
+			ctx.foreach('rtl9617c_qos_v2', 'audit_device', (s) => {
+				if (lc(trim('' + (s.mac ?? ''))) == mac)
+					push(matched_sids, s['.name']);
+			});
+
+			if (clean == '') {
+				for (let sid in matched_sids)
+					ctx.delete('rtl9617c_qos_v2', sid);
+			} else {
+				let sid = length(matched_sids) ? matched_sids[0] : ctx.add('rtl9617c_qos_v2', 'audit_device');
+				for (let i = 1; i < length(matched_sids); i++)
+					ctx.delete('rtl9617c_qos_v2', matched_sids[i]);
+				ctx.set('rtl9617c_qos_v2', sid, 'mac', mac);
+				ctx.set('rtl9617c_qos_v2', sid, 'name', clean);
+			}
+			ctx.commit('rtl9617c_qos_v2');
+			return { ok: true, mac, name: clean, cleared: clean == '' };
+		}
+	},
+
+	audit_set_group_rate: {
+		args: { grp: 0, label: '', ul_kbps: 0, dl_kbps: 0 },
+		call: function(req) {
+			let grp = qos.parse_uint(req.args.grp ?? '0', 1, 31);
+			if (grp == null)
+				return { ok: false, error: 'Invalid POL2 group slot (1..31)' };
+			let ul = qos.parse_uint(req.args.ul_kbps ?? '0', 0, qos.HOSTPOL_RATE_MAX_KBPS);
+			let dl = qos.parse_uint(req.args.dl_kbps ?? '0', 0, qos.HOSTPOL_RATE_MAX_KBPS);
+			if (ul == null || dl == null)
+				return { ok: false, error: 'Rate must be 0..32767999 kbps' };
+
+			let live = read_audit_mib_fresh();
+			let g_rec = live.by_grp['' + grp];
+			let lbl = trim('' + (req.args.label ?? ''));
+			if (lbl == '' && g_rec && g_rec.label)
+				lbl = g_rec.label;
+
+			let norm_lbl = (s) => {
+				let t = trim('' + (s ?? ''));
+				if (substr(t, 0, 4) == 'oaf:') return 'oaf_' + substr(t, 4);
+				if (substr(t, 0, 4) == 'app:') return 'app_' + substr(t, 4);
+				return t;
+			};
+			let nlbl = norm_lbl(lbl);
+
+			let ctx = cursor();
+			ctx.load('rtl9617c_qos_v2');
+
+			/* Persist into the natural UCI section so Rules & Audit pages stay 100% in sync */
+			let stored_in = 'app_limit';
+			if (grp == 25 || nlbl == 'bt_dpi') {
+				if (ctx.get('rtl9617c_qos_v2', 'dpi') == null)
+					ctx.set('rtl9617c_qos_v2', 'dpi', 'dpi');
+				if (ul > 0) ctx.set('rtl9617c_qos_v2', 'dpi', 'bt_ul_kbps', '' + ul);
+				else ctx.delete('rtl9617c_qos_v2', 'dpi', 'bt_ul_kbps');
+				if (dl > 0) ctx.set('rtl9617c_qos_v2', 'dpi', 'bt_dl_kbps', '' + dl);
+				else ctx.delete('rtl9617c_qos_v2', 'dpi', 'bt_dl_kbps');
+				stored_in = 'dpi';
+			} else if (grp == 26 || nlbl == 'elephant') {
+				if (ctx.get('rtl9617c_qos_v2', 'dpi') == null)
+					ctx.set('rtl9617c_qos_v2', 'dpi', 'dpi');
+				if (ul > 0) ctx.set('rtl9617c_qos_v2', 'dpi', 'elephant_ul_kbps', '' + ul);
+				else ctx.delete('rtl9617c_qos_v2', 'dpi', 'elephant_ul_kbps');
+				if (dl > 0) ctx.set('rtl9617c_qos_v2', 'dpi', 'elephant_dl_kbps', '' + dl);
+				else ctx.delete('rtl9617c_qos_v2', 'dpi', 'elephant_dl_kbps');
+				stored_in = 'dpi';
+			} else {
+				let app_rule_sid = null;
+				ctx.foreach('rtl9617c_qos_v2', 'app_rule', (s) => {
+					if (app_rule_sid != null || !qos.is_truthy(s.enabled ?? '1'))
+						return;
+					let mt = s.match_type == 'app' ? 'app' : 'category';
+					if (mt == 'category' && norm_lbl(s.category) == nlbl)
+						app_rule_sid = s['.name'];
+					else if (mt == 'app' && norm_lbl('app_' + (s.app_id || '')) == nlbl)
+						app_rule_sid = s['.name'];
+				});
+				if (app_rule_sid != null) {
+					if (ul > 0) ctx.set('rtl9617c_qos_v2', app_rule_sid, 'ul_kbps', '' + ul);
+					else ctx.delete('rtl9617c_qos_v2', app_rule_sid, 'ul_kbps');
+					if (dl > 0) ctx.set('rtl9617c_qos_v2', app_rule_sid, 'dl_kbps', '' + dl);
+					else ctx.delete('rtl9617c_qos_v2', app_rule_sid, 'dl_kbps');
+					stored_in = 'app_rule';
+				}
+			}
+
+			/* Remove or upsert app_limit section */
+			let lim_sids = [];
+			ctx.foreach('rtl9617c_qos_v2', 'app_limit', (s) => {
+				if (norm_lbl(s.label) == nlbl)
+					push(lim_sids, s['.name']);
+			});
+			if (stored_in != 'app_limit' || (ul == 0 && dl == 0) || nlbl == '') {
+				for (let sid in lim_sids)
+					ctx.delete('rtl9617c_qos_v2', sid);
+			} else {
+				let sid = length(lim_sids) ? lim_sids[0] : ctx.add('rtl9617c_qos_v2', 'app_limit');
+				for (let i = 1; i < length(lim_sids); i++)
+					ctx.delete('rtl9617c_qos_v2', lim_sids[i]);
+				ctx.set('rtl9617c_qos_v2', sid, 'enabled', '1');
+				ctx.set('rtl9617c_qos_v2', sid, 'label', nlbl);
+				ctx.set('rtl9617c_qos_v2', sid, 'ul_kbps', '' + ul);
+				ctx.set('rtl9617c_qos_v2', sid, 'dl_kbps', '' + dl);
+			}
+			ctx.commit('rtl9617c_qos_v2');
+
+			/* Instant zero-drop ASIC register update (takes effect immediately on active flows!) */
+			let path = qos.te_file('audit');
+			let hw_ok = write_debugfs_cmd(path, `rate ${grp} ${ul} ${dl}`);
+			if (hw_ok && (ul > 0 || dl > 0) && !live.enabled)
+				write_debugfs_cmd(path, 'enable 1');
+
+			return {
+				ok: true,
+				grp,
+				label: nlbl,
+				ul_kbps: ul,
+				dl_kbps: dl,
+				stored_in,
+				hw_applied: hw_ok
+			};
+		}
+	},
+
+	audit_clear: {
+		args: { scope: 'all' },
+		call: function(req) {
+			let scope = '' + (req.args.scope || 'all');
+			let mib_ok = false, log_ok = false;
+			if (scope == 'all' || scope == 'mib')
+				mib_ok = write_debugfs_cmd(qos.te_file('audit'), 'clear');
+			if (scope == 'all' || scope == 'log')
+				log_ok = write_debugfs_cmd(qos.dpi_proc_file('config'), 'clear_audit');
+			return { ok: mib_ok || log_ok, mib_cleared: mib_ok, log_cleared: log_ok };
+		}
+	},
+
+	audit_save_config: {
+		args: { enabled: true, quic_sni: true, dns_audit: false, storage_mode: 'auto', usb_path: '', retain_days: 7 },
+		call: function(req) {
+			let en = qos.is_truthy(req.args.enabled ?? '1');
+			let quic = qos.is_truthy(req.args.quic_sni ?? '1');
+			let dns = qos.is_truthy(req.args.dns_audit ?? '0');
+			let mode = '' + (req.args.storage_mode || 'auto');
+			if (mode != 'auto' && mode != 'ram' && mode != 'usb')
+				return { ok: false, error: 'Invalid storage mode' };
+			let usb_path = trim('' + (req.args.usb_path ?? ''));
+			let retain = qos.parse_uint(req.args.retain_days ?? '7', 1, 90) ?? 7;
+
+			let storage = qos.discover_usb_storage();
+			if (mode == 'usb') {
+				if (!storage.has_usb_host)
+					return { ok: false, error: 'This hardware model has no USB controller; RAM-only mode is enforced' };
+				if (!length(storage.mounts))
+					return { ok: false, error: 'No writable USB storage mount detected' };
+				let valid_mnt = false;
+				for (let m in storage.mounts) {
+					if (usb_path == '' || m.path == usb_path) {
+						usb_path = m.path;
+						valid_mnt = true;
+						break;
+					}
+				}
+				if (!valid_mnt)
+					return { ok: false, error: 'Selected path is not a valid writable USB mount' };
+			} else {
+				usb_path = '';
+			}
+
+			let ctx = cursor();
+			ctx.load('rtl9617c_qos_v2');
+			if (ctx.get('rtl9617c_qos_v2', 'audit') == null)
+				ctx.set('rtl9617c_qos_v2', 'audit', 'audit');
+			ctx.set('rtl9617c_qos_v2', 'audit', 'enabled', en ? '1' : '0');
+			ctx.set('rtl9617c_qos_v2', 'audit', 'quic_sni', quic ? '1' : '0');
+			ctx.set('rtl9617c_qos_v2', 'audit', 'dns_audit', dns ? '1' : '0');
+			ctx.set('rtl9617c_qos_v2', 'audit', 'storage_mode', mode);
+			ctx.set('rtl9617c_qos_v2', 'audit', 'usb_path', usb_path);
+			ctx.set('rtl9617c_qos_v2', 'audit', 'retain_days', '' + retain);
+			ctx.commit('rtl9617c_qos_v2');
+
+			let rc = system(['/usr/libexec/rtl9617c-qos-v2-apply', 'audit-only']);
+			/* Refresh procd service so audit_logger starts/stops cleanly if USB mode toggled */
+			system(['/etc/init.d/rtl9617c-qos-v2', 'reload']);
+			return {
+				ok: rc == 0,
+				code: rc,
+				config: { enabled: en, quic_sni: quic, dns_audit: dns, storage_mode: mode, usb_path, retain_days: retain }
+			};
 		}
 	}
 };

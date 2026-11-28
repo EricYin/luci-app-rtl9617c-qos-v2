@@ -133,6 +133,9 @@ static int status_show(struct seq_file *m, void *v)
 
 	seq_printf(m, "enabled=%u\n", READ_ONCE(dpi_cfg.enabled) ? 1 : 0);
 	seq_printf(m, "anti_bt=%u\n", READ_ONCE(dpi_cfg.anti_bt) ? 1 : 0);
+	seq_printf(m, "audit_enabled=%u\n", READ_ONCE(dpi_cfg.audit_enabled) ? 1 : 0);
+	seq_printf(m, "audit_quic=%u\n", READ_ONCE(dpi_cfg.audit_quic) ? 1 : 0);
+	seq_printf(m, "audit_dns=%u\n", READ_ONCE(dpi_cfg.audit_dns) ? 1 : 0);
 	seq_printf(m, "bt_cos=%u\n", READ_ONCE(dpi_cfg.bt_cos));
 	seq_printf(m, "dpi_max_pkts=%u\n", READ_ONCE(dpi_cfg.dpi_max_pkts));
 	seq_printf(m, "elephant_bytes=%u\n", READ_ONCE(dpi_cfg.elephant_bytes));
@@ -146,9 +149,12 @@ static int status_show(struct seq_file *m, void *v)
 	seq_printf(m, "exempt_rules=%u\n", n_ex);
 	seq_printf(m, "apps_count=%u\n", READ_ONCE(dpi_app_count));
 	seq_printf(m, "flows_tracked=%u\n", READ_ONCE(dpi_flow_count));
+	seq_printf(m, "audit_ring_count=%u\n", READ_ONCE(dpi_audit_count));
+	seq_printf(m, "audit_ring_cap=%u\n", DPI_AUDIT_RING_SIZE);
 	seq_printf(m, "pkts_inspected=%lld\n", atomic64_read(&dpi_st.pkts_inspected));
 	seq_printf(m, "flows_classified=%lld\n", atomic64_read(&dpi_st.flows_classified));
 	seq_printf(m, "sni_hits=%lld\n", atomic64_read(&dpi_st.sni_hits));
+	seq_printf(m, "quic_hits=%lld\n", atomic64_read(&dpi_st.quic_hits));
 	seq_printf(m, "http_hits=%lld\n", atomic64_read(&dpi_st.http_hits));
 	seq_printf(m, "oaf_hits=%lld\n", atomic64_read(&dpi_st.oaf_hits));
 	seq_printf(m, "bt_hits=%lld\n", atomic64_read(&dpi_st.bt_hits));
@@ -156,6 +162,7 @@ static int status_show(struct seq_file *m, void *v)
 	seq_printf(m, "elephant_hits=%lld\n", atomic64_read(&dpi_st.elephant_hits));
 	seq_printf(m, "pps_guard_hits=%lld\n", atomic64_read(&dpi_st.pps_guard_hits));
 	seq_printf(m, "manual_overrides=%lld\n", atomic64_read(&dpi_st.manual_overrides));
+	seq_printf(m, "audit_events=%lld\n", atomic64_read(&dpi_st.audit_events));
 	return 0;
 }
 
@@ -185,10 +192,10 @@ static int apps_show(struct seq_file *m, void *v)
 
 		if (hits == 0 && bytes == 0)
 			continue;
-		seq_printf(m, "%u\t%s\t%s\t%u\t%s\t%lld\t%lld\n",
+		seq_printf(m, "%u\t%s\t%s\t%d\t%s\t%lld\t%lld\t%u\n",
 			   a->slot, a->app_id, a->app_name,
-			   a->cos, dpi_source_name(a->source),
-			   hits, bytes);
+			   a->cos <= 7 ? (int)a->cos : -1, dpi_source_name(a->source),
+			   hits, bytes, a->audit_grp);
 	}
 	spin_unlock_bh(&dpi_apps_lock);
 	return 0;
@@ -227,21 +234,21 @@ static int flows_show(struct seq_file *m, void *v)
 			}
 
 			if (fe->key.family == AF_INET) {
-				seq_printf(m, "4\t%u\t%pI4\t%u\t%pI4\t%u\t%u\t%s\t%s\t%s\t%s\t%u\t%llu\t%u\t0x%x\t%u\n",
+				seq_printf(m, "4\t%u\t%pI4\t%u\t%pI4\t%u\t%d\t%s\t%s\t%s\t%s\t%u\t%llu\t%u\t0x%x\t%u\n",
 					   fe->key.proto,
 					   &fe->key.ip.v4.src, ntohs(fe->key.sport),
 					   &fe->key.ip.v4.dst, ntohs(fe->key.dport),
-					   fe->cos, dpi_source_name(fe->source),
+					   fe->cos <= 7 ? (int)fe->cos : -1, dpi_source_name(fe->source),
 					   aid, aname,
 					   fe->host[0] ? fe->host : "-",
 					   fe->pkts, fe->bytes, fe->peak_pps,
 					   fe->flags, age_s);
 			} else {
-				seq_printf(m, "6\t%u\t%pI6c\t%u\t%pI6c\t%u\t%u\t%s\t%s\t%s\t%s\t%u\t%llu\t%u\t0x%x\t%u\n",
+				seq_printf(m, "6\t%u\t%pI6c\t%u\t%pI6c\t%u\t%d\t%s\t%s\t%s\t%s\t%u\t%llu\t%u\t0x%x\t%u\n",
 					   fe->key.proto,
 					   &fe->key.ip.v6.src, ntohs(fe->key.sport),
 					   &fe->key.ip.v6.dst, ntohs(fe->key.dport),
-					   fe->cos, dpi_source_name(fe->source),
+					   fe->cos <= 7 ? (int)fe->cos : -1, dpi_source_name(fe->source),
 					   aid, aname,
 					   fe->host[0] ? fe->host : "-",
 					   fe->pkts, fe->bytes, fe->peak_pps,
@@ -296,6 +303,10 @@ static ssize_t config_write(struct file *file, const char __user *ubuf,
 			dpi_clear_all_flows();
 			continue;
 		}
+		if (strcmp(line, "clear_audit") == 0) {
+			dpi_clear_audit_ring();
+			continue;
+		}
 		if (strcmp(line, "flush_offload") == 0) {
 			nf_flow_table_cleanup(NULL);
 			continue;
@@ -314,6 +325,12 @@ static ssize_t config_write(struct file *file, const char __user *ubuf,
 			WRITE_ONCE(dpi_cfg.enabled, v != 0);
 		else if (strcmp(key, "anti_bt") == 0)
 			WRITE_ONCE(dpi_cfg.anti_bt, v != 0);
+		else if (strcmp(key, "audit_enabled") == 0)
+			WRITE_ONCE(dpi_cfg.audit_enabled, v != 0);
+		else if (strcmp(key, "audit_quic") == 0)
+			WRITE_ONCE(dpi_cfg.audit_quic, v != 0);
+		else if (strcmp(key, "audit_dns") == 0)
+			WRITE_ONCE(dpi_cfg.audit_dns, v != 0);
 		else if (strcmp(key, "bt_cos") == 0 && v <= 7)
 			WRITE_ONCE(dpi_cfg.bt_cos, (u8)v);
 		else if (strcmp(key, "dpi_max_pkts") == 0 && v >= 2 && v <= 256)
@@ -386,28 +403,31 @@ static int rules_handle_line(char *line)
 	if (!staged_rs)
 		return -EINVAL;
 
-	/* dom <cos> <app_id> <app_name_no_spaces> <domain> */
+	/* dom <cos> <app_id> <app_name_no_spaces> <domain> [audit_grp:0..31] */
 	if (strcmp(cmd, "dom") == 0) {
 		char *scos = strsep(&line, " \t");
 		char *aid = strsep(&line, " \t");
 		char *aname = strsep(&line, " \t");
 		char *dom = strsep(&line, " \t");
-		unsigned int cos;
+		char *sgrp = strsep(&line, " \t");
+		unsigned int cos, grp = 0;
 		size_t dlen, i;
 		struct dpi_dom_rule *r;
 		u16 slot;
 
 		if (!scos || !aid || !aname || !dom)
 			return -EINVAL;
-		if (kstrtouint(scos, 10, &cos) || cos > 7)
+		if (kstrtouint(scos, 10, &cos) || (cos > 7 && cos != 255))
 			return -EINVAL;
+		if (sgrp && *sgrp && (kstrtouint(sgrp, 10, &grp) || grp > DPI_AUDIT_GRP_MAX))
+			grp = 0;
 		if (staged_rs->n_doms >= DPI_MAX_DOM_RULES)
 			return 0;
 
 		dlen = strlen(dom);
 		if (dlen < 3 || dlen >= DPI_HOST_LEN)
 			return 0;
-		slot = dpi_find_or_add_app(aid, aname, (u8)cos, DPI_SRC_TLS_SNI);
+		slot = dpi_find_or_add_app(aid, aname, (u8)cos, DPI_SRC_TLS_SNI, (u8)grp);
 		r = &staged_rs->doms[staged_rs->n_doms];
 		for (i = 0; i < dlen; i++) {
 			char c = dom[i];
@@ -417,6 +437,7 @@ static int rules_handle_line(char *line)
 		r->domain[dlen] = '\0';
 		r->dom_len = (u8)dlen;
 		r->cos = (u8)cos;
+		r->audit_grp = (u8)grp;
 		r->app_slot = slot;
 		r->hash = dpi_domain_hash(r->domain, dlen);
 		hlist_add_head(&r->hnode,
@@ -425,10 +446,11 @@ static int rules_handle_line(char *line)
 		return 0;
 	}
 
-	/* sig <cos> <app_id> <app_name> <proto:0|6|17> <pmin> <pmax> <min_len> <max_len> <bytes> <lit_hex> */
+	/* sig <cos> <app_id> <app_name> <proto:0|6|17> <pmin> <pmax> <min_len> <max_len> <bytes> <lit_hex> [audit_grp:0..31] */
 	if (strcmp(cmd, "sig") == 0) {
 		char *f[10];
-		unsigned int cos, proto, pmin, pmax, minl, maxl;
+		char *sgrp;
+		unsigned int cos, proto, pmin, pmax, minl, maxl, grp = 0;
 		struct dpi_sig_rule *sr;
 		int i, nb, nl;
 
@@ -437,6 +459,9 @@ static int rules_handle_line(char *line)
 			if (!f[i])
 				return -EINVAL;
 		}
+		sgrp = strsep(&line, " \t");
+		if (sgrp && *sgrp && (kstrtouint(sgrp, 10, &grp) || grp > DPI_AUDIT_GRP_MAX))
+			grp = 0;
 		if (kstrtouint(f[0], 10, &cos) || cos > 7 ||
 		    kstrtouint(f[3], 10, &proto) ||
 		    kstrtouint(f[4], 10, &pmin) || pmin > 65535 ||
@@ -457,6 +482,7 @@ static int rules_handle_line(char *line)
 			return nl;
 
 		sr->cos = (u8)cos;
+		sr->audit_grp = (u8)grp;
 		sr->proto = (u8)proto;
 		sr->port_min = (u16)pmin;
 		sr->port_max = (u16)pmax;
@@ -465,7 +491,8 @@ static int rules_handle_line(char *line)
 		sr->n_bytes = (u8)nb;
 		sr->lit_len = (u8)nl;
 		sr->app_slot = dpi_find_or_add_app(f[1], f[2], (u8)cos,
-						   (nb || nl) ? DPI_SRC_OAF_BYTES : DPI_SRC_PORT_SIG);
+						   (nb || nl) ? DPI_SRC_OAF_BYTES : DPI_SRC_PORT_SIG,
+						   (u8)grp);
 		staged_rs->n_sigs++;
 		return 0;
 	}
@@ -693,6 +720,129 @@ static const struct proc_ops reclassify_fops = {
 	.proc_lseek = noop_llseek,
 };
 
+/* --- /proc/rtl9617c_dpi/audit_log (newest-first atomic snapshot of ring) --- */
+struct audit_log_snap {
+	u32 count;
+	struct dpi_audit_event items[];
+};
+
+static void *audit_log_seq_start(struct seq_file *m, loff_t *pos)
+{
+	struct audit_log_snap *snap = m->private;
+
+	if (!snap || *pos >= snap->count)
+		return NULL;
+	return &snap->items[*pos];
+}
+
+static void *audit_log_seq_next(struct seq_file *m, void *v, loff_t *pos)
+{
+	struct audit_log_snap *snap = m->private;
+
+	(*pos)++;
+	if (!snap || *pos >= snap->count)
+		return NULL;
+	return &snap->items[*pos];
+}
+
+static void audit_log_seq_stop(struct seq_file *m, void *v)
+{
+}
+
+static int audit_log_seq_show(struct seq_file *m, void *v)
+{
+	const struct dpi_audit_event *e = v;
+	char mac_buf[20];
+
+	if (e->has_mac)
+		scnprintf(mac_buf, sizeof(mac_buf), "%pM", e->lan_mac);
+	else
+		strscpy(mac_buf, "-", sizeof(mac_buf));
+
+	if (e->family == AF_INET) {
+		seq_printf(m, "%llu\t%lld\t4\t%u\t%pI4\t%u\t%pI4\t%u\t%s\t%d\t%s\t%u\t%s\t%s\t%s\t%llu\n",
+			   e->seq, e->ts_sec, e->proto,
+			   &e->ip.v4.src, ntohs(e->sport),
+			   &e->ip.v4.dst, ntohs(e->dport),
+			   mac_buf, e->cos <= 7 ? (int)e->cos : -1, dpi_source_name(e->source),
+			   e->audit_grp,
+			   e->app_id[0] ? e->app_id : "-",
+			   e->app_name[0] ? e->app_name : "-",
+			   e->host[0] ? e->host : "-",
+			   e->bytes);
+	} else {
+		seq_printf(m, "%llu\t%lld\t6\t%u\t%pI6c\t%u\t%pI6c\t%u\t%s\t%d\t%s\t%u\t%s\t%s\t%s\t%llu\n",
+			   e->seq, e->ts_sec, e->proto,
+			   &e->ip.v6.src, ntohs(e->sport),
+			   &e->ip.v6.dst, ntohs(e->dport),
+			   mac_buf, e->cos <= 7 ? (int)e->cos : -1, dpi_source_name(e->source),
+			   e->audit_grp,
+			   e->app_id[0] ? e->app_id : "-",
+			   e->app_name[0] ? e->app_name : "-",
+			   e->host[0] ? e->host : "-",
+			   e->bytes);
+	}
+	return 0;
+}
+
+static const struct seq_operations audit_log_seq_ops = {
+	.start = audit_log_seq_start,
+	.next = audit_log_seq_next,
+	.stop = audit_log_seq_stop,
+	.show = audit_log_seq_show,
+};
+
+static int audit_log_open(struct inode *inode, struct file *file)
+{
+	struct audit_log_snap *snap;
+	struct seq_file *m;
+	u32 cnt, i;
+	u64 head;
+	int ret;
+
+	snap = vmalloc(struct_size(snap, items, DPI_AUDIT_RING_SIZE));
+	if (!snap)
+		return -ENOMEM;
+
+	spin_lock_bh(&dpi_audit_lock);
+	cnt = min_t(u32, dpi_audit_count, DPI_AUDIT_RING_SIZE);
+	head = dpi_audit_next_seq;
+	snap->count = cnt;
+	for (i = 0; i < cnt; i++) {
+		u64 idx = (head - 1 - i) & DPI_AUDIT_RING_MASK;
+
+		snap->items[i] = dpi_audit_ring[idx];
+	}
+	spin_unlock_bh(&dpi_audit_lock);
+
+	ret = seq_open(file, &audit_log_seq_ops);
+	if (ret) {
+		vfree(snap);
+		return ret;
+	}
+	m = file->private_data;
+	m->private = snap;
+	return 0;
+}
+
+static int audit_log_release(struct inode *inode, struct file *file)
+{
+	struct seq_file *m = file->private_data;
+
+	if (m && m->private) {
+		vfree(m->private);
+		m->private = NULL;
+	}
+	return seq_release(inode, file);
+}
+
+static const struct proc_ops audit_log_fops = {
+	.proc_open = audit_log_open,
+	.proc_read = seq_read,
+	.proc_lseek = seq_lseek,
+	.proc_release = audit_log_release,
+};
+
 int dpi_proc_init(void)
 {
 	dpi_proc_dir = proc_mkdir("rtl9617c_dpi", NULL);
@@ -702,6 +852,7 @@ int dpi_proc_init(void)
 	if (!proc_create("status", 0444, dpi_proc_dir, &status_fops) ||
 	    !proc_create("apps", 0444, dpi_proc_dir, &apps_fops) ||
 	    !proc_create("flows", 0444, dpi_proc_dir, &flows_fops) ||
+	    !proc_create("audit_log", 0444, dpi_proc_dir, &audit_log_fops) ||
 	    !proc_create("config", 0644, dpi_proc_dir, &config_fops) ||
 	    !proc_create("rules", 0200, dpi_proc_dir, &rules_fops) ||
 	    !proc_create("reclassify", 0200, dpi_proc_dir, &reclassify_fops)) {
