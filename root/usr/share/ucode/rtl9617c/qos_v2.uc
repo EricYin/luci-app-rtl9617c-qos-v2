@@ -114,6 +114,13 @@ export const build_wred_commands = hw.build_wred_commands;
 export const wred_matches_live = hw.wred_matches_live;
 export const build_mirror_commands = hw.build_mirror_commands;
 export const parse_tunnel = hw.parse_tunnel;
+export const parse_crypto_debug = hw.parse_crypto_debug;
+export const parse_pie = hw.parse_pie;
+export const parse_cls = hw.parse_cls;
+export const parse_storm = hw.parse_storm;
+export const parse_specpkt = hw.parse_specpkt;
+export const parse_l2_cls = hw.parse_l2_cls;
+export const parse_pfc = hw.parse_pfc;
 
 export function dpi_proc_dir() {
 	return getenv('RTL9617C_DPI_PROC') || '/proc/rtl9617c_dpi';

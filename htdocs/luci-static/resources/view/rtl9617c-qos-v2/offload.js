@@ -2,9 +2,17 @@
 'require view';
 'require dom';
 'require form';
+'require rpc';
+'require ui';
 'require uci';
 'require rtl9617c-qos-v2.common as q';
 'require rtl9617c-qos-v2.pe_hook as peHook';
+
+var callTunnelCmd = rpc.declare({
+	object: 'luci.rtl9617c-qos-v2',
+	method: 'tunnel_cmd',
+	params: [ 'cmd' ]
+});
 
 function fmtCount(n) {
 	n = Number(n) || 0;
@@ -174,17 +182,61 @@ function renderLiveOffload(container, data) {
 						E('a', { href: L.url('admin/onu/iptv') }, [_('ONU → IPTV & Multicast')])
 					])
 				]),
-			q.card(_('Experimental Low-Level Hardware Offload'),
-				(txOffload.napt6 || txOffload.dual_hdr) ? q.badge(_('Enabled'), 'warn') : q.badge(_('Off by Default'), 'good'),
+			q.card(_('L3PE Tunnel & NAT66 Offload (VXLAN / DS-Lite / 6RD / MAP-T)'),
+				(txOffload.napt6 || txOffload.dual_hdr) ? q.badge(_('Active'), 'good') : q.badge(_('Standby'), ''),
 				[
 					E('div', { class: 'rq-kpi' }, [
-						_('NAT66 %s · Dual-Header %s').format(
+						_('NAT66 %s · Dual-Header %s · ECN Decap %s').format(
 							txOffload.napt6 ? _('On') : _('Off'),
-							txOffload.dual_hdr ? _('On') : _('Off')
+							txOffload.dual_hdr ? _('On') : _('Off'),
+							tun.ecn_check ? _('On') : _('Off')
 						)
 					]),
 					E('p', { class: 'rq-note' }, [
-						_('Standard broadband routing and PPPoE forwarding are already hardware-offloaded at line rate. Leave experimental options off unless needed.')
+						_('VXLAN UDP dport: %d (sport hash %d..%d) · 6RD DIP-Remap: %s (pre=%d, suf=%d) · MAP-T: pre=%d, FMR=%d').format(
+							tun.vxlan_dport0 || 4789,
+							tun.vxlan_sport_min || 49152,
+							tun.vxlan_sport_max || 65535,
+							tun.sixrd_remap ? _('On') : _('Off'),
+							tun.sixrd_pre || 0,
+							tun.sixrd_suf || 0,
+							tun.mapt_pre || 0,
+							tun.mapt_fmr || 0
+						)
+					]),
+					E('div', { style: 'display:flex;flex-wrap:wrap;gap:6px;margin-top:8px' }, [
+						E('button', {
+							type: 'button',
+							class: 'cbi-button rq-btn-sm ' + (tun.ecn_check ? 'cbi-button-remove' : 'cbi-button-positive'),
+							click: function() {
+								var next = tun.ecn_check ? 0 : 1;
+								callTunnelCmd('ecn-check ' + next).then(function(res) {
+									if (res && res.ok)
+										ui.addNotification(null, E('p', _('Tunnel decap ECN pass-through set to %d.').format(next)), 'info');
+								});
+							}
+						}, tun.ecn_check ? _('Disable ECN Decap Check') : _('Enable ECN Decap Check')),
+						E('button', {
+							type: 'button',
+							class: 'cbi-button rq-btn-sm ' + (tun.sixrd_remap ? 'cbi-button-remove' : 'cbi-button-action'),
+							click: function() {
+								var cmd = tun.sixrd_remap ? '6rd-remap 0 0 0' : '6rd-remap 1 32 0';
+								callTunnelCmd(cmd).then(function(res) {
+									if (res && res.ok)
+										ui.addNotification(null, E('p', _('Updated 6RD DIP-Remap hardware config.')), 'info');
+								});
+							}
+						}, tun.sixrd_remap ? _('Disable 6RD DIP-Remap') : _('Enable 6RD DIP-Remap (/32)')),
+						E('button', {
+							type: 'button',
+							class: 'cbi-button cbi-button-neutral rq-btn-sm',
+							click: function() {
+								callTunnelCmd('vxlan-dport 0 4789').then(function(res) {
+									if (res && res.ok)
+										ui.addNotification(null, E('p', _('Armed VXLAN UDP/4789 hardware parser.')), 'info');
+								});
+							}
+						}, _('Arm VXLAN UDP/4789'))
 					])
 				])
 		])
@@ -244,9 +296,9 @@ return view.extend({
 		o.default = '0';
 		o.rmempty = false;
 
-		o = sg.taboption('experimental', form.Flag, 'dual_hdr', _('Enable DS-Lite / 6rd Hardware Dual-Header Tunnel Offload (Experimental)'),
-			_('Allows the L3PE dual-header ASIC to parse DS-Lite and 6rd tunnel flows; full flow installation currently depends on proprietary AAL. Keep off for normal use.'));
-		o.default = '0';
+		o = sg.taboption('experimental', form.Flag, 'dual_hdr', _('Enable VXLAN / DS-Lite / 6rd / MAP-T Hardware Tunnel Offload'),
+			_('Enables full L3PE dual-header hardware flow installation for VXLAN (IPv4/IPv6), DS-Lite (IPv4-in-IPv6), 6rd (with DIP_REMAP), and MAP-T (RFC 7599 stateless translation) with ECN decap pass-through.'));
+		o.default = '1';
 		o.rmempty = false;
 
 		return m.render().then(function(formNode) {

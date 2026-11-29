@@ -2,9 +2,17 @@
 'require view';
 'require dom';
 'require form';
+'require rpc';
+'require ui';
 'require uci';
 'require rtl9617c-qos-v2.common as q';
 'require rtl9617c-qos-v2.pe_hook as peHook';
+
+var callCryptoCmd = rpc.declare({
+	object: 'luci.rtl9617c-qos-v2',
+	method: 'crypto_cmd',
+	params: [ 'cmd' ]
+});
 
 function makeTable(headers, rows, emptyText) {
 	if (!rows.length) {
@@ -119,12 +127,35 @@ function renderLiveVpn(container, data) {
 		]);
 	});
 
+	var hw = crypto.hw || {};
+	var ktls = crypto.ktls || {};
+	var benchRows = (hw.bench || []).map(function(b) {
+		var fmtMbps = function(kbps) { return kbps ? (kbps / 1000).toFixed(1) + ' MB/s' : '—'; };
+		return E('tr', { class: 'tr' }, [
+			E('td', {}, [b.size >= 1024 ? (b.size / 1024) + ' KiB' : b.size + ' B']),
+			E('td', {}, [E('strong', {}, [fmtMbps(b.hw_poll_kbps)])]),
+			E('td', {}, [fmtMbps(b.hw_irq_kbps)]),
+			E('td', {}, [fmtMbps(b.cpu_ce_kbps)]),
+			E('td', {}, [b.ok ? q.badge(_('Bit-Exact Pass'), 'good') : q.badge(_('Mismatch'), 'warn')])
+		]);
+	});
+	var runCrypto = function(cmd, msg) {
+		return callCryptoCmd(cmd).then(function(res) {
+			if (res && res.ok)
+				ui.addNotification(null, E('p', msg), 'info');
+			else
+				ui.addNotification(null, E('p', _('Crypto command failed: %s').format((res && res.error) || _('Unknown error'))), 'warning');
+		}).catch(function(err) {
+			ui.addNotification(null, E('p', String(err)), 'danger');
+		});
+	};
+
 	dom.content(container, [
 		q.guideCard(_('What Is This? (RTL9617C VPN Hardware Offload & Crypto Engine)'), [
-			_('1. With "L2TPv2 / PPTP Hardware Offload" enabled, plaintext PPP-encapsulated L2TPv2 (UDP 1701) and PPTP (GREv1) data planes are encapsulated/decapsulated directly by the RTL9617C L3PE dual-header tunnel ASIC, sharply reducing CPU usage.'),
+			_('1. With "L2TPv2 / PPTP Hardware Offload" enabled, plaintext PPP-encapsulated L2TPv2 (UDP 1701) and PPTP (GREv1) data planes are encapsulated/decapsulated directly by the RTL9617C L3PE dual-header ASIC, sharply reducing CPU usage.'),
 			_('2. If a tunnel negotiates MPPE encryption, CCP compression, VJ compression, or IPsec encapsulation, the kernel safely falls back to software processing without affecting connectivity.'),
-			_('3. The router includes l2tp_ppp and pptp kernel modules plus xl2tpd/pppd plugins; once you add and connect an L2TP or PPTP client interface under Network → Interfaces, ASIC slot allocations and flow references appear here automatically.'),
-			_('4. The on-chip crypto engine 90500000.crypto (100 MHz) passes self-tests and registers at prio=150; because Cortex-A55 includes ARMv8 CE instructions (prio=300, >2.6 Gbps single-core AES-GCM), the kernel prefers the faster CPU crypto instructions by default.')
+			_('3. The on-chip crypto engine 90500000.crypto supports zero-copy scatter-gather DMA, NIST-KAT-guarded runtime clock scaling (div_crypto_clk 50–400 MHz), and exclusive PE0/PE1 handover (ATU[7]) for zero-CPU PE IPsec ESP offload.'),
+			_('4. When PE0/PE1 owns the crypto engine for hardware IPsec ESP, ARM Linux crypto requests transparently fall back to ARMv8 AES-CE instructions with zero interruption.')
 		]),
 		E('div', { class: 'rq-grid' }, [
 			q.card(_('L2TP / PPTP ASIC Offload'),
@@ -176,19 +207,95 @@ function renderLiveVpn(container, data) {
 					])
 				]),
 			q.card(_('On-Chip Crypto Engine (90500000.crypto)'),
-				(crypto.available && crypto.rtk_passed > 0)
-					? q.badge(_('Self-test passed (%d/%d)').format(crypto.rtk_passed, crypto.rtk_total), 'good')
-					: q.badge(_('Not ready'), 'warn'),
+				hw.pe_owned
+					? q.badge(_('PE Exclusive Mode'), 'good')
+					: ((crypto.available && (crypto.rtk_passed > 0 || hw.kat === 'pass'))
+						? q.badge(
+							(hw.mode === 'hybrid' ? _('Hybrid HW+CPU') : (hw.mode === 'hw' ? _('HW First') : _('CPU Only'))) +
+							(ktls.available ? ' · kTLS' : ''),
+							'good')
+						: q.badge(_('Not ready'), 'warn')),
 				[
 					E('div', { class: 'rq-kpi' }, [
 						(crypto.clk_mhz != null ? crypto.clk_mhz + ' MHz' : '—') +
-						' · IRQ ' + (crypto.irqs || 0)
+						' · IRQ ' + (crypto.irqs || 0) +
+						(hw.available ? (' · ' + (hw.rev || '0x0')) : '')
 					]),
 					E('p', { class: 'rq-note' }, [
-						_('Priority 150 (fallback); IPsec/TLS defaults to faster CPU ARMv8 CE (priority 300).')
-					])
+						hw.available
+							? _('Mode: %s (min %d B, Q=%d, prio %d) · SG/Bounce: %d/%d · CPU Small/Overflow/PE-FB: %d/%d/%d · KAT: %s (%d us) · kTLS: %s (TX %d / RX %d)').format(
+								hw.mode || 'hybrid',
+								hw.min_hw_bytes != null ? hw.min_hw_bytes : 4096,
+								hw.max_hw_queue != null ? hw.max_hw_queue : 2,
+								hw.prio || 150,
+								hw.ops_sg || 0,
+								hw.ops_bounce || 0,
+								hw.ops_small_cpu || 0,
+								hw.ops_overflow_cpu || 0,
+								hw.ops_pe_fallback || 0,
+								hw.kat || '—',
+								hw.kat_us || 0,
+								ktls.available ? _('Ready') : _('Off'),
+								ktls.curr_tx_sw || 0,
+								ktls.curr_rx_sw || 0
+							)
+							: _('Priority 150 (fallback); IPsec/TLS defaults to faster CPU ARMv8 CE (priority 300).')
+					]),
+					hw.available ? E('div', { style: 'display:flex;flex-wrap:wrap;gap:6px;margin-top:8px' }, [
+						100, 200, 300, 400
+					].map(function(mhz) {
+						return E('button', {
+							type: 'button',
+							class: 'cbi-button rq-btn-sm ' + (crypto.clk_mhz === mhz ? 'cbi-button-apply' : 'cbi-button-neutral'),
+							disabled: hw.pe_owned ? 'disabled' : null,
+							click: function() {
+								runCrypto('clock ' + mhz, _('Scaled crypto clock to %d MHz (10x NIST KAT verified).').format(mhz));
+							}
+						}, mhz + ' MHz');
+					}).concat([
+						{ id: 'hybrid', label: _('Hybrid Overflow') },
+						{ id: 'cpu', label: _('CPU Only') },
+						{ id: 'hw', label: _('HW Always') }
+					].map(function(m) {
+						return E('button', {
+							type: 'button',
+							class: 'cbi-button rq-btn-sm ' + (hw.mode === m.id ? 'cbi-button-positive' : 'cbi-button-neutral'),
+							disabled: hw.pe_owned ? 'disabled' : null,
+							click: function() {
+								runCrypto('mode ' + m.id, _('Switched crypto scheduling mode to %s.').format(m.label));
+							}
+						}, m.label);
+					})).concat([
+						E('button', {
+							type: 'button',
+							class: 'cbi-button cbi-button-action rq-btn-sm',
+							disabled: hw.pe_owned ? 'disabled' : null,
+							click: function() {
+								runCrypto('kat', _('On-chip crypto NIST CBC/GCM KAT passed.'));
+							}
+						}, _('Run NIST KAT')),
+						E('button', {
+							type: 'button',
+							class: 'cbi-button cbi-button-action rq-btn-sm',
+							disabled: hw.pe_owned ? 'disabled' : null,
+							click: function() {
+								runCrypto('bench', _('Completed 1K–64K AES-128-GCM benchmark & TLS 1.3 16385B verification.'));
+							}
+						}, _('Run 1K–64K Bench'))
+					])) : E('span')
 				])
 		]),
+		hw.available ? q.card(_('On-Chip Crypto Benchmark (AES-128-GCM, HW vs CPU ARMv8-CE)'),
+			hw.bench_clk_mhz != null
+				? q.badge(_('@ %d MHz · TLS 1.3 16385B: %s').format(hw.bench_clk_mhz, hw.tls13_16385 === 'pass' ? _('Pass') : _('Fail')), hw.tls13_16385 === 'pass' ? 'good' : 'warn')
+				: q.badge(_('Not run yet'), ''),
+			[
+				makeTable(
+					[_('Block Size'), _('HW Polled (DMA SG)'), _('HW IRQ (DMA SG)'), _('CPU ARMv8-CE (1 Core)'), _('Cross-Check')],
+					benchRows,
+					_('Click "Run 1K–64K Bench" above to measure real throughput at the current clock frequency and verify multi-segment TLS 1.3 (16385 B) output byte-for-byte against ARMv8-CE.')
+				)
+			]) : E('span'),
 		q.card(_('Live L3PE Dual-Header Tunnel Hardware Slots'),
 			slotRows.length ? q.badge(_('%d active hardware entries').format(slotRows.length), 'good') : q.badge(_('Idle (no active tunnels)'), ''),
 			[
@@ -248,7 +355,7 @@ return view.extend({
 
 		return m.render().then(function(formNode) {
 			var peMount = E('div');
-			var refreshPe = peHook.mount(peMount, [ 'ipsec', 'srv6' ], _('PE Coprocessor Tunnel & Crypto Offload (Non-Exclusive)'), false);
+			var refreshPe = peHook.mount(peMount, [ 'ipsec', 'srv6', 'direct_rx' ], _('PE Coprocessor IPsec ESP / SRv6 / Direct-RX Offload'), false);
 			var combinedLive = E('div', {}, [ liveMount, peMount ]);
 			return q.setupLivePage(
 				_('VPN Hardware Offload & Crypto Engine'),

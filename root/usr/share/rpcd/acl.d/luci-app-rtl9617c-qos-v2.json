@@ -45,7 +45,16 @@
 					"audit_clear",
 					"audit_save_config",
 					"audit_set_device_name",
-					"audit_set_group_rate"
+					"audit_set_group_rate",
+					"crypto_cmd",
+					"pie_cmd",
+					"pfc_cmd",
+					"cls_cmd",
+					"storm_cmd",
+					"specpkt_cmd",
+					"l2_cls_cmd",
+					"tunnel_cmd",
+					"mirror_cmd"
 				]
 			}
 		}

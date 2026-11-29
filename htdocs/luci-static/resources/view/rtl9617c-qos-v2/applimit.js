@@ -193,21 +193,18 @@ return view.extend({
 			if (draft.match_type === 'legacy')
 				draft.match_type = 'domain';
 
-			var modalBody = E('div', { style: 'display:flex;flex-direction:column;gap:12px;min-width:min(620px,90vw);max-width:740px' });
+			var modalBody = E('div', { class: 'rq-cat-modal rq-applim-modal' });
 
 			function renderModalBody() {
-				var inpStyle = 'width:100%;box-sizing:border-box;padding:7px 10px;border:1px solid var(--rq-border-2);border-radius:var(--rq-radius-ctl,6px);background:var(--rq-surface-2,var(--rq-surface));color:var(--rq-text);font-size:13px';
-
 				var nameInp = E('input', {
 					type: 'text',
 					maxlength: '48',
 					value: draft.name,
 					placeholder: _('e.g., iQiyi/Youku/Tencent UL 2M, or Baidu Cloud Limit'),
-					style: inpStyle,
 					input: function(ev) { draft.name = ev.target.value; }
 				});
 
-				/* Segmented match mode selector */
+				/* Segmented match mode selector (reuses native .rq-cat-tabs/.rq-cat-tab) */
 				var modeBtns = [
 					{ id: 'domain', label: _('Custom Domain(s)') },
 					{ id: 'apps', label: _('Select Apps (Multi-Select)') },
@@ -216,7 +213,7 @@ return view.extend({
 				].map(function(m) {
 					return E('button', {
 						type: 'button',
-						class: 'rq-applim-seg-btn' + (draft.match_type === m.id ? ' is-active' : ''),
+						class: 'rq-cat-tab' + (draft.match_type === m.id ? ' is-active' : ''),
 						click: function() {
 							draft.match_type = m.id;
 							draft.error = '';
@@ -228,7 +225,7 @@ return view.extend({
 				/* Mode-specific target section */
 				var targetSection = null;
 				if (draft.match_type === 'domain') {
-					var domCountEl = E('span', { class: 'rq-note', style: 'margin:0' });
+					var domCountEl = E('div', { class: 'rq-applim-hint' });
 					var updateDomCount = function() {
 						var parsed = parseDomainsClient(draft.domains);
 						domCountEl.textContent = parsed.length
@@ -238,15 +235,14 @@ return view.extend({
 					updateDomCount();
 					var domArea = E('textarea', {
 						rows: '4',
-						style: inpStyle + ';font-family:var(--rq-mono,monospace);resize:vertical;min-height:84px',
 						placeholder: _('One per line or space/comma separated, e.g.:\niqiyi.com\nyouku.com\nv.qq.com'),
 						input: function(ev) {
 							draft.domains = ev.target.value;
 							updateDomCount();
 						}
 					}, [draft.domains]);
-					targetSection = E('div', { style: 'display:flex;flex-direction:column;gap:6px' }, [
-						E('label', { style: 'font-weight:600;font-size:12.5px;margin:0' }, [_('Target Domains (TLS SNI / QUIC SNI / HTTP Host Suffix)')]),
+					targetSection = E('div', { class: 'rq-cat-field' }, [
+						E('label', {}, [_('Target Domains (TLS SNI / QUIC SNI / HTTP Host Suffix)')]),
 						domArea,
 						domCountEl
 					]);
@@ -258,6 +254,17 @@ return view.extend({
 					var pickerList = E('div', { class: 'rq-applim-picker' });
 					var composing = false;
 
+					function toggleAppId(aid) {
+						if (selSet[aid]) {
+							delete selSet[aid];
+							draft.app_ids = draft.app_ids.filter(function(x) { return x !== aid; });
+						} else {
+							selSet[aid] = true;
+							draft.app_ids.push(aid);
+						}
+						refreshChipsAndList();
+					}
+
 					function refreshChipsAndList() {
 						/* Selected chips */
 						var chipNodes = draft.app_ids.map(function(aid) {
@@ -268,19 +275,15 @@ return view.extend({
 								E('button', {
 									type: 'button',
 									title: _('Remove'),
-									click: function() {
-										draft.app_ids = draft.app_ids.filter(function(x) { return x !== aid; });
-										delete selSet[aid];
-										refreshChipsAndList();
-									}
+									click: function() { toggleAppId(aid); }
 								}, ['×'])
 							]);
 						});
 						if (!chipNodes.length)
-							chipNodes.push(E('span', { class: 'rq-note', style: 'margin:0' }, [_('No apps selected yet. Check one or more apps below (e.g., iQiyi + Youku + Tencent Video).')]));
+							chipNodes.push(E('span', { class: 'rq-applim-hint' }, [_('No apps selected yet. Check one or more apps below (e.g., iQiyi + Youku + Tencent Video).')]));
 						dom.content(selectedChips, chipNodes);
 
-						/* Filter catalog apps */
+						/* Filter catalog apps (checked apps pinned to top so selections stay visible) */
 						var q = (draft.appQuery || '').trim().toLowerCase();
 						var filtered = apps.filter(function(a) {
 							if (draft.appCat && a.cat !== draft.appCat) return false;
@@ -291,6 +294,13 @@ return view.extend({
 								String(a.id || '').toLowerCase().indexOf(q) >= 0 ||
 								String(cname).toLowerCase().indexOf(q) >= 0;
 						});
+						if (draft.app_ids.length) {
+							filtered.sort(function(a, b) {
+								var sa = selSet[a.id] ? 0 : 1;
+								var sb = selSet[b.id] ? 0 : 1;
+								return sa - sb;
+							});
+						}
 
 						var rows = filtered.slice(0, 80).map(function(a) {
 							var checked = !!selSet[a.id];
@@ -298,36 +308,28 @@ return view.extend({
 							var cb = E('input', {
 								type: 'checkbox',
 								checked: checked ? 'checked' : null,
-								change: function(ev) {
-									if (ev.target.checked) {
-										if (!selSet[a.id]) {
-											selSet[a.id] = true;
-											draft.app_ids.push(a.id);
-										}
-									} else {
-										delete selSet[a.id];
-										draft.app_ids = draft.app_ids.filter(function(x) { return x !== a.id; });
-									}
-									refreshChipsAndList();
-								}
+								click: function(ev) { ev.stopPropagation(); },
+								change: function() { toggleAppId(a.id); }
 							});
-							return E('label', { class: 'rq-applim-pick-row' + (checked ? ' is-sel' : '') }, [
+							return E('div', {
+								class: 'rq-applim-pick-row' + (checked ? ' is-sel' : ''),
+								click: function() { toggleAppId(a.id); }
+							}, [
 								cb,
 								E('span', { class: 'rq-applim-pick-name' }, [a.name ? _(a.name) : a.id]),
-								E('span', { class: 'rq-note rq-mono', style: 'margin:0;font-size:11px' }, [
+								E('span', { class: 'rq-applim-pick-meta' }, [
 									_('%s · %d domains / %d ports').format(cname, a.d_cnt || 0, (a.t_cnt || 0) + (a.u_cnt || 0))
 								])
 							]);
 						});
 						if (!rows.length)
-							rows.push(E('div', { class: 'rq-note', style: 'padding:8px' }, [_('No matching applications found.')]));
+							rows.push(E('div', { class: 'rq-applim-pick-empty' }, [_('No matching applications found.')]));
 						else if (filtered.length > 80)
-							rows.push(E('div', { class: 'rq-note', style: 'padding:6px 8px' }, [_('Showing first 80 of %d matches — type to narrow down.').format(filtered.length)]));
+							rows.push(E('div', { class: 'rq-applim-pick-empty' }, [_('Showing first 80 of %d matches — type to narrow down.').format(filtered.length)]));
 						dom.content(pickerList, rows);
 					}
 
 					var catFilter = E('select', {
-						style: inpStyle + ';width:auto;min-width:150px',
 						change: function(ev) { draft.appCat = ev.target.value; refreshChipsAndList(); }
 					}, [E('option', { value: '' }, [_('All Categories (%d)').format(apps.length)])].concat(categories.map(function(c) {
 						return E('option', { value: c.id, selected: draft.appCat === c.id ? 'selected' : null }, [
@@ -339,7 +341,6 @@ return view.extend({
 						type: 'search',
 						value: draft.appQuery,
 						placeholder: _('Search apps, e.g., 爱奇艺 / 优酷 / 腾讯视频 / 抖音 / 百度网盘…'),
-						style: inpStyle + ';flex:1;min-width:180px',
 						compositionstart: function() { composing = true; },
 						compositionend: function(ev) { composing = false; draft.appQuery = ev.target.value; refreshChipsAndList(); },
 						input: function(ev) { if (composing) return; draft.appQuery = ev.target.value; refreshChipsAndList(); }
@@ -347,23 +348,26 @@ return view.extend({
 
 					var extraDomInp = E('textarea', {
 						rows: '2',
-						style: inpStyle + ';font-family:var(--rq-mono,monospace);resize:vertical;min-height:54px',
+						style: 'min-height:54px',
 						placeholder: _('Optional: add extra CDN/PCDN domains to share the same rate-limit pool (e.g., 71.am, v.smtcdns.com)'),
 						input: function(ev) { draft.domains = ev.target.value; }
 					}, [draft.domains]);
 
 					refreshChipsAndList();
-					targetSection = E('div', { style: 'display:flex;flex-direction:column;gap:8px' }, [
-						E('label', { style: 'font-weight:600;font-size:12.5px;margin:0' }, [_('Selected Apps (Share One Hardware POL2 Rate Pool)')]),
-						selectedChips,
-						E('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, [catFilter, searchInp]),
+					targetSection = E('div', { class: 'rq-applim-apps-box' }, [
+						E('div', { class: 'rq-cat-field' }, [
+							E('label', {}, [_('Selected Apps (Share One Hardware POL2 Rate Pool)')]),
+							selectedChips
+						]),
+						E('div', { class: 'rq-cat-toolbar' }, [catFilter, searchInp]),
 						pickerList,
-						E('label', { style: 'font-weight:600;font-size:12px;margin:2px 0 0' }, [_('Extra Custom Domains (Optional)')]),
-						extraDomInp
+						E('div', { class: 'rq-cat-field' }, [
+							E('label', {}, [_('Extra Custom Domains (Optional)')]),
+							extraDomInp
+						])
 					]);
 				} else if (draft.match_type === 'category') {
 					var catSel = E('select', {
-						style: inpStyle,
 						change: function(ev) { draft.category = ev.target.value; }
 					}, categories.map(function(c) {
 						return E('option', { value: c.id, selected: draft.category === c.id ? 'selected' : null }, [
@@ -372,54 +376,64 @@ return view.extend({
 					}).concat([
 						E('option', { value: 'custom', selected: draft.category === 'custom' ? 'selected' : null }, [_('Custom Category')])
 					]));
-					targetSection = E('div', { style: 'display:flex;flex-direction:column;gap:6px' }, [
-						E('label', { style: 'font-weight:600;font-size:12.5px;margin:0' }, [_('Target Application Category (Uses Built-in POL2 Slots 1–10)')]),
+					targetSection = E('div', { class: 'rq-cat-field' }, [
+						E('label', {}, [_('Target Application Category (Uses Built-in POL2 Slots 1–10)')]),
 						catSel,
-						E('p', { class: 'rq-note', style: 'margin:0' }, [_('Applies a shared hardware cap to all apps in this category without consuming any of the 14 custom app/domain slots.')])
+						E('div', { class: 'rq-applim-hint' }, [_('Applies a shared hardware cap to all apps in this category without consuming any of the 14 custom app/domain slots.')])
 					]);
 				} else {
 					var dynSel = E('select', {
-						style: inpStyle,
 						change: function(ev) { draft.dynamic_type = ev.target.value; }
 					}, [
 						E('option', { value: 'bt_dpi', selected: draft.dynamic_type === 'bt_dpi' ? 'selected' : null }, [_('BitTorrent / DHT / uTP Auto-Detection (POL2 #25)')]),
 						E('option', { value: 'elephant', selected: draft.dynamic_type === 'elephant' ? 'selected' : null }, [_('Elephant Bulk Transfers Auto-Detection (POL2 #26)')])
 					]);
-					targetSection = E('div', { style: 'display:flex;flex-direction:column;gap:6px' }, [
-						E('label', { style: 'font-weight:600;font-size:12.5px;margin:0' }, [_('Target Kernel Dynamic DPI Engine')]),
+					targetSection = E('div', { class: 'rq-cat-field' }, [
+						E('label', {}, [_('Target Kernel Dynamic DPI Engine')]),
 						dynSel,
-						E('p', { class: 'rq-note', style: 'margin:0' }, [_('Rate-limits dynamically detected BT/P2P or large bulk flows directly in hardware (does not consume the 14 custom slots).')])
+						E('div', { class: 'rq-applim-hint' }, [_('Rate-limits dynamically detected BT/P2P or large bulk flows directly in hardware (does not consume the 14 custom slots).')])
 					]);
 				}
 
-				/* Rate inputs + quick presets */
+				/* Rate inputs + crisp pill presets (sync active state live without losing input focus) */
+				var ulPillSpecs = [0, 1, 2, 5, 10, 20, 50];
+				var dlPillSpecs = [0, 2, 5, 10, 20, 50, 100];
+				var ulPresets = [];
+				var dlPresets = [];
+				function syncPills(btns, specs, valStr) {
+					var cur = String(Number(valStr || 0));
+					btns.forEach(function(b, idx) {
+						if (b && b.classList)
+							b.classList.toggle('is-active', String(specs[idx]) === cur);
+					});
+				}
 				var ulInp = E('input', {
 					type: 'number', min: '0', max: '32767', step: 'any',
 					value: draft.ul_mbps,
 					placeholder: _('0 = unlimited (e.g. 2)'),
-					style: inpStyle,
-					input: function(ev) { draft.ul_mbps = ev.target.value; }
+					input: function(ev) { draft.ul_mbps = ev.target.value; syncPills(ulPresets, ulPillSpecs, draft.ul_mbps); }
 				});
 				var dlInp = E('input', {
 					type: 'number', min: '0', max: '32767', step: 'any',
 					value: draft.dl_mbps,
 					placeholder: _('0 = unlimited (e.g. 20)'),
-					style: inpStyle,
-					input: function(ev) { draft.dl_mbps = ev.target.value; }
+					input: function(ev) { draft.dl_mbps = ev.target.value; syncPills(dlPresets, dlPillSpecs, draft.dl_mbps); }
 				});
 
-				var ulPresets = [0, 1, 2, 5, 10, 20, 50].map(function(m) {
+				ulPresets = ulPillSpecs.map(function(m) {
+					var isCur = String(Number(draft.ul_mbps || 0)) === String(m);
 					return E('button', {
 						type: 'button',
-						class: 'rq-btn-xs',
-						click: function() { draft.ul_mbps = String(m); ulInp.value = String(m); }
+						class: 'rq-applim-pill' + (isCur ? ' is-active' : ''),
+						click: function() { draft.ul_mbps = String(m); ulInp.value = String(m); syncPills(ulPresets, ulPillSpecs, draft.ul_mbps); }
 					}, [m === 0 ? _('Unlimited') : (m + 'M')]);
 				});
-				var dlPresets = [0, 2, 5, 10, 20, 50, 100].map(function(m) {
+				dlPresets = dlPillSpecs.map(function(m) {
+					var isCur = String(Number(draft.dl_mbps || 0)) === String(m);
 					return E('button', {
 						type: 'button',
-						class: 'rq-btn-xs',
-						click: function() { draft.dl_mbps = String(m); dlInp.value = String(m); }
+						class: 'rq-applim-pill' + (isCur ? ' is-active' : ''),
+						click: function() { draft.dl_mbps = String(m); dlInp.value = String(m); syncPills(dlPresets, dlPillSpecs, draft.dl_mbps); }
 					}, [m === 0 ? _('Unlimited') : (m + 'M')]);
 				});
 
@@ -483,31 +497,34 @@ return view.extend({
 				}, [draft.saving ? _('Applying…') : _('Save & Apply to ASIC')]);
 
 				dom.content(modalBody, [
-					E('div', { style: 'display:flex;flex-direction:column;gap:5px' }, [
-						E('label', { style: 'font-weight:600;font-size:12.5px;margin:0' }, [_('Rule Name (Optional — auto-generated if empty)')]),
+					E('div', { class: 'rq-cat-field' }, [
+						E('label', {}, [_('Rule Name (Optional — auto-generated if empty)')]),
 						nameInp
 					]),
-					E('div', { class: 'rq-applim-seg' }, modeBtns),
+					E('div', { class: 'rq-cat-tabs' }, modeBtns),
 					targetSection,
-					E('div', { style: 'display:grid;grid-template-columns:1fr 1fr;gap:12px' }, [
-						E('div', { style: 'display:flex;flex-direction:column;gap:5px' }, [
-							E('label', { style: 'font-weight:600;font-size:12.5px;margin:0' }, [_('Upload Limit (Mbps) · 0 = Unlimited')]),
+					E('div', { class: 'rq-applim-rate-grid' }, [
+						E('div', { class: 'rq-cat-field' }, [
+							E('label', {}, [_('Upload Limit (Mbps) · 0 = Unlimited')]),
 							ulInp,
-							E('div', { class: 'rq-limit-presets' }, ulPresets)
+							E('div', { class: 'rq-applim-pills' }, ulPresets)
 						]),
-						E('div', { style: 'display:flex;flex-direction:column;gap:5px' }, [
-							E('label', { style: 'font-weight:600;font-size:12.5px;margin:0' }, [_('Download Limit (Mbps) · 0 = Unlimited')]),
+						E('div', { class: 'rq-cat-field' }, [
+							E('label', {}, [_('Download Limit (Mbps) · 0 = Unlimited')]),
 							dlInp,
-							E('div', { class: 'rq-limit-presets' }, dlPresets)
+							E('div', { class: 'rq-applim-pills' }, dlPresets)
 						])
 					]),
-					E('p', { class: 'rq-note', style: 'margin:0;line-height:1.5' }, [
+					E('div', { class: 'rq-applim-hint' }, [
 						_('Enforced directly by the RTL9617C L3TE POL2 hardware token bucket at 0% steady-state CPU. Active connections are seamlessly re-bound without dropping TCP/QUIC sessions.')
 					]),
 					errBox,
-					E('div', { style: 'display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:2px' }, [
-						E('button', { type: 'button', class: 'btn cbi-button', click: function() { ui.hideModal(); } }, [_('Cancel')]),
-						saveBtn
+					E('div', { class: 'rq-cat-footer' }, [
+						E('span'),
+						E('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, [
+							E('button', { type: 'button', class: 'btn cbi-button', click: function() { ui.hideModal(); } }, [_('Cancel')]),
+							saveBtn
+						])
 					])
 				]);
 			}
@@ -769,7 +786,7 @@ return view.extend({
 
 		renderLive();
 
-		return qos.setupLivePage(
+		var pageEl = qos.setupLivePage(
 			_('App & Domain Hardware Rate Limiting'),
 			_('Rate-limit any domain, single app, or multi-app combo (e.g. iQiyi / Youku / Tencent Video upload cap) directly in the RTL9617C L3TE POL2 ASIC at 0% steady-state CPU.'),
 			liveMount,
@@ -796,5 +813,11 @@ return view.extend({
 				]
 			}
 		);
+		/* Ensure latest common.css cache-buster even if browser held an older common.js */
+		var cssLink = document.getElementById('rtl9617c-qos-v2-css');
+		var wantHref = L.resource('rtl9617c-qos-v2/common.css') + '?v=20261129b';
+		if (cssLink && cssLink.getAttribute('href') !== wantHref)
+			cssLink.setAttribute('href', wantHref);
+		return pageEl;
 	}
 });

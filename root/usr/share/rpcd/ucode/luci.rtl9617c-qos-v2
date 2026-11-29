@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 'use strict';
 
-import { access, chmod, glob, mkdir, open, popen, readfile, rename, stat, unlink, writefile } from 'fs';
+import { access, chmod, error as fs_error, glob, mkdir, open, popen, readfile, rename, stat, unlink, writefile } from 'fs';
 import { cursor } from 'uci';
 import * as qos from 'rtl9617c.qos_v2';
+
+let last_debugfs_error = null;
 
 function uptime_ms() {
 	let raw = readfile('/proc/uptime');
@@ -14,14 +16,23 @@ function uptime_ms() {
 }
 
 function write_debugfs_cmd(path, cmd) {
-	if (!access(path, 'w'))
+	last_debugfs_error = null;
+	if (!access(path, 'w')) {
+		last_debugfs_error = 'debugfs path not writable';
 		return false;
-	let fd = open(path, 'a');
-	if (!fd)
+	}
+	let fd = open(path, 'w');
+	if (!fd) {
+		last_debugfs_error = fs_error() || 'cannot open debugfs path';
 		return false;
+	}
 	let n = fd.write(cmd + '\n');
+	let fl = (n != null && n >= 0) ? fd.flush() : null;
+	let ok = (n != null && n >= 0 && fl != null);
+	if (!ok)
+		last_debugfs_error = fs_error() || 'kernel rejected command';
 	fd.close();
-	return n != null && n >= 0;
+	return ok;
 }
 
 function write_whole_file(path, content, mode) {
@@ -398,14 +409,21 @@ function read_lan_device_directory(ctx) {
 	return { aliases, dhcp_names, mac_to_ipv4, ip_to_mac };
 }
 
+function fe_debugfs_file(name) {
+	let c = glob('/sys/kernel/debug/*.ethernet/' + name);
+	return length(c) ? c[0] : ('/sys/kernel/debug/4f4300000.ethernet/' + name);
+}
+
 function read_fe_mirror() {
-	let c = glob('/sys/kernel/debug/*.ethernet/mirror');
-	return qos.parse_mirror(readfile(length(c) ? c[0] : '/sys/kernel/debug/4f4300000.ethernet/mirror'));
+	return qos.parse_mirror(readfile(fe_debugfs_file('mirror')));
 }
 
 function read_fe_tunnel() {
-	let c = glob('/sys/kernel/debug/*.ethernet/tunnel');
-	return qos.parse_tunnel(readfile(length(c) ? c[0] : '/sys/kernel/debug/4f4300000.ethernet/tunnel'));
+	return qos.parse_tunnel(readfile(fe_debugfs_file('tunnel')));
+}
+
+function read_fe_cls() {
+	return qos.parse_cls(readfile(fe_debugfs_file('cls')));
 }
 
 function read_rx_zerocopy_stats(ethtool, dev) {
@@ -506,7 +524,28 @@ function read_crypto_status() {
 	for (let a in algos) {
 		if (a.hw_engine) { rtk_total++; if (a.selftest == 'passed') rtk_passed++; }
 	}
-	return { available: irq_found || rtk_total > 0, rtk_passed, rtk_total, clk_mhz, irqs, algos };
+	let hw = qos.parse_crypto_debug(readfile('/sys/kernel/debug/rtk_taurus_crypto'));
+	if (clk_mhz == null && hw.available && hw.clk_mhz != null)
+		clk_mhz = hw.clk_mhz;
+	let ktls_raw = readfile('/proc/net/tls_stat');
+	let ktls = {
+		available: ktls_raw != null,
+		curr_tx_sw: 0,
+		curr_rx_sw: 0,
+		tx_sw: 0,
+		rx_sw: 0
+	};
+	if (ktls_raw != null) {
+		for (let line in split(ktls_raw, '\n')) {
+			let km = match(trim(line), /^([A-Za-z0-9_]+)\s+([0-9]+)/);
+			if (km == null) continue;
+			if (km[1] == 'TlsCurrTxSw') ktls.curr_tx_sw = +km[2];
+			else if (km[1] == 'TlsCurrRxSw') ktls.curr_rx_sw = +km[2];
+			else if (km[1] == 'TlsTxSw') ktls.tx_sw = +km[2];
+			else if (km[1] == 'TlsRxSw') ktls.rx_sw = +km[2];
+		}
+	}
+	return { available: irq_found || rtk_total > 0 || hw.available, rtk_passed, rtk_total, clk_mhz, irqs, algos, hw, ktls };
 }
 
 function read_vpn_interfaces() {
@@ -640,6 +679,12 @@ const methods = {
 				audit_mib: read_audit_mib_fresh(),
 				te_flow: qos.parse_te_flow(readfile(qos.te_file('te_flow'))),
 				dos: qos.parse_dos(readfile(qos.te_file('dos'))),
+				pie: qos.parse_pie(readfile(qos.te_file('pie'))),
+				pfc: qos.parse_pfc(readfile(qos.te_file('pfc'))),
+				storm: qos.parse_storm(readfile(qos.te_file('storm'))),
+				specpkt: qos.parse_specpkt(readfile(qos.te_file('specpkt'))),
+				l2_cls: qos.parse_l2_cls(readfile(qos.te_file('l2_cls'))),
+				cls: read_fe_cls(),
 				ni_ports: inspect_ni_ports(),
 				nft: read_nft_stats(),
 				fe_summary: read_fe_qos_summary(),
@@ -1967,6 +2012,142 @@ const methods = {
 		call: function() {
 			let ok = write_debugfs_cmd(qos.te_file('audit'), 'clear');
 			return { ok };
+		}
+	},
+
+	crypto_cmd: {
+		args: { cmd: '' },
+		call: function(req) {
+			let s = trim('' + (req.args.cmd ?? ''));
+			if (s == '' || match(s, /[\r\n]/) ||
+			    !match(s, /^(kat|bench|reset_stats|clock\s+[0-9]{2,3}|mode\s+(cpu|hybrid|hw)|min_bytes\s+[0-9]{1,5}|max_queue\s+[0-9]{1,2}|irq\s+[01]|zero_copy\s+[01])$/))
+				return { ok: false, error: 'invalid crypto command' };
+			let path = '/sys/kernel/debug/rtk_taurus_crypto';
+			if (!access(path, 'w'))
+				return { ok: false, error: 'crypto debugfs interface unavailable (flash updated kernel)' };
+			let ok = write_debugfs_cmd(path, s);
+			return ok ? { ok: true, crypto: read_crypto_status() }
+				  : { ok: false, error: last_debugfs_error || 'crypto command failed', crypto: read_crypto_status() };
+		}
+	},
+
+	pie_cmd: {
+		args: { cmd: '' },
+		call: function(req) {
+			let s = trim('' + (req.args.cmd ?? ''));
+			if (s == '' || match(s, /[\r\n]/) || !match(s, /^(enable|reset|port|map|target|rate|pool|aqm|ecn)(\s+.*)?$/))
+				return { ok: false, error: 'invalid PIE command' };
+			let path = qos.te_file('pie');
+			if (!access(path, 'w'))
+				return { ok: false, error: 'L3TE PIE debugfs interface unavailable (flash updated kernel)' };
+			let ok = write_debugfs_cmd(path, s);
+			return ok ? { ok: true, pie: qos.parse_pie(readfile(path)) }
+				  : { ok: false, error: last_debugfs_error || 'PIE command failed', pie: qos.parse_pie(readfile(path)) };
+		}
+	},
+
+	pfc_cmd: {
+		args: { mode: '' },
+		call: function(req) {
+			let m = trim('' + (req.args.mode ?? ''));
+			if (m != 'on' && m != 'off' && m != 'tx' && m != 'rx')
+				return { ok: false, error: 'invalid PFC mode (on/off/tx/rx)' };
+			let path = qos.te_file('pfc');
+			if (!access(path, 'w'))
+				return { ok: false, error: 'XGE6 PFC debugfs interface unavailable (flash updated kernel)' };
+			let ok = write_debugfs_cmd(path, m);
+			return ok ? { ok: true, pfc: qos.parse_pfc(readfile(path)) }
+				  : { ok: false, error: last_debugfs_error || 'PFC command failed', pfc: qos.parse_pfc(readfile(path)) };
+		}
+	},
+
+	cls_cmd: {
+		args: { cmd: '' },
+		call: function(req) {
+			let s = trim('' + (req.args.cmd ?? ''));
+			if (s == '' || match(s, /[\r\n]/) || !match(s, /^(add|del|flush)(\s+.*)?$/))
+				return { ok: false, error: 'invalid L3 CLS command (expected add/del/flush)' };
+			let path = fe_debugfs_file('cls');
+			if (!access(path, 'w'))
+				return { ok: false, error: 'L3 CLS debugfs interface unavailable (flash updated kernel)' };
+			let ok = write_debugfs_cmd(path, s);
+			return ok ? { ok: true, cls: qos.parse_cls(readfile(path)) }
+				  : { ok: false, error: last_debugfs_error || 'L3 CLS command failed', cls: qos.parse_cls(readfile(path)) };
+		}
+	},
+
+	storm_cmd: {
+		args: { cmd: '' },
+		call: function(req) {
+			let s = trim('' + (req.args.cmd ?? ''));
+			if (s == '' || match(s, /[\r\n]/) || !match(s, /^(l2|l3|agr|reset)(\s+.*)?$/))
+				return { ok: false, error: 'invalid storm control command' };
+			let path = qos.te_file('storm');
+			if (!access(path, 'w'))
+				return { ok: false, error: 'storm debugfs interface unavailable (flash updated kernel)' };
+			let ok = write_debugfs_cmd(path, s);
+			return ok ? { ok: true, storm: qos.parse_storm(readfile(path)) }
+				  : { ok: false, error: last_debugfs_error || 'storm command failed', storm: qos.parse_storm(readfile(path)) };
+		}
+	},
+
+	specpkt_cmd: {
+		args: { cmd: '' },
+		call: function(req) {
+			let s = trim('' + (req.args.cmd ?? ''));
+			if (s == '' || match(s, /[\r\n]/) || !match(s, /^(l2|l3|arp)(\s+.*)?$/))
+				return { ok: false, error: 'invalid specpkt command' };
+			let path = qos.te_file('specpkt');
+			if (!access(path, 'w'))
+				return { ok: false, error: 'specpkt debugfs interface unavailable (flash updated kernel)' };
+			let ok = write_debugfs_cmd(path, s);
+			return ok ? { ok: true, specpkt: qos.parse_specpkt(readfile(path)) }
+				  : { ok: false, error: last_debugfs_error || 'specpkt command failed', specpkt: qos.parse_specpkt(readfile(path)) };
+		}
+	},
+
+	l2_cls_cmd: {
+		args: { cmd: '' },
+		call: function(req) {
+			let s = trim('' + (req.args.cmd ?? ''));
+			if (s == '' || match(s, /[\r\n]/) || !match(s, /^(add|del|clear)(\s+.*)?$/))
+				return { ok: false, error: 'invalid l2_cls command' };
+			let path = qos.te_file('l2_cls');
+			if (!access(path, 'w'))
+				return { ok: false, error: 'l2_cls debugfs interface unavailable (flash updated kernel)' };
+			let ok = write_debugfs_cmd(path, s);
+			return ok ? { ok: true, l2_cls: qos.parse_l2_cls(readfile(path)) }
+				  : { ok: false, error: last_debugfs_error || 'l2_cls command failed', l2_cls: qos.parse_l2_cls(readfile(path)) };
+		}
+	},
+
+	tunnel_cmd: {
+		args: { cmd: '' },
+		call: function(req) {
+			let s = trim('' + (req.args.cmd ?? ''));
+			if (s == '' || match(s, /[\r\n]/) || !match(s, /^(vxlan-dport|vxlan-sport-range|ecn-check|6rd-remap|mapt-cfg)(\s+.*)?$/))
+				return { ok: false, error: 'invalid tunnel config command' };
+			let path = fe_debugfs_file('tunnel');
+			if (!access(path, 'w'))
+				return { ok: false, error: 'tunnel debugfs interface unavailable' };
+			let ok = write_debugfs_cmd(path, s);
+			return ok ? { ok: true, tunnel: qos.parse_tunnel(readfile(path)) }
+				  : { ok: false, error: last_debugfs_error || 'tunnel command failed', tunnel: qos.parse_tunnel(readfile(path)) };
+		}
+	},
+
+	mirror_cmd: {
+		args: { cmd: '' },
+		call: function(req) {
+			let s = trim('' + (req.args.cmd ?? ''));
+			if (s == '' || match(s, /[\r\n]/) || !match(s, /^(mode|flow|mire|mire-ctrl)(\s+.*)?$/))
+				return { ok: false, error: 'invalid mirror command' };
+			let path = fe_debugfs_file('mirror');
+			if (!access(path, 'w'))
+				return { ok: false, error: 'mirror debugfs interface unavailable' };
+			let ok = write_debugfs_cmd(path, s);
+			return ok ? { ok: true, mirror: qos.parse_mirror(readfile(path)) }
+				  : { ok: false, error: last_debugfs_error || 'mirror command failed', mirror: qos.parse_mirror(readfile(path)) };
 		}
 	}
 };

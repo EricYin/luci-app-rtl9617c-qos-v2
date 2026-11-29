@@ -3926,3 +3926,453 @@ msgstr "例如：爱优腾上行限速、百度网盘限速"
 
 msgid "iQiyi / Youku / Tencent Video UL 2M"
 msgstr "爱优腾上行 2M（爱奇艺/优酷/腾讯）"
+
+msgid "%d / 31 slots used"
+msgstr "已用 %d / 31 槽位"
+
+msgid "%d active policers"
+msgstr "已激活 %d 条限速器"
+
+msgid "1. In Global Mode, all hardware-offloaded flows are mirrored to the selected LAN port; in Selective (Per-Flow) Mode, only flows marked with MRR_EN (or matched by an L3 CLS TCAM mirror=1 rule) are mirrored."
+msgstr "1. 在全局模式下，所有进入硬件流表的转发流量都会镜像到目标 LAN 口；在选择性（单流）模式下，仅镜像标记了 MRR_EN（或命中 L3 CLS TCAM mirror=1 规则）的流。"
+
+msgid "1. With \"L2TPv2 / PPTP Hardware Offload\" enabled, plaintext PPP-encapsulated L2TPv2 (UDP 1701) and PPTP (GREv1) data planes are encapsulated/decapsulated directly by the RTL9617C L3PE dual-header ASIC, sharply reducing CPU usage."
+msgstr "1. 开启“L2TPv2 / PPTP 硬件卸载”后，明文 PPP 封装的 L2TPv2（UDP 1701）与 PPTP（GREv1）数据面由 RTL9617C L3PE 双头隧道硬件直接封装/解封装，显著降低 CPU 占用。"
+
+msgid "2. L2FE MIRE provides 4 independent L2 ingress/egress port-mirror sessions (0..3) directly on physical ports (e.g., mirror PON ingress port 7 to LAN1 port 6 for Wireshark capture)."
+msgstr "2. L2FE MIRE 提供 4 组独立二层入/出向端口镜像会话（0..3），可直接在物理口级捕获流量（如将 PON 7 口入向镜像至 LAN1 6 口供 Wireshark 抓包）。"
+
+msgid "2.5G XGE6 802.1Qbb PFC (Priority Flow Control)"
+msgstr "2.5G XGE6 802.1Qbb PFC（优先级流控）"
+
+msgid "256-Entry L3 CLS TCAM (HW ACL / PBR / CIDR / PE Redirect)"
+msgstr "256 条 L3 CLS TCAM 硬件引擎（ACL / 策略路由 / CIDR / PE 牵引）"
+
+msgid "3. The on-chip crypto engine 90500000.crypto supports zero-copy scatter-gather DMA, NIST-KAT-guarded runtime clock scaling (div_crypto_clk 50–400 MHz), and exclusive PE0/PE1 handover (ATU[7]) for zero-CPU PE IPsec ESP offload."
+msgstr "3. 片上密码引擎 90500000.crypto 支持零拷贝分散聚合 DMA（dma_map_sg）、带 NIST KAT 自动回滚保护的实时调频（div_crypto_clk 50–400 MHz），以及供 PE0/PE1 独占接管（ATU[7]）的零 CPU 硬件 IPsec ESP 卸载。"
+
+msgid "4 HW Sessions"
+msgstr "4 组硬件会话"
+
+msgid "4. When PE0/PE1 owns the crypto engine for hardware IPsec ESP, ARM Linux crypto requests transparently fall back to ARMv8 AES-CE instructions with zero interruption."
+msgstr "4. 当 PE0/PE1 独占密码引擎执行硬件 IPsec ESP 时，ARM Linux 侧加密请求会自动无缝回退至 ARMv8 AES-CE 指令，业务零中断。"
+
+msgid "ARP Filter: %s (%s / %s) · Last L2 Type: %d"
+msgstr "ARP 硬件过滤: %s（%s / %s）· 最近二层特殊报文类型: %d"
+
+msgid "ARP HW Filter Active"
+msgstr "ARP 硬件过滤已启用"
+
+msgid "Accumulated Bytes"
+msgstr "累积字节"
+
+msgid "Action / Target"
+msgstr "动作 / 目标"
+
+msgid "Active special-packet overrides: L2=%d · L3=%d (PON spb=7 and OAM/MPCP/UDF0 are strictly kernel-isolated)."
+msgstr "已生效特殊控制报文策略：L2=%d · L3=%d（PON spb=7 与 OAM/MPCP/UDF0 受内核严格隔离保护）。"
+
+msgid "Applied 15 ms PIE target latency across all 16 VoQs."
+msgstr "已为全部 16 个 PIE VoQ 应用 15 ms 目标排队延迟。"
+
+msgid "Applied 5 ms low-latency PIE target across all 16 VoQs."
+msgstr "已为全部 16 个 PIE VoQ 应用 5 ms 电竞低延迟目标。"
+
+msgid "Applied L2 CLE_IGR TCAM rule."
+msgstr "已下发 L2 CLE_IGR 二层 TCAM 规则。"
+
+msgid "Applied L3 CLS TCAM rule."
+msgstr "已下发 L3 CLS TCAM 硬件规则。"
+
+msgid "Applied special-packet / ARP hardware rule."
+msgstr "已应用特殊报文 / ARP 硬件规则。"
+
+msgid "Applied storm control policer."
+msgstr "已应用硬件风暴抑制限速器。"
+
+msgid "Arm VXLAN UDP/4789"
+msgstr "启用 VXLAN UDP/4789"
+
+msgid "Armed VXLAN UDP/4789 hardware parser."
+msgstr "已启用 VXLAN UDP/4789 硬件解析。"
+
+msgid "Awaiting updated kernel"
+msgstr "等待新内核固件生效"
+
+msgid "Capture Target"
+msgstr "镜像抓包口"
+
+msgid "Cleared all L2 CLE_IGR TCAM rules."
+msgstr "已清空所有 L2 CLE_IGR 二层 TCAM 规则。"
+
+msgid "Command failed: %s"
+msgstr "指令执行失败: %s"
+
+msgid "Configured PIE service/peak rate (1000 / 2500 Mbps)."
+msgstr "已配置 PIE 服务/峰值速率（1000 / 2500 Mbps）。"
+
+msgid "Crypto command failed: %s"
+msgstr "密码引擎指令失败: %s"
+
+msgid "Direct ASIC RX Ring (L3QM EPP_FIFO 4/5)"
+msgstr "ASIC 硬件直通收包环路 (L3QM EPP_FIFO 4/5)"
+
+msgid "Direction"
+msgstr "方向"
+
+msgid "Disable"
+msgstr "关闭"
+
+msgid "Disable 6RD DIP-Remap"
+msgstr "关闭 6RD DIP 重映射"
+
+msgid "Disable ECN Decap Check"
+msgstr "关闭隧道解封 ECN 检查"
+
+msgid "Disable Hardware PIE"
+msgstr "关闭硬件 PIE AQM"
+
+msgid "Disabled L2FE MIRE session #%d."
+msgstr "已关闭 L2FE MIRE 会话 #%d。"
+
+msgid "Disabled L3TE Hardware PIE AQM."
+msgstr "已关闭 L3TE 硬件 PIE AQM。"
+
+msgid "Enable 6RD DIP-Remap (/32)"
+msgstr "启用 6RD DIP 重映射 (/32)"
+
+msgid "Enable ECN Decap Check"
+msgstr "启用隧道解封 ECN 透传"
+
+msgid "Enable Hardware PIE AQM"
+msgstr "启用硬件 PIE AQM"
+
+msgid "Enable VXLAN / DS-Lite / 6rd / MAP-T Hardware Tunnel Offload"
+msgstr "启用 VXLAN / DS-Lite / 6rd / MAP-T 完整硬件隧道流卸载"
+
+msgid "Enabled L3TE Hardware PIE AQM (switched from WRED)."
+msgstr "已启用 L3TE 硬件 PIE 延迟 AQM（已从 WRED 互斥切换）。"
+
+msgid "Enabled MIRE #%d: PON (7) -> LAN1 (6)."
+msgstr "已开启 MIRE #%d 镜像：PON (7) → LAN1 (6)。"
+
+msgid "Enables full L3PE dual-header hardware flow installation for VXLAN (IPv4/IPv6), DS-Lite (IPv4-in-IPv6), 6rd (with DIP_REMAP), and MAP-T (RFC 7599 stateless translation) with ECN decap pass-through."
+msgstr "启用完整 L3PE 双头硬件隧道流卸载，支持 VXLAN（IPv4/IPv6）、DS-Lite（IPv4-in-IPv6）、6rd（含 DIP_REMAP）与 MAP-T（RFC 7599 无状态转换）及隧道解封 ECN 透传。"
+
+msgid "Flow Mirror Scope"
+msgstr "硬件流镜像模式"
+
+msgid "Flush All"
+msgstr "清空全部"
+
+msgid "Flushed all user L3 CLS TCAM rules."
+msgstr "已清空所有用户 L3 CLS TCAM 规则。"
+
+msgid "Global (mirror all hardware-offloaded flows)"
+msgstr "全局模式（镜像全部硬件流表流量）"
+
+msgid "Global Flow Mirror Active"
+msgstr "全局硬件流镜像生效中"
+
+msgid "Hardware ACL / Storm / Special-Packet / L2 TCAM Live Controls"
+msgstr "硬件 ACL TCAM / 风暴抑制 / 特殊报文 / 二层 TCAM 实时控制台"
+
+msgid "Hardware DoS, ACL TCAM & L2 Security"
+msgstr "硬件防攻击、ACL TCAM 与二层安全"
+
+msgid "Hardware IPsec ESP Offload (PE + 0x90500000)"
+msgstr "PE 硬件 IPsec ESP 卸载 (0x90500000)"
+
+msgid "Hardware PIE AQM Active"
+msgstr "硬件 PIE AQM 生效中"
+
+msgid "Hardware Queue WRED / PIE / ECN Status"
+msgstr "硬件队列 WRED / PIE / ECN 状态"
+
+msgid "Hardware SRv6 (End / H.Encaps / End.DX)"
+msgstr "PE 硬件 SRv6 分段路由 (End / 封装 / 解封)"
+
+msgid "Hardware WRED Active"
+msgstr "硬件 WRED 生效中"
+
+msgid "Hardware zero-copy RX-to-TX inner loop (L3FE -> L3QM EPP_FIFO 4/5 -> PE0/PE1 -> DMA LSO VP) bypassing Cortex-A55 completely"
+msgstr "打通 L3FE -> L3QM EPP_FIFO 4/5 -> PE0/PE1 -> DMA LSO VP 硬件零拷贝内环，完全绕过 Cortex-A55"
+
+msgid "Hash AQM Flow-Size Classifier: set=%s · mid=%d B · big=%d B · Mapped VoQs: %d"
+msgstr "Hash AQM 流大小分类器: set=%s · 中流阈值=%d B · 大流阈值=%d B · 已映射 VoQ=%d"
+
+msgid "How to Use (Hardware Traffic Mirroring, Per-Flow MRR_EN & L2FE MIRE)"
+msgstr "使用说明（硬件流量镜像、单流 MRR_EN 与 L2FE MIRE）"
+
+msgid "L2 CLE_IGR:"
+msgstr "二层 CLE_IGR:"
+
+msgid "L2/L3 Hardware Storm Control & Drop Counters"
+msgstr "L2/L3 硬件广播/未知单播风暴抑制与丢包统计"
+
+msgid "L2FE CLE_IGR Hardware TCAM (Slots 1 ~ 31)"
+msgstr "L2FE CLE_IGR 二层硬件 TCAM（槽位 1 ~ 31）"
+
+msgid "L2FE MIRE Hardware Port Mirror Sessions (0 ~ 3)"
+msgstr "L2FE MIRE 二层硬件端口镜像会话（0 ~ 3）"
+
+msgid "L3 CLS TCAM:"
+msgstr "L3 CLS TCAM:"
+
+msgid "L3PE Tunnel & NAT66 Offload (VXLAN / DS-Lite / 6RD / MAP-T)"
+msgstr "L3PE 隧道与 NAT66 硬件卸载（VXLAN / DS-Lite / 6RD / MAP-T）"
+
+msgid "L3TE Hardware PIE Delay-Based AQM (Mutually Exclusive with WRED)"
+msgstr "L3TE 硬件 PIE 延迟主动队列管理（与 WRED 硬件互斥）"
+
+msgid "Live Queue Delay"
+msgstr "实时排队延迟"
+
+msgid "Manage RTL9617C 16-type hardware DoS blocking, 256-entry L3 CLS TCAM ACL/PBR/CIDR rules, L2/L3 storm control, special-packet guard, and L2 CLE_IGR TCAM."
+msgstr "管理 RTL9617C 16 类硬件防攻击拦截、256 条 L3 CLS TCAM 硬件防火墙/策略路由、L2/L3 风暴抑制、特殊控制报文防护及二层 CLE_IGR TCAM。"
+
+msgid "Match (CIDR / L4)"
+msgstr "匹配条件（CIDR / 端口）"
+
+msgid "Match Port"
+msgstr "源/目的匹配口"
+
+msgid "Mirror PON→LAN1"
+msgstr "镜像 PON→LAN1"
+
+msgid "Mirror command failed: %s"
+msgstr "镜像指令失败: %s"
+
+msgid "Mirroring Active (%s)"
+msgstr "镜像生效中 (%s)"
+
+msgid "Mode: %s · ECN: %s"
+msgstr "模式: %s · ECN: %s"
+
+msgid "Mode: %s · Marked flows: %d · Use L3 CLS TCAM mirror=1 or flow <hidx> 1 in selective mode."
+msgstr "模式: %s · 已标记流数: %d · 选择性模式下可配合 L3 CLS TCAM mirror=1 或单流 MRR_EN 精准镜像。"
+
+msgid "NAT66 %s · Dual-Header %s · ECN Decap %s"
+msgstr "NAT66 %s · 双头隧道 %s · 解封 ECN %s"
+
+msgid "No L3 CLS TCAM rules active (rows 0..15 & 128..143 reserved for tunnels)."
+msgstr "当前无生效的 L3 CLS TCAM 规则（0..15 与 128..143 行保留给隧道引擎）。"
+
+msgid "No active L2 CLE_IGR rules (slot 0 reserved by kernel)."
+msgstr "当前无生效的 L2 CLE_IGR 规则（0 号槽位由内核保留）。"
+
+msgid "No active broadcast/multicast/unknown-unicast storm limits."
+msgstr "当前未配置广播 / 未知组播 / 未知单播硬件风暴限速。"
+
+msgid "On-chip crypto NIST CBC/GCM KAT passed."
+msgstr "片上密码引擎 NIST AES-CBC/GCM 标准向量自检通过。"
+
+msgid "PE Coprocessor IPsec ESP / SRv6 / Direct-RX Offload"
+msgstr "PE 协处理器 IPsec ESP / SRv6 / 直通收包卸载"
+
+msgid "PE Exclusive Mode"
+msgstr "PE 独占接管中"
+
+msgid "PFC Enabled"
+msgstr "PFC 已启用"
+
+msgid "PFC Off"
+msgstr "关闭 PFC"
+
+msgid "PFC On (TX+RX)"
+msgstr "开启 PFC (收+发)"
+
+msgid "PFC command failed: %s"
+msgstr "PFC 指令失败: %s"
+
+msgid "PIE Active (cm_sel=1)"
+msgstr "PIE 生效中 (cm_sel=1)"
+
+msgid "PIE VoQ"
+msgstr "PIE 队列"
+
+msgid "PIE command failed: %s"
+msgstr "PIE 指令失败: %s"
+
+msgid "Preset: 15ms Target"
+msgstr "预设：15ms 通用"
+
+msgid "Preset: 5ms Esports"
+msgstr "预设：5ms 电竞低延迟"
+
+msgid "Profile / Slot"
+msgstr "方向 / 槽位"
+
+msgid "RX Only"
+msgstr "仅接收 (RX)"
+
+msgid "Rate Limit"
+msgstr "限速阈值"
+
+msgid "Rate: 1G / 2.5G"
+msgstr "速率：1G / 2.5G"
+
+msgid "Ready (%d/%d)"
+msgstr "已就绪 (%d/%d)"
+
+msgid "Ready (PON OAM/MPCP Protected)"
+msgstr "就绪（PON OAM/MPCP 已隔离保护）"
+
+msgid "Removed L3 CLS TCAM rule."
+msgstr "已删除 L3 CLS TCAM 硬件规则。"
+
+msgid "Reset"
+msgstr "重置"
+
+msgid "Reset Defaults"
+msgstr "恢复默认"
+
+msgid "Reset L3TE PIE hardware defaults."
+msgstr "已恢复 L3TE PIE 硬件默认参数。"
+
+msgid "Reset all storm policers."
+msgstr "已重置所有硬件风暴限速器。"
+
+msgid "Run NIST KAT"
+msgstr "执行 NIST 自检"
+
+msgid "Scaled crypto clock to %d MHz (10x NIST KAT verified)."
+msgstr "已将密码引擎主频调整至 %d MHz（已通过 10 次 NIST KAT 校验）。"
+
+msgid "Scope / Port / Type"
+msgstr "层级 / 端口 / 类型"
+
+msgid "Selective (per-flow MRR_EN & L3 CLS TCAM mirror=1 only)"
+msgstr "选择性模式（仅镜像单流 MRR_EN 或 L3 CLS TCAM mirror=1 命中流）"
+
+msgid "Selective Per-Flow (%d flows marked)"
+msgstr "单流精准镜像（已标记 %d 条流）"
+
+msgid "Session"
+msgstr "会话"
+
+msgid "SpecPkt / ARP:"
+msgstr "特殊报文 / ARP:"
+
+msgid "Special-Packet Guard & Hardware ARP Filter"
+msgstr "特殊控制报文防护与硬件 ARP 过滤"
+
+msgid "Standby (WRED Mode)"
+msgstr "待机（当前为 WRED 模式）"
+
+msgid "State"
+msgstr "状态"
+
+msgid "Storm Control:"
+msgstr "风暴抑制:"
+
+msgid "TX %s · RX %s · 802.3x Pause %s/%s"
+msgstr "发送 %s · 接收 %s · 802.3x Pause %s/%s"
+
+msgid "TX Only"
+msgstr "仅发送 (TX)"
+
+msgid "Target Delay"
+msgstr "目标延迟"
+
+msgid "Total / Dropped Pkts"
+msgstr "总报文 / 硬件丢包"
+
+msgid "Tunnel decap ECN pass-through set to %d."
+msgstr "隧道解封装 ECN 透传检查已设为 %d。"
+
+msgid "Updated 6RD DIP-Remap hardware config."
+msgstr "已更新 6RD 目的 IP 硬件重映射配置。"
+
+msgid "Updated XGE6 2.5G 802.1Qbb PFC mode: %s"
+msgstr "已更新 XGE6 2.5G 802.1Qbb PFC 模式: %s"
+
+msgid "VXLAN UDP dport: %d (sport hash %d..%d) · 6RD DIP-Remap: %s (pre=%d, suf=%d) · MAP-T: pre=%d, FMR=%d"
+msgstr "VXLAN 目的端口: %d（源端口熵范围 %d..%d）· 6RD DIP 重映射: %s (前缀=%d, 偏移=%d) · MAP-T: 前缀=%d, FMR=%d"
+
+msgid "WAN %d/%d · LAN %d/%d"
+msgstr "WAN %d/%d · LAN %d/%d"
+
+msgid "WRED/PIE drop: %d · ECN mark: %d"
+msgstr "WRED/PIE 丢包: %d · ECN 标记: %d"
+
+msgid "When enabled, the ASIC copies matching hardware-offloaded flow packets to the target capture port selected below. Keep disabled during normal operation."
+msgstr "开启后，硬件芯片会将命中的硬件流表转发报文实时镜像复制到下方目标抓包网口。日常使用请保持关闭。"
+
+msgid "Zero-CPU IPsec ESP (AES-GCM-16 / AES-CBC) via L3QM Direct-RX (LDPID 0x14/0x15), exclusive ATU[7] 0x90500000 Crypto DMA, and DMA LSO VP TX"
+msgstr "经 L3QM 直通收包 (LDPID 0x14/0x15) + ATU[7] 独占 0x90500000 硬件密码 DMA + DMA LSO VP 实现零 ARM 占用 IPsec ESP (AES-GCM-16 / AES-CBC)"
+
+msgid "Zero-CPU IPv6 Segment Routing (End SL-decrement, H.Encaps SRH push, End.DX decap) via L3QM Direct-RX and DMA LSO VP direct TX"
+msgstr "经 L3QM 直通收包与 DMA LSO VP 硬件直发实现零 CPU 占用 IPv6 分段路由（End 指针递减、H.Encaps 压入 SRH、End.DX 解封装）"
+
+msgid "Zero-Copy SG: %s · Key Slots: %d · SG/Bounce/PE-FB: %d / %d / %d · KAT: %s (%d us)"
+msgstr "零拷贝 SG: %s · 密钥槽位: %d · SG/缓冲/PE回退: %d / %d / %d · KAT: %s (%d us)"
+
+msgid "l3_glb_ctrl: %s · WRED queues: %d%s."
+msgstr "l3_glb_ctrl: %s · WRED 绑定队列: %d%s。"
+
+msgid "Bit-Exact Pass"
+msgstr "逐字节通过"
+
+msgid "Mismatch"
+msgstr "校验不一致"
+
+msgid "Hybrid HW+CPU"
+msgstr "混合溢流 (硬件+CPU)"
+
+msgid "HW First"
+msgstr "硬件优先"
+
+msgid "CPU Only"
+msgstr "仅 CPU"
+
+msgid "Mode: %s (min %d B, Q=%d, prio %d) · SG/Bounce: %d/%d · CPU Small/Overflow/PE-FB: %d/%d/%d · KAT: %s (%d us) · kTLS: %s (TX %d / RX %d)"
+msgstr "模式：%s（门槛 %d B，队列 %d，优先级 %d）· SG/中转：%d/%d · CPU 小包/溢流/PE回退：%d/%d/%d · KAT：%s（%d µs）· kTLS：%s（TX %d / RX %d）"
+
+msgid "Hybrid Overflow"
+msgstr "混合溢流"
+
+msgid "HW Always"
+msgstr "强制硬件"
+
+msgid "Switched crypto scheduling mode to %s."
+msgstr "已切换片上加密调度模式为：%s。"
+
+msgid "Completed 1K–64K AES-128-GCM benchmark & TLS 1.3 16385B verification."
+msgstr "已完成 1K–64K AES-128-GCM 实机测速与 TLS 1.3（16385 B）逐字节校验。"
+
+msgid "Run 1K–64K Bench"
+msgstr "运行 1K–64K 测速"
+
+msgid "On-Chip Crypto Benchmark (AES-128-GCM, HW vs CPU ARMv8-CE)"
+msgstr "片上加密引擎吞吐测速（AES-128-GCM：硬件 DMA 对比 CPU ARMv8-CE）"
+
+msgid "@ %d MHz · TLS 1.3 16385B: %s"
+msgstr "@ %d MHz · TLS 1.3 16385B：%s"
+
+msgid "Pass"
+msgstr "通过"
+
+msgid "Fail"
+msgstr "失败"
+
+msgid "Not run yet"
+msgstr "尚未测速"
+
+msgid "Block Size"
+msgstr "数据块大小"
+
+msgid "HW Polled (DMA SG)"
+msgstr "硬件轮询 (零拷贝 SG)"
+
+msgid "HW IRQ (DMA SG)"
+msgstr "硬件中断 (零拷贝 SG)"
+
+msgid "CPU ARMv8-CE (1 Core)"
+msgstr "CPU ARMv8-CE (单核)"
+
+msgid "Cross-Check"
+msgstr "交叉校验"
+
+msgid "Click \"Run 1K–64K Bench\" above to measure real throughput at the current clock frequency and verify multi-segment TLS 1.3 (16385 B) output byte-for-byte against ARMv8-CE."
+msgstr "点击上方「运行 1K–64K 测速」即可在当前频率下实测真实吞吐，并与 ARMv8-CE 逐字节比对多段 TLS 1.3（16385 B）密文与 GHASH 标签。"

@@ -2,39 +2,106 @@
 'require view';
 'require dom';
 'require form';
+'require rpc';
+'require ui';
 'require uci';
 'require rtl9617c-qos-v2.common as q';
 
-var MIRROR_PORT_LABELS = {
-	'6': _('LAN1 Port (2.5G · Port #6)'),
-	'1': _('LAN2 Port (GbE · Port #1)'),
-	'2': _('LAN3 Port (GbE · Port #2)'),
-	'3': _('LAN4 Port (GbE · Port #3)')
-};
+var callMirrorCmd = rpc.declare({
+	object: 'luci.rtl9617c-qos-v2',
+	method: 'mirror_cmd',
+	params: [ 'cmd' ]
+});
+
+var FALLBACK_MIRROR_PORTS = [
+	{ id: '6', dev: 'lan1', label: _('LAN1 Port (2.5G · Port #6)') },
+	{ id: '4', dev: 'lan1', label: _('LAN1 Port (2.5G · Port #4)') },
+	{ id: '1', dev: 'lan2', label: _('LAN Port #1 (GbE)') },
+	{ id: '2', dev: 'lan3', label: _('LAN Port #2 (GbE)') },
+	{ id: '3', dev: 'lan4', label: _('LAN Port #3 (GbE)') },
+	{ id: '0', dev: 'lan4', label: _('LAN Port #0 (GbE)') }
+];
+
+function buildMirrorPortMap(ports) {
+	var list = [];
+	var labels = {};
+	var lan1Port = '6';
+
+	if (Array.isArray(ports)) {
+		ports.forEach(function(p) {
+			if (!p || !p.device || p.device.indexOf('lan') !== 0 || p.hw_port == null)
+				return;
+			var id = String(p.hw_port);
+			var tier = (p.device === 'lan1' || Number(p.speed) >= 2500 || p.hw_port === 4 || p.hw_port === 6) ? '2.5G' : 'GbE';
+			var label = '%s (%s · Port #%s)'.format(p.device.toUpperCase(), tier, id);
+			list.push({ id: id, dev: p.device, label: label });
+			labels[id] = label;
+			if (p.device === 'lan1')
+				lan1Port = id;
+		});
+	}
+
+	if (!list.length) {
+		list = FALLBACK_MIRROR_PORTS;
+		FALLBACK_MIRROR_PORTS.forEach(function(p) { labels[p.id] = p.label; });
+	}
+
+	return { list: list, labels: labels, lan1Port: lan1Port };
+}
 
 function renderLiveMirror(container, data) {
 	var mirror = (data && data.mirror) || {};
+	var portMap = buildMirrorPortMap(data && data.ports);
 	var enabled = !!mirror.enabled;
 	var portKey = mirror.port != null ? String(mirror.port) : '';
-	var portLabel = MIRROR_PORT_LABELS[portKey] || (portKey ? _('Hardware Port #%s').format(portKey) : _('Not specified'));
+	var portLabel = portMap.labels[portKey] || (portKey ? _('Hardware Port #%s').format(portKey) : _('Not specified'));
 	var snapLen = mirror.len != null ? Number(mirror.len) : 2048;
+	var mode = mirror.mode || 'global';
+	var mireList = mirror.mire || [];
+
+	var runMir = function(cmd, msg) {
+		return callMirrorCmd(cmd).then(function(res) {
+			if (res && res.ok)
+				ui.addNotification(null, E('p', msg), 'info');
+			else
+				ui.addNotification(null, E('p', _('Mirror command failed: %s').format((res && res.error) || _('Unknown error'))), 'warning');
+		}).catch(function(err) { ui.addNotification(null, E('p', String(err)), 'danger'); });
+	};
+
+	var mireRows = mireList.map(function(s) {
+		return E('tr', {}, [
+			E('td', { class: 'rq-mono' }, ['MIRE #' + s.session]),
+			E('td', {}, [q.badge(s.mode.toUpperCase(), s.mode === 'off' ? '' : 'good')]),
+			E('td', { class: 'rq-mono' }, ['lspid=' + s.lspid + ' / ldpid=' + s.ldpid]),
+			E('td', { class: 'rq-mono' }, [portMap.labels[String(s.dst_ldpid)] || ('Port #' + s.dst_ldpid)]),
+			E('td', {}, [
+				s.mode !== 'off'
+					? E('button', { type: 'button', class: 'cbi-button cbi-button-remove rq-btn-sm', click: function() { runMir('mire ' + s.session + ' off', _('Disabled L2FE MIRE session #%d.').format(s.session)); } }, _('Disable'))
+					: E('button', { type: 'button', class: 'cbi-button cbi-button-action rq-btn-sm', click: function() { runMir('mire ' + s.session + ' ingress 7 ' + portMap.lan1Port, _('Enabled MIRE #%d: PON (7) -> LAN1 (%s).').format(s.session, portMap.lan1Port)); } }, _('Mirror PON→LAN1'))
+			])
+		]);
+	});
 
 	dom.content(container, [
-		q.guideCard(_('How to Use (Hardware Traffic Mirroring & Capture)'), [
-			_('1. When hardware flowtable offload is enabled, established forwarded packets are switched directly in silicon between ports without reaching the router CPU, so running tcpdump on the router cannot see offloaded traffic.'),
-			_('2. To capture packets for troubleshooting, enable "Hardware Flow Traffic Mirroring" here: the ASIC mirrors matching offloaded packets in real time to a chosen physical LAN port (LAN1–LAN4), where a connected PC running Wireshark can capture them.'),
+		q.guideCard(_('How to Use (Hardware Traffic Mirroring, Per-Flow MRR_EN & L2FE MIRE)'), [
+			_('1. In Global Mode, all hardware-offloaded flows are mirrored to the selected LAN port; in Selective (Per-Flow) Mode, only flows marked with MRR_EN (or matched by an L3 CLS TCAM mirror=1 rule) are mirrored.'),
+			_('2. L2FE MIRE provides 4 independent L2 ingress/egress port-mirror sessions (0..3) directly on physical ports (e.g., mirror PON ingress port 7 to LAN1 port 6 for Wireshark capture).'),
 			_('3. To prevent loopback storms, mirroring to router CPU ports is blocked by the driver. Disable mirroring after troubleshooting to avoid consuming extra port bandwidth.')
 		]),
 		E('div', { class: 'rq-grid' }, [
 			q.card(_('Hardware Mirroring Status'),
-				enabled ? q.badge(_('Mirroring Active'), 'warn') : q.badge(_('Disabled'), 'good'),
+				enabled ? q.badge(_('Mirroring Active (%s)').format(mode), 'warn') : q.badge(_('Disabled'), 'good'),
 				[
 					E('div', { class: 'rq-kpi' }, [
-						enabled ? _('Mirror Copy Active') : _('Not enabled (Recommended for Normal Use)')
+						enabled
+							? (mode === 'selective'
+								? _('Selective Per-Flow (%d flows marked)').format(mirror.mirrored_flows || 0)
+								: _('Global Flow Mirror Active'))
+							: _('Not enabled (Recommended for Normal Use)')
 					]),
 					E('p', { class: 'rq-note' }, [
 						enabled
-							? _('All packets entering the hardware flowtable are currently being mirrored to the target port.')
+							? _('Mode: %s · Marked flows: %d · Use L3 CLS TCAM mirror=1 or flow <hidx> 1 in selective mode.').format(mode, mirror.mirrored_flows || 0)
 							: _('Hardware-forwarded traffic is not mirrored; zero extra port or CPU overhead.')
 					])
 				]),
@@ -48,16 +115,39 @@ function renderLiveMirror(container, data) {
 						_('Snapshot length can be adjusted from 64 to 4095 bytes: 128 captures protocol headers only, while 2048 retains full standard Ethernet frames.')
 					])
 				])
-		])
+		]),
+		mireRows.length ? q.card(_('L2FE MIRE Hardware Port Mirror Sessions (0 ~ 3)'),
+			q.badge(_('4 HW Sessions'), ''),
+			[
+				E('div', { class: 'rq-table-wrap' }, [
+					E('table', { class: 'rq-table' }, [
+						E('thead', {}, [
+							E('tr', {}, [
+								E('th', {}, [_('Session')]),
+								E('th', {}, [_('Direction')]),
+								E('th', {}, [_('Match Port')]),
+								E('th', {}, [_('Capture Target')]),
+								E('th', {}, [_('Action')])
+							])
+						]),
+						E('tbody', {}, mireRows)
+					])
+				])
+			]) : E('span')
 	]);
 }
 
 return view.extend({
 	load: function() {
-		return uci.load('rtl9617c_qos_v2');
+		return Promise.all([
+			uci.load('rtl9617c_qos_v2'),
+			L.resolveDefault(q.callStatus(), {})
+		]);
 	},
 
-	render: function() {
+	render: function(loaded) {
+		var status = (loaded && loaded[1]) || {};
+		var portMap = buildMirrorPortMap(status.ports);
 		var liveMount = E('div');
 		var m = new form.Map('rtl9617c_qos_v2', null, null);
 
@@ -67,17 +157,22 @@ return view.extend({
 
 		var o;
 		o = sg.option(form.Flag, 'mirror_enabled', _('Enable Hardware Flow Traffic Mirroring'),
-			_('When enabled, the ASIC copies all hardware-offloaded flow packets to the target capture port selected below. Keep disabled during normal operation.'));
+			_('When enabled, the ASIC copies matching hardware-offloaded flow packets to the target capture port selected below. Keep disabled during normal operation.'));
 		o.default = '0';
 		o.rmempty = false;
 
+		o = sg.option(form.ListValue, 'mirror_mode', _('Flow Mirror Scope'));
+		o.depends('mirror_enabled', '1');
+		o.default = 'global';
+		o.value('global', _('Global (mirror all hardware-offloaded flows)'));
+		o.value('selective', _('Selective (per-flow MRR_EN & L3 CLS TCAM mirror=1 only)'));
+
 		o = sg.option(form.ListValue, 'mirror_port', _('Mirror Output Target Port'));
 		o.depends('mirror_enabled', '1');
-		o.default = '1';
-		o.value('6', _('LAN1 Port (2.5G · Hardware Port 6)'));
-		o.value('1', _('LAN2 Port (GbE · Hardware Port 1)'));
-		o.value('2', _('LAN3 Port (GbE · Hardware Port 2)'));
-		o.value('3', _('LAN4 Port (GbE · Hardware Port 3)'));
+		o.default = portMap.list.length > 1 ? portMap.list[1].id : portMap.lan1Port;
+		portMap.list.forEach(function(p) {
+			o.value(p.id, p.label);
+		});
 
 		o = sg.option(form.Value, 'mirror_len', _('Max Mirrored Packet Snapshot Length (Bytes)'),
 			_('Range 64 ~ 4095 bytes. Use 128 for headers only, or 2048 for full Ethernet frames.'));

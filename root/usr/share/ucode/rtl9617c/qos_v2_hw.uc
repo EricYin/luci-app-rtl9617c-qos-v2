@@ -143,8 +143,17 @@ export function discover_ni_ports() {
 		let oper = trim(readfile(base + '/' + name + '/operstate') || '');
 		let speed = parse_uint(readfile(base + '/' + name + '/speed'), 0, 100000);
 		let carrier = parse_uint(readfile(base + '/' + name + '/carrier'), 0, 1);
+		let hw_port = null;
+		if (is_ni) {
+			let reg = readfile(base + '/' + name + '/of_node/reg');
+			if (reg != null && length(reg) >= 4)
+				hw_port = (ord(reg, 0) << 24) | (ord(reg, 1) << 16) | (ord(reg, 2) << 8) | ord(reg, 3);
+		} else if (is_pon) {
+			hw_port = 7;
+		}
 		push(out, {
 			device: name,
+			hw_port: hw_port,
 			operstate: oper != '' ? oper : 'unknown',
 			speed: speed,
 			carrier: carrier == 1
@@ -443,11 +452,12 @@ export function parse_te_flow(text) {
 			continue;
 		}
 		if (substr(s, 0, 12) == 'l3_glb_ctrl=') {
-			let gc = match(s, /^l3_glb_ctrl=(0x[0-9a-fA-F]+)\s+\(wred_en=([01])\s+ecn=([01])\)/);
+			let gc = match(s, /^l3_glb_ctrl=(0x[0-9a-fA-F]+)\s+\(wred_en=([01])(\s+pie_sel=([01]))?\s+ecn=([01])\)/);
 			if (gc != null) {
 				out.l3_glb_ctrl = gc[1];
 				out.wred_hw_en = (gc[2] == '1');
-				out.wred_ecn_hw_en = (gc[3] == '1');
+				out.pie_sel = (gc[4] == '1');
+				out.wred_ecn_hw_en = (gc[5] == '1');
 			}
 			continue;
 		}
@@ -2092,19 +2102,41 @@ export function build_port_tc_plan(sec) {
 
 export function parse_mirror(text) {
 	if (text == null)
-		return { available: false, enabled: false, port: 0, arg1: 0, arg2: 0, len: 0 };
-	let m = match(trim(text), /enabled=([01])\s+arg0=([0-9]+)\s+arg1=([0-9]+)\s+arg2=([0-9]+)\s+len=([0-9]+)\s+ctrl=([^ \t\n]+)\s+mirror_len=([^ \t\n]+)/);
+		return { available: false, enabled: false, mode: 'global', port: 0, arg1: 0, arg2: 0, len: 0, mirrored_flows: 0, mire: [] };
+	let m = match(trim(text), /enabled=([01])(\s+mode=(global|selective))?\s+arg0=([0-9]+)\s+arg1=([0-9]+)\s+arg2=([0-9]+)\s+len=([0-9]+)\s+ctrl=([^ \t\n]+)\s+mirror_len=([^ \t\n]+)(\s+mirrored_flows=([0-9]+))?/);
 	if (m == null)
-		return { available: false, enabled: false, port: 0, arg1: 0, arg2: 0, len: 0 };
+		return { available: false, enabled: false, mode: 'global', port: 0, arg1: 0, arg2: 0, len: 0, mirrored_flows: 0, mire: [] };
+	let mire = [];
+	let mire_ctrl = null;
+	for (let line in split(text, '\n')) {
+		let s = trim(line);
+		let mc = match(s, /^mire_ctrl=(0x[0-9a-fA-F]+)\s+drop_src=([01])\s+keep_old=([01])\s+lspid_remap=([01])/);
+		if (mc != null) {
+			mire_ctrl = { raw: mc[1], drop_src: mc[2] == '1', keep_old: mc[3] == '1', lspid_remap: mc[4] == '1' };
+			continue;
+		}
+		let mr = match(s, /^mire\[([0-3])\]\s+mode=([a-z]+)\(([0-9]+)\)\s+lspid=([0-9]+)\s+ldpid=([0-9]+)\s+flowid=([0-9]+)\s+dst_ldpid=([0-9]+)\s+rx_mirror=([01])/);
+		if (mr != null) {
+			push(mire, {
+				session: +mr[1], mode: mr[2], mode_id: +mr[3],
+				lspid: +mr[4], ldpid: +mr[5], flowid: +mr[6],
+				dst_ldpid: +mr[7], rx_mirror: mr[8] == '1'
+			});
+		}
+	}
 	return {
 		available: true,
 		enabled: (m[1] == '1'),
-		port: +m[2],
-		arg1: +m[3],
-		arg2: +m[4],
-		len: +m[5],
-		ctrl: m[6],
-		mirror_len_reg: m[7]
+		mode: m[3] || 'global',
+		port: +m[4],
+		arg1: +m[5],
+		arg2: +m[6],
+		len: +m[7],
+		ctrl: m[8],
+		mirror_len_reg: m[9],
+		mirrored_flows: m[11] != null ? +m[11] : 0,
+		mire_ctrl,
+		mire
 	};
 };
 
@@ -2405,13 +2437,25 @@ export function build_mirror_commands(enabled, global_sec) {
 	if (port >= 16 && port <= 23)
 		return ['disable'];
 	let len = parse_uint(global_sec.mirror_len ?? '2048', 64, 4095) ?? 2048;
-	return [`len ${len}`, `port ${port}`];
+	let mode = (global_sec.mirror_mode == 'selective') ? 'selective' : 'global';
+	return [`mode ${mode}`, `len ${len}`, `port ${port}`];
 };
 
 export function parse_tunnel(text) {
 	let out = {
 		available: false,
 		ready: false,
+		dual_hdr: false,
+		ecn_check: false,
+		sixrd_remap: false,
+		sixrd_pre: 0,
+		sixrd_suf: 0,
+		mapt_pre: 0,
+		mapt_fmr: 0,
+		mapt_drf: 0,
+		vxlan_sport_min: 49152,
+		vxlan_sport_max: 65535,
+		vxlan_dport0: 4789,
 		last: '',
 		content_used: 0,
 		content_max: 16,
@@ -2441,6 +2485,23 @@ export function parse_tunnel(text) {
 		if (line == '')
 			continue;
 
+		let hm2 = match(line, /^ready=([01])\s+dual_hdr=([01])\s+ecn_check=([01])\s+6rd_remap=([01])\(pre=([0-9]+),suf=([0-9]+)\)\s+mapt=\(pre=([0-9]+),fmr=([0-9]+),drf=([0-9]+)\)\s+vxlan_sport=([0-9]+)\.\.([0-9]+)\s+vxlan_dport0=([0-9]+)\s+last:\s*(.*)$/);
+		if (hm2 != null) {
+			out.ready = hm2[1] == '1';
+			out.dual_hdr = hm2[2] == '1';
+			out.ecn_check = hm2[3] == '1';
+			out.sixrd_remap = hm2[4] == '1';
+			out.sixrd_pre = +hm2[5];
+			out.sixrd_suf = +hm2[6];
+			out.mapt_pre = +hm2[7];
+			out.mapt_fmr = +hm2[8];
+			out.mapt_drf = +hm2[9];
+			out.vxlan_sport_min = +hm2[10];
+			out.vxlan_sport_max = +hm2[11];
+			out.vxlan_dport0 = +hm2[12];
+			out.last = trim(hm2[13]);
+			continue;
+		}
 		let hm = match(line, /^ready=([01])\s+last:\s*(.*)$/);
 		if (hm != null) {
 			out.ready = hm[1] == '1';
@@ -2502,5 +2563,273 @@ export function parse_tunnel(text) {
 			});
 		}
 	}
+	return out;
+};
+
+export function parse_crypto_debug(text) {
+	let out = {
+		available: false,
+		rev: null,
+		clk_hz: 0,
+		clk_mhz: null,
+		key_slots: 0,
+		pe_owned: false,
+		zero_copy: false,
+		use_irq: true,
+		prio: 150,
+		mode: 'hybrid',
+		min_hw_bytes: 4096,
+		max_hw_queue: 2,
+		inflight: 0,
+		ops_cbc: 0,
+		ops_gcm: 0,
+		ops_sg: 0,
+		ops_bounce: 0,
+		ops_pe_fallback: 0,
+		ops_small_cpu: 0,
+		ops_overflow_cpu: 0,
+		ops_cpu_bypass: 0,
+		kat: null,
+		kat_us: 0,
+		bench_clk_mhz: null,
+		tls13_16385: null,
+		bench: []
+	};
+	if (text == null)
+		return out;
+	out.available = true;
+	for (let line in split(text, '\n')) {
+		let s = trim(line);
+		let m1 = match(s, /^rev=(0x[0-9a-fA-F]+)\s+clk_hz=([0-9]+)\s+clk_mhz=([0-9]+)\s+key_slots=([0-9]+)\s+pe_owned=([01])\s+zero_copy=([01])\s+use_irq=([01])(\s+prio=([0-9]+))?/);
+		if (m1 != null) {
+			out.rev = m1[1];
+			out.clk_hz = +m1[2];
+			out.clk_mhz = +m1[3];
+			out.key_slots = +m1[4];
+			out.pe_owned = m1[5] == '1';
+			out.zero_copy = m1[6] == '1';
+			out.use_irq = m1[7] == '1';
+			if (m1[9] != null && m1[9] != '')
+				out.prio = +m1[9];
+			continue;
+		}
+		let mm = match(s, /^mode=([a-z]+)\s+min_hw_bytes=([0-9]+)\s+max_hw_queue=([0-9]+)\s+inflight=(-?[0-9]+)/);
+		if (mm != null) {
+			out.mode = mm[1];
+			out.min_hw_bytes = +mm[2];
+			out.max_hw_queue = +mm[3];
+			out.inflight = +mm[4];
+			continue;
+		}
+		let m2 = match(s, /^ops_cbc=([0-9]+)\s+ops_gcm=([0-9]+)\s+ops_sg=([0-9]+)\s+ops_bounce=([0-9]+)\s+ops_pe_fallback=([0-9]+)(\s+ops_small_cpu=([0-9]+)\s+ops_overflow_cpu=([0-9]+)\s+ops_cpu_bypass=([0-9]+))?/);
+		if (m2 != null) {
+			out.ops_cbc = +m2[1];
+			out.ops_gcm = +m2[2];
+			out.ops_sg = +m2[3];
+			out.ops_bounce = +m2[4];
+			out.ops_pe_fallback = +m2[5];
+			if (m2[7] != null && m2[7] != '') {
+				out.ops_small_cpu = +m2[7];
+				out.ops_overflow_cpu = +m2[8];
+				out.ops_cpu_bypass = +m2[9];
+			}
+			continue;
+		}
+		let m3 = match(s, /^kat=([a-z]+)\s+kat_us=([0-9]+)/);
+		if (m3 != null) {
+			out.kat = m3[1];
+			out.kat_us = +m3[2];
+			continue;
+		}
+		let m4 = match(s, /^bench_clk_mhz=([0-9]+)\s+tls13_16385=([a-z]+)/);
+		if (m4 != null) {
+			out.bench_clk_mhz = +m4[1];
+			out.tls13_16385 = m4[2];
+			continue;
+		}
+		let m5 = match(s, /^bench\s+size=([0-9]+)\s+hw_poll_kbps=([0-9]+)\s+hw_irq_kbps=([0-9]+)\s+cpu_ce_kbps=([0-9]+)\s+ok=([01])/);
+		if (m5 != null) {
+			push(out.bench, {
+				size: +m5[1],
+				hw_poll_kbps: +m5[2],
+				hw_irq_kbps: +m5[3],
+				cpu_ce_kbps: +m5[4],
+				ok: m5[5] == '1'
+			});
+		}
+	}
+	return out;
+};
+
+export function parse_pie(text) {
+	let out = {
+		available: false,
+		mode: 'wred',
+		cm_selection: false,
+		wred_en: false,
+		ecn: false,
+		aqm_set: '0x00000000',
+		aqm_mid: 0,
+		aqm_big: 0,
+		port_en: [],
+		pools: [],
+		voqs: [],
+		maps: []
+	};
+	if (text == null)
+		return out;
+	out.available = true;
+	for (let line in split(text, '\n')) {
+		let s = trim(line);
+		let mh = match(s, /^mode=([a-z]+)\s+cm_selection=([01])\s+wred_en=([01])\s+ecn=([01])\s+aqm_set=(0x[0-9a-fA-F]+)\s+aqm_mid=([0-9]+)\s+aqm_big=([0-9]+)/);
+		if (mh != null) {
+			out.mode = mh[1];
+			out.cm_selection = mh[2] == '1';
+			out.wred_en = mh[3] == '1';
+			out.ecn = mh[4] == '1';
+			out.aqm_set = mh[5];
+			out.aqm_mid = +mh[6];
+			out.aqm_big = +mh[7];
+			continue;
+		}
+		let mp = match(s, /^port_en=(.+)$/);
+		if (mp != null) {
+			out.port_en = split(trim(mp[1]), /\s+/);
+			continue;
+		}
+		let mpl = match(s, /^pool\[([0-9]+)\]\s+buff=([0-9]+)\s+a=([0-9]+)\s+b=([0-9]+)\s+dp_ceil=(0x[0-9a-fA-F]+)\s+burst_us=([0-9]+)\s+mean_log2=([0-9]+)\s+qfull=([0-9]+)\s+qstate=(0x[0-9a-fA-F]+)/);
+		if (mpl != null) {
+			push(out.pools, {
+				pool: +mpl[1], buff: +mpl[2], a: +mpl[3], b: +mpl[4],
+				dp_ceil: mpl[5], burst_us: +mpl[6], mean_log2: +mpl[7], qfull: +mpl[8], qstate: mpl[9]
+			});
+			continue;
+		}
+		let mv = match(s, /^voq\[\s*([0-9]+)\]\s+state=([A-Z]+)\s+target_us=([0-9]+)\s+svc_bps=([0-9]+)\s+peak_bps=([0-9]+)\s+qdelay_us=([0-9]+)\s+accu_bytes=([0-9]+)/);
+		if (mv != null) {
+			push(out.voqs, {
+				voq: +mv[1], state: mv[2], target_us: +mv[3],
+				svc_bps: +mv[4], peak_bps: +mv[5], qdelay_us: +mv[6], accu_bytes: +mv[7]
+			});
+			continue;
+		}
+		let mm = match(s, /^map\s+lpid=([0-9]+)\s+cos=([0-9]+)\s+pie_voq=([0-9]+)/);
+		if (mm != null)
+			push(out.maps, { lpid: +mm[1], cos: +mm[2], pie_voq: +mm[3] });
+	}
+	return out;
+};
+
+export function parse_cls(text) {
+	let out = { available: false, wan_used: 0, wan_max: 112, lan_used: 0, lan_max: 112, rules: [] };
+	if (text == null)
+		return out;
+	out.available = true;
+	for (let line in split(text, '\n')) {
+		let s = trim(line);
+		let mh = match(s, /^wan_rows=([0-9]+)\/([0-9]+)\s+lan_rows=([0-9]+)\/([0-9]+)/);
+		if (mh != null) {
+			out.wan_used = +mh[1]; out.wan_max = +mh[2];
+			out.lan_used = +mh[3]; out.lan_max = +mh[4];
+			continue;
+		}
+		if (substr(s, 0, 5) == 'rule ') {
+			let rec = { raw: s };
+			for (let tok in split(substr(s, 5), /\s+/)) {
+				let kv = match(tok, /^([a-z0-9_]+)=(.+)$/);
+				if (kv != null) rec[kv[1]] = kv[2];
+			}
+			push(out.rules, rec);
+		}
+	}
+	return out;
+};
+
+export function parse_storm(text) {
+	let out = { available: false, bypass_l2fe: false, l2te_pol_en: false, l2te_pm_en: false, l2_storm: [], l3_storm: [], agr_storm: [] };
+	if (text == null)
+		return out;
+	out.available = true;
+	let sec = '';
+	for (let line in split(text, '\n')) {
+		let s = trim(line);
+		if (s == 'l2_storm:' || s == 'l3_storm:' || s == 'agr_storm:') { sec = s; continue; }
+		let mh = match(s, /^storm:\s*bypass_l2fe=([01])\s+l2te_pol_en=([01])\s+l2te_pm_en=([01])/);
+		if (mh != null) {
+			out.bypass_l2fe = mh[1] == '1';
+			out.l2te_pol_en = mh[2] == '1';
+			out.l2te_pm_en = mh[3] == '1';
+			continue;
+		}
+		if (sec == 'l2_storm:') {
+			let m = match(s, /^port=([0-9]+)\s+type=([a-z_]+)\s+slot=([0-9]+)\s+rate=([0-9]+)\s+mode=([a-z]+)\s+burst=([0-9]+)\s+total_pkt=([0-9]+)\s+drop_pkt=([0-9]+)\s+drop_bytes=([0-9]+)/);
+			if (m != null)
+				push(out.l2_storm, { port: +m[1], type: m[2], slot: +m[3], rate: +m[4], mode: m[5], burst: +m[6], total_pkt: +m[7], drop_pkt: +m[8], drop_bytes: +m[9] });
+		} else if (sec == 'l3_storm:') {
+			let m = match(s, /^slot=([0-9]+)\s+rate=([0-9]+)\s+mode=([a-z]+)\s+burst=([0-9]+)\s+total_pkt=([0-9]+)\s+drop_pkt=([0-9]+)\s+drop_bytes=([0-9]+)/);
+			if (m != null)
+				push(out.l3_storm, { slot: +m[1], rate: +m[2], mode: m[3], burst: +m[4], total_pkt: +m[5], drop_pkt: +m[6], drop_bytes: +m[7] });
+		} else if (sec == 'agr_storm:') {
+			let m = match(s, /^grp=([0-9]+)\s+rate=([0-9]+)\s+mode=([a-z]+)\s+burst=([0-9]+)\s+total_pkt=([0-9]+)\s+drop_pkt=([0-9]+)\s+drop_bytes=([0-9]+)/);
+			if (m != null)
+				push(out.agr_storm, { grp: +m[1], rate: +m[2], mode: m[3], burst: +m[4], total_pkt: +m[5], drop_pkt: +m[6], drop_bytes: +m[7] });
+		}
+	}
+	return out;
+};
+
+export function parse_specpkt(text) {
+	let out = { available: false, arp_filter: false, arp_ip: '0.0.0.0', arp_mask: '0.0.0.0', last_l2_type: 0, l2_spcl: [], l3_spcl: [] };
+	if (text == null)
+		return out;
+	out.available = true;
+	let sec = '';
+	for (let line in split(text, '\n')) {
+		let s = trim(line);
+		if (s == 'l2_spcl:' || s == 'l3_spcl:') { sec = s; continue; }
+		let mh = match(s, /^specpkt:\s*arp_filter=([01])\s+arp_ip=([^\s]+)\s+arp_mask=([^\s]+)\s+last_l2_type=([0-9]+)/);
+		if (mh != null) {
+			out.arp_filter = mh[1] == '1';
+			out.arp_ip = mh[2];
+			out.arp_mask = mh[3];
+			out.last_l2_type = +mh[4];
+			continue;
+		}
+		if (sec == 'l2_spcl:' && substr(s, 0, 4) == 'spb=') {
+			push(out.l2_spcl, s);
+		} else if (sec == 'l3_spcl:' && substr(s, 0, 4) == 'tbl=') {
+			push(out.l3_spcl, s);
+		}
+	}
+	return out;
+};
+
+export function parse_l2_cls(text) {
+	let out = { available: false, rules: [] };
+	if (text == null)
+		return out;
+	out.available = true;
+	for (let line in split(text, '\n')) {
+		let s = trim(line);
+		let m = match(s, /^slot=([0-9]+)\s+(.*)$/);
+		if (m != null)
+			push(out.rules, { slot: +m[1], raw: s, desc: m[2] });
+	}
+	return out;
+};
+
+export function parse_pfc(text) {
+	let out = { available: false, qbb_tx: false, qbb_rx: false, pause_tx: false, pause_rx: false, raw: null };
+	if (text == null)
+		return out;
+	let m = match(trim(text), /qbb_tx=([01])\s+qbb_rx=([01])\s+pause_tx=([01])\s+pause_rx=([01])\s+raw=(0x[0-9a-fA-F]+)/);
+	if (m == null)
+		return out;
+	out.available = true;
+	out.qbb_tx = m[1] == '1';
+	out.qbb_rx = m[2] == '1';
+	out.pause_tx = m[3] == '1';
+	out.pause_rx = m[4] == '1';
+	out.raw = m[5];
 	return out;
 };
