@@ -555,5 +555,56 @@ let nft_sni = q.build_nft_rules_v2(
 assert_true('nft_app_dom_no_early_done', index(nft_sni.content, '__app_dom_c4') >= 0 &&
 	index(nft_sni.content, 'rtl9617c_qos_v2_app_c4_v4 ct mark set ct mark | 0x80000000') < 0);
 
+/* 12. OpenAppFilter v2/v3/v4 semicolon syntax support + bundled catalog & OAF integrity */
+let oaf_v4 = join('\n', [
+	'#version 26.01.01',
+	'#format v4.0',
+	'#class game 2 游戏',
+	'2001~王者荣耀:[tcp;;6000-9000;;;00:33|1:66|02:00|03:0a,udp;;17500;;;04:0x49|05:4e]',
+	'#class video 3 视频',
+	'3001~抖音:[tcp;;;douyinstatic.com;;,tcp;;443;douyin;;,udp;;443;;;09:51|10:30|11:34;amemv.com;0,tcp;;;douyu;;-2:2f|-1:00]',
+	'3014 哔哩哔哩:[tcp;;;bilivideo.com;;,tcp;;;;^/bfs/emote/;] HIDE:0',
+	'#class download 7 下载',
+	'7032~阿里云盘:[tcp;;;aliyundrive.com;;,,tcp;;;alipan.com;;]:5:1'
+]);
+let p_v4 = q.parse_oaf_config(oaf_v4, 5);
+assert_eq('oaf_v4_warnings_zero', length(p_v4.warnings), 0);
+assert_eq('oaf_v4_apps', length(p_v4.apps), 4);
+assert_eq('oaf_v4_doms', length(p_v4.doms), 4);
+assert_eq('oaf_v4_sigs', length(p_v4.sigs), 4);
+assert_eq('oaf_v4_game_cos', p_v4.sigs[0].cos, 6);
+assert_eq('oaf_v4_0x_bytes', p_v4.sigs[1].bytes, '04:49|05:4e');
+assert_eq('oaf_v4_search_lit', p_v4.sigs[2].lit_hex, '616d656d762e636f6d');
+assert_eq('oaf_v4_uri_lit', p_v4.sigs[3].lit_hex, '2f6266732f656d6f74652f');
+assert_eq('oaf_v4_dl_cos', p_v4.doms[2].cos, 0);
+
+let cat_path = getenv('RTL9617C_APP_CATALOG') || 'root/usr/share/rtl9617c-qos-v2/app_signatures.json';
+let oaf_path = getenv('RTL9617C_OAF_DEFAULT') || 'root/usr/share/rtl9617c-qos-v2/custom_oaf.cfg';
+let real_cat = q.load_app_catalog(cat_path);
+let real_oaf_txt = readfile(oaf_path);
+let real_oaf = q.parse_oaf_config(real_oaf_txt, 5);
+let real_dpi = q.build_dpi_rules_payload(true, [], real_cat, real_oaf_txt, [], true);
+assert_eq('real_oaf_no_warnings', length(real_oaf.warnings), 0);
+assert_true('real_cat_enriched_apps', length(real_cat.apps) >= 370 && length(real_cat.apps) <= 450);
+assert_true('real_dpi_under_kernel_caps', real_dpi.dom_count >= 800 && real_dpi.dom_count < 4000 && real_dpi.sig_count >= 15 && real_dpi.sig_count < 500 && length(real_dpi.payload) < 200000);
+
+/* 13. Batch import of OpenAppFilter feature.cfg / feature.local.cfg (auto-category + union-merge into existing apps) */
+let oaf_imp = q.parse_batch_import(join('\n', [
+	'#class video 3 视频',
+	'3001~抖音:[tcp;;;newcdn.douyin.com;;,tcp;;443;douyin;;]',
+	'#class download 7 下载',
+	'7099~自建网盘:[tcp;;;nas.example.cn;;,tcp;;5244;;;]'
+]), { format: 'auto', mode: 'merge', default_cat: 'custom' }, real_cat);
+assert_eq('oaf_imp_ok', oaf_imp.ok, true);
+assert_eq('oaf_imp_added', oaf_imp.added, 1);
+assert_eq('oaf_imp_updated', oaf_imp.updated, 1);
+let dy_after = null, nas_after = null;
+for (let a in oaf_imp.catalog_doc.apps) {
+	if (a.id == '04001') dy_after = a;
+	if (a.id == 'oaf_7099') nas_after = a;
+}
+assert_true('oaf_imp_dy_union', dy_after != null && index(dy_after.domains, 'newcdn.douyin.com') >= 0 && index(dy_after.domains, 'douyinvod.com') >= 0);
+assert_true('oaf_imp_nas_cat_port', nas_after != null && nas_after.cat == 'download_bulk' && index(nas_after.tcp, '5244') >= 0);
+
 print(`test_qos_v2: ${passed} passed, ${failed} failed\n`);
 exit(failed > 0 ? 1 : 0);

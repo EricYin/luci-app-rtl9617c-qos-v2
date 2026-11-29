@@ -278,9 +278,14 @@ function str_to_hex(s) {
 
 /**
  * Parse OpenAppFilter (feature.cfg) syntax into structured kernel DPI rules.
- * Supports:
- *   # class <name> [@Q<0..7>]
- *   <id>:<name>:[<proto>:<port_range>:<uri_lit>:<host>:<bytes>],[...] [@Q<0..7>]
+ * Supports both:
+ *   1. Native RTL9617C syntax:
+ *        # class <name> [@Q<0..7>]
+ *        <id>:<name>:[<proto>:<port_range>:<uri_lit>:<host>:<bytes>],[...] [@Q<0..7>]
+ *   2. Standard OpenAppFilter v2.0 / v3.0 / v4.0 syntax:
+ *        #class <key> <class_id> <display_name> [@Q<0..7>]
+ *        <id>~<name>:[<proto>;<sport>;<dport>;<host>;<req>;<dict>;<search>;<ignore>,...]
+ *        <id> <name>:[<proto>;<sport>;<dport>;<host>;<req>;<dict>,...]
  */
 export function parse_oaf_config(text, default_cos) {
 	let doms = [];
@@ -308,15 +313,26 @@ export function parse_oaf_config(text, default_cos) {
 				if (qm != null) {
 					cur_cos = +qm[1];
 					cname = trim(replace(cname, /@Q[0-7]\b/i, ''));
-				} else if (match(lc(cname), /game|voice|meet|call/)) {
-					cur_cos = 6;
-				} else if (match(lc(cname), /video|stream|live|media/)) {
-					cur_cos = 4;
-				} else if (match(lc(cname), /bulk|download|p2p|bt|thunder/)) {
-					cur_cos = 0;
 				} else {
-					cur_cos = 5;
+					let low = lc(cname);
+					if (match(low, /game|voice|meet|call|游戏|语音|会议/)) {
+						cur_cos = 6;
+					} else if (match(low, /control|dns|ssh|控制/)) {
+						cur_cos = 7;
+					} else if (match(low, /video|stream|live|media|music|视频|直播|音乐/)) {
+						cur_cos = 4;
+					} else if (match(low, /bulk|download|p2p|bt|thunder|下载|网盘/)) {
+						cur_cos = 0;
+					} else if (match(low, /shopping|website|life|employee|tools|购物|网站|生活|招聘|工具/)) {
+						cur_cos = 3;
+					} else {
+						cur_cos = 5;
+					}
 				}
+				/* Strip OAF v2/v3/v4 numeric class prefix like "game 2 游戏" -> "游戏" */
+				let oaf_cm = match(cname, /^[a-z0-9_-]+\s+[0-9]+\s+(.+)$/i);
+				if (oaf_cm != null)
+					cname = trim(oaf_cm[1]);
 				cur_class = cname != '' ? cname : 'custom';
 			}
 			continue;
@@ -335,15 +351,37 @@ export function parse_oaf_config(text, default_cos) {
 			}
 		}
 
-		let hdr = match(raw, /^([^:\s]+):([^:]+):(.+)$/);
-		if (hdr == null) {
+		/* Tolerate legacy OAF trailing metadata such as "HIDE:0" or ":5:1" after ']' */
+		raw = replace(raw, /\]\s*(HIDE:[0-9]+|:[0-9:]+)\s*$/i, ']');
+
+		let raw_id = null, raw_name = null, rest = null;
+		let colon_br = index(raw, ':[');
+		if (colon_br > 0) {
+			let head = trim(substr(raw, 0, colon_br));
+			rest = trim(substr(raw, colon_br + 1));
+			let h_tilde = match(head, /^([^~\s]+)~(.+)$/);
+			let h_colon = h_tilde == null ? match(head, /^([^:\s]+):(.+)$/) : null;
+			let h_space = (h_tilde == null && h_colon == null) ? match(head, /^([0-9a-zA-Z._-]+)\s+(.+)$/) : null;
+			let hm = h_tilde || h_colon || h_space;
+			if (hm != null) {
+				raw_id = trim(hm[1]);
+				raw_name = trim(hm[2]);
+			}
+		} else {
+			let hdr = match(raw, /^([^:\s]+):([^:]+):(.+)$/);
+			if (hdr != null) {
+				raw_id = trim(hdr[1]);
+				raw_name = trim(hdr[2]);
+				rest = trim(hdr[3]);
+			}
+		}
+		if (!raw_id || !raw_name || !rest) {
 			push(warnings, `Line ${ln + 1}: invalid OAF rule format`);
 			continue;
 		}
 
-		let aid = sanitize_token('oaf_' + hdr[1], 30);
-		let aname = sanitize_app_name(hdr[2], 44);
-		let rest = trim(hdr[3]);
+		let aid = sanitize_token('oaf_' + raw_id, 30);
+		let aname = sanitize_app_name(raw_name, 44);
 
 		let block_matches = [];
 		let pos = 0;
@@ -370,108 +408,170 @@ export function parse_oaf_config(text, default_cos) {
 			push(apps, { id: aid, name: aname, cos: line_cos, class_name: cur_class });
 		}
 
-		for (let spec in block_matches) {
-			let f = split(spec, ':');
-			/*
-			 * OAF spec: proto:port:uri:host:bytes
-			 * Note: byte_expr itself contains colons like "00:33|01:66", so join f[4..] back!
-			 */
-			let proto_str = lc(trim(f[0] ?? ''));
-			let port_str = trim(f[1] ?? '');
-			let uri_str = trim(f[2] ?? '');
-			let host_str = trim(f[3] ?? '');
-			let bytes_str = length(f) > 4 ? trim(join(':', slice(f, 4))) : '';
-			/* Tolerate trailing empty OpenAppFilter fields like "::" */
-			bytes_str = replace(bytes_str, /^:+|:+$/g, '');
+		for (let block in block_matches) {
+			let is_semicolon = index(block, ';') >= 0;
+			let sub_specs = is_semicolon ? split(block, ',') : [block];
 
-			let proto_num = 0;
-			if (proto_str == 'tcp')
-				proto_num = 6;
-			else if (proto_str == 'udp')
-				proto_num = 17;
-			else if (proto_str != '' && proto_str != 'any' && proto_str != '0') {
-				push(warnings, `Line ${ln + 1}: unknown proto '${proto_str}'`);
-				continue;
-			}
+			for (let raw_spec in sub_specs) {
+				let spec = trim(raw_spec);
+				if (spec == '')
+					continue;
 
-			let pmin = 0, pmax = 0;
-			if (port_str != '' && port_str != '0') {
-				let rm = match(port_str, /^([0-9]+)-([0-9]+)$/);
-				if (rm != null) {
-					pmin = parse_uint(rm[1], 1, 65535) ?? 0;
-					pmax = parse_uint(rm[2], 1, 65535) ?? 0;
-					if (pmin == 0 || pmax == 0 || pmin > pmax) {
-						push(warnings, `Line ${ln + 1}: invalid port range '${port_str}'`);
+				let proto_str = '', port_str = '', uri_str = '', host_str = '', bytes_str = '';
+				let had_raw_host = false;
+
+				if (is_semicolon) {
+					/*
+					 * Standard OAF v2/v3/v4 semicolon spec:
+					 *   0:proto ; 1:sport ; 2:dport ; 3:host_url ; 4:request_url ; 5:dict ; 6:search_str ; 7:ignore
+					 */
+					let sf = split(spec, ';');
+					proto_str = lc(trim(sf[0] ?? ''));
+					let sp_s = trim(sf[1] ?? '');
+					let dp_s = trim(sf[2] ?? '');
+					port_str = dp_s != '' ? dp_s : sp_s;
+					host_str = trim(sf[3] ?? '');
+					had_raw_host = (host_str != '');
+					let req_s = trim(sf[4] ?? '');
+					bytes_str = trim(sf[5] ?? '');
+					let search_s = trim(sf[6] ?? '');
+					let ign_s = trim(sf[7] ?? '');
+					if (ign_s == '1')
 						continue;
+					/* Strip leading ^ anchor on literal URI/host; skip unsupported regexes cleanly */
+					let has_rx = (s) => index(s, '*') >= 0 || index(s, '?') >= 0 || index(s, '$') >= 0 || index(s, '(') >= 0 || index(s, '[') >= 0;
+					if (req_s != '') {
+						let clean_req = replace(req_s, /^\^/, '');
+						if (!has_rx(clean_req))
+							uri_str = clean_req;
+					}
+					if (uri_str == '' && search_s != '' && !has_rx(search_s))
+						uri_str = search_s;
+					if (host_str != '') {
+						host_str = replace(host_str, /^\^/, '');
+						if (has_rx(host_str))
+							host_str = '';
 					}
 				} else {
-					let p = parse_uint(port_str, 1, 65535);
-					if (p == null) {
-						push(warnings, `Line ${ln + 1}: invalid port '${port_str}'`);
-						continue;
-					}
-					pmin = p;
-					pmax = p;
+					/*
+					 * Native colon spec: proto:port:uri:host:bytes
+					 * Note: byte_expr itself contains colons like "00:33|01:66", so join f[4..] back!
+					 */
+					let f = split(spec, ':');
+					proto_str = lc(trim(f[0] ?? ''));
+					port_str = trim(f[1] ?? '');
+					uri_str = trim(f[2] ?? '');
+					host_str = trim(f[3] ?? '');
+					had_raw_host = (host_str != '');
+					bytes_str = length(f) > 4 ? trim(join(':', slice(f, 4))) : '';
+					/* Tolerate trailing empty fields like "::" */
+					bytes_str = replace(bytes_str, /^:+|:+$/g, '');
 				}
-			}
 
-			if (host_str != '') {
-				for (let dtok in split(host_str, /[|,]+/)) {
-					let nd = hw.normalize_domain(dtok);
-					if (nd != null) {
-						push(doms, {
-							cos: line_cos,
-							app_id: aid,
-							app_name: aname,
-							domain: nd
-						});
-					} else if (trim(dtok) != '') {
-						push(warnings, `Line ${ln + 1}: invalid host '${dtok}'`);
-					}
+				let proto_num = 0;
+				if (proto_str == 'tcp')
+					proto_num = 6;
+				else if (proto_str == 'udp')
+					proto_num = 17;
+				else if (proto_str != '' && proto_str != 'any' && proto_str != '0') {
+					if (!is_semicolon)
+						push(warnings, `Line ${ln + 1}: unknown proto '${proto_str}'`);
+					continue;
 				}
-			}
 
-			let has_sig_criteria = (bytes_str != '' || uri_str != '' || (host_str == '' && pmin > 0));
-			if (has_sig_criteria) {
-				let byte_tok = '-';
-				if (bytes_str != '') {
-					let ok_b = true;
-					let bparts = split(bytes_str, /[|,]+/);
-					let norm_b = [];
-					for (let bp in bparts) {
-						let bm = match(trim(bp), /^([0-9a-fA-F]{1,3}):([0-9a-fA-F]{1,2})$/);
-						if (bm == null) {
-							ok_b = false;
-							break;
+				let pmin = 0, pmax = 0;
+				if (port_str != '' && port_str != '0') {
+					let rm = match(port_str, /^([0-9]+)-([0-9]+)$/);
+					if (rm != null) {
+						pmin = parse_uint(rm[1], 1, 65535) ?? 0;
+						pmax = parse_uint(rm[2], 1, 65535) ?? 0;
+						if (pmin == 0 || pmax == 0 || pmin > pmax) {
+							push(warnings, `Line ${ln + 1}: invalid port range '${port_str}'`);
+							continue;
 						}
-						push(norm_b, lc(bm[1]) + ':' + lc(bm[2]));
+					} else {
+						let p = parse_uint(port_str, 1, 65535);
+						if (p == null) {
+							push(warnings, `Line ${ln + 1}: invalid port '${port_str}'`);
+							continue;
+						}
+						pmin = p;
+						pmax = p;
 					}
-					if (!ok_b || !length(norm_b)) {
-						push(warnings, `Line ${ln + 1}: invalid byte offset syntax '${bytes_str}'`);
-						continue;
-					}
-					byte_tok = join('|', slice(norm_b, 0, 8));
 				}
 
-				let lit_hex = '-';
-				if (uri_str != '') {
-					if (length(uri_str) > 48)
-						uri_str = substr(uri_str, 0, 48);
-					lit_hex = str_to_hex(uri_str);
+				if (host_str != '') {
+					for (let dtok in split(host_str, /[|,]+/)) {
+						let nd = hw.normalize_domain(dtok);
+						if (nd != null) {
+							push(doms, {
+								cos: line_cos,
+								app_id: aid,
+								app_name: aname,
+								domain: nd
+							});
+						} else if (!is_semicolon && trim(dtok) != '') {
+							push(warnings, `Line ${ln + 1}: invalid host '${dtok}'`);
+						}
+					}
 				}
 
-				push(sigs, {
-					cos: line_cos,
-					app_id: aid,
-					app_name: aname,
-					proto: proto_num,
-					pmin,
-					pmax,
-					min_len: 0,
-					max_len: 0,
-					bytes: byte_tok,
-					lit_hex
-				});
+				/* Never emit a port-only catch-all on 53/80/443/853 when an OAF rule's host/regex was omitted */
+				let is_common_port_only = (bytes_str == '' && uri_str == '' && pmin > 0 && pmin == pmax &&
+					(pmin == 53 || pmin == 80 || pmin == 443 || pmin == 853));
+				let has_sig_criteria = (bytes_str != '' || uri_str != '' || (!had_raw_host && pmin > 0 && !is_common_port_only));
+				if (has_sig_criteria) {
+					let byte_tok = '-';
+					if (bytes_str != '') {
+						let ok_b = true;
+						let has_neg_off = false;
+						let bparts = split(bytes_str, /[|,]+/);
+						let norm_b = [];
+						for (let bp in bparts) {
+							let tbp = trim(bp);
+							if (tbp == '')
+								continue;
+							if (substr(tbp, 0, 1) == '-') {
+								has_neg_off = true;
+								break;
+							}
+							let bm = match(tbp, /^(0x)?([0-9a-fA-F]{1,3}):(0x)?([0-9a-fA-F]{1,2})$/i);
+							if (bm == null) {
+								ok_b = false;
+								break;
+							}
+							push(norm_b, lc(bm[2]) + ':' + lc(bm[4]));
+						}
+						if (has_neg_off)
+							continue;
+						if (!ok_b || !length(norm_b)) {
+							if (!is_semicolon)
+								push(warnings, `Line ${ln + 1}: invalid byte offset syntax '${bytes_str}'`);
+							continue;
+						}
+						byte_tok = join('|', slice(norm_b, 0, 8));
+					}
+
+					let lit_hex = '-';
+					if (uri_str != '') {
+						if (length(uri_str) > 48)
+							uri_str = substr(uri_str, 0, 48);
+						lit_hex = str_to_hex(uri_str);
+					}
+
+					push(sigs, {
+						cos: line_cos,
+						app_id: aid,
+						app_name: aname,
+						proto: proto_num,
+						pmin,
+						pmax,
+						min_len: 0,
+						max_len: 0,
+						bytes: byte_tok,
+						lit_hex
+					});
+				}
 			}
 		}
 	}

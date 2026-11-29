@@ -54,7 +54,7 @@ enum dpi_source_kind {
 #define DPI_MAX_DUMP_FLOWS	512U
 #define DPI_MAX_SIG_RULES	512U
 #define DPI_MAX_DOM_RULES	4096U
-#define DPI_MAX_APPS		512U
+#define DPI_MAX_APPS		1024U
 #define DPI_MAX_EXEMPT		64U
 #define DPI_MAX_BYTE_CHECKS	8U
 #define DPI_MAX_LITERAL_LEN	48U

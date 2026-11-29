@@ -127,12 +127,15 @@ function runChunkedImport(fmt, mode, rawText, defaultCat, targetAppId, targetApp
 		var lines = text.split(/\r?\n/);
 		var buf = [];
 		var blen = 0;
+		var lastClassLine = '';
 		for (var li = 0; li < lines.length; li++) {
 			var ln = lines[li];
+			if (/^\s*#\s*class\s+/i.test(ln))
+				lastClassLine = ln;
 			if (buf.length > 0 && blen + ln.length + 1 > MAX_CHUNK_BYTES) {
 				chunks.push(buf.join('\n'));
-				buf = [];
-				blen = 0;
+				buf = lastClassLine ? [lastClassLine] : [];
+				blen = lastClassLine ? (lastClassLine.length + 1) : 0;
 			}
 			buf.push(ln);
 			blen += ln.length + 1;
@@ -621,7 +624,7 @@ function openCatalogManager(initialTab, onDirtyClose) {
 		});
 		var fileInput = E('input', {
 			type: 'file',
-			accept: '.json,.txt,.csv,.list,application/json,text/plain',
+			accept: '.json,.cfg,.txt,.csv,.list,application/json,text/plain',
 			change: function(ev) {
 				var file = ev.target.files && ev.target.files[0];
 				if (!file) return;
@@ -1909,10 +1912,25 @@ function renderActiveRulesTable(data, catIndex, oafMeta, hints) {
 
 return view.extend({
 	load: function() {
+		var loadCatalogSafe = qos.callAppCatalog().then(function(res) {
+			if (res && Array.isArray(res.apps) && res.apps.length)
+				return res;
+			throw new Error('fallback');
+		}).catch(function() {
+			return fetchFullCatalogPaged().then(function(full) {
+				var dt = 0, pt = 0;
+				var apps = (full.apps || []).map(function(a) {
+					var dc = (a.domains || []).length, tc = (a.tcp || []).length, uc = (a.udp || []).length;
+					dt += dc; pt += tc + uc;
+					return { id: a.id, name: a.name, cat: a.cat, qos_class: a.qos_class, d_cnt: dc, t_cnt: tc, u_cnt: uc };
+				});
+				return { version: full.version, source: full.source, custom: !!full.custom, domain_total: dt, port_total: pt, categories: full.categories || [], apps: apps };
+			}).catch(function() { return { categories: [], apps: [] }; });
+		});
 		return Promise.all([
 			uci.load('rtl9617c_qos_v2'),
 			qos.callOafGet().catch(function() { return { ok: false, text: '' }; }),
-			qos.callAppCatalog().catch(function() { return { categories: [], apps: [] }; }),
+			loadCatalogSafe,
 			qos.callHostHints().catch(function() { return {}; })
 		]);
 	},

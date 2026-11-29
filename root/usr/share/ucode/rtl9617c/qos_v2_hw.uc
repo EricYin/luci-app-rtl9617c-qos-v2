@@ -1254,14 +1254,111 @@ export function parse_batch_import(payload, opts, existing_catalog) {
 		for (let bad in slice(dom_res.invalid, 0, 8))
 			push(warnings, `Skipped invalid domain: ${bad}`);
 	} else {
+		let cur_oaf_cat = default_cat;
+		let map_oaf_cat = (raw_cls) => {
+			let low_c = lc(trim('' + (raw_cls ?? '')));
+			if (match(low_c, /voice|meet|call|语音|会议/)) return exists(cat_info.by_id, 'voice_meeting') ? 'voice_meeting' : default_cat;
+			if (match(low_c, /remote|远程/)) return exists(cat_info.by_id, 'remote_desk') ? 'remote_desk' : default_cat;
+			if (match(low_c, /game|游戏/)) return exists(cat_info.by_id, 'mobile_game') ? 'mobile_game' : default_cat;
+			if (match(low_c, /video|stream|live|media|music|视频|直播|音乐/)) return exists(cat_info.by_id, 'video_live') ? 'video_live' : default_cat;
+			if (match(low_c, /chat|im|社交|聊天/)) return exists(cat_info.by_id, 'im_chat') ? 'im_chat' : default_cat;
+			if (match(low_c, /download|bulk|p2p|cloud|下载|网盘/)) return exists(cat_info.by_id, 'download_bulk') ? 'download_bulk' : default_cat;
+			if (match(low_c, /finance|bank|stock|金融|银行/)) return exists(cat_info.by_id, 'finance') ? 'finance' : default_cat;
+			if (match(low_c, /learn|edu|教育|学习/)) return exists(cat_info.by_id, 'education') ? 'education' : default_cat;
+			return default_cat;
+		};
+		let is_common_port = (p) => (p == '53' || p == '80' || p == '443' || p == '853');
+		let has_rx = (s) => index(s, '*') >= 0 || index(s, '?') >= 0 || index(s, '$') >= 0 || index(s, '(') >= 0 || index(s, '[') >= 0;
+
 		let lines = split(trimmed, /\r?\n/);
 		for (let i = 0; i < length(lines); i++) {
 			let line = trim(lines[i]);
-			if (line == '' || substr(line, 0, 1) == '#' || substr(line, 0, 2) == '//')
+			if (line == '' || substr(line, 0, 2) == '//')
 				continue;
+			if (substr(line, 0, 1) == '#') {
+				let cm = match(line, /^#\s*class\s+(.+)$/i);
+				if (cm != null)
+					cur_oaf_cat = map_oaf_cat(cm[1]);
+				continue;
+			}
 			let low = lc(line);
 			if (match(low, /^(id\s*[,|\t]\s*)?(cat|category)\s*[,|\t]\s*name\b/))
 				continue;
+
+			// OpenAppFilter v2/v3/v4 or RTL9617C native feature.cfg line: <id>[~| |:]<name>:[...]
+			let colon_br = index(line, ':[');
+			if (colon_br > 0 && index(line, ']', colon_br) > colon_br) {
+				let clean_ln = replace(line, /\s*(@Q[0-7]|@cos=[0-7])\s*$/i, '');
+				clean_ln = replace(clean_ln, /\]\s*(HIDE:[0-9]+|:[0-9:]+)\s*$/i, ']');
+				let head = trim(substr(clean_ln, 0, colon_br));
+				let rest = trim(substr(clean_ln, colon_br + 1));
+				let hm = match(head, /^([^~\s]+)~(.+)$/) ||
+					match(head, /^([^:\s]+):(.+)$/) ||
+					match(head, /^([0-9a-zA-Z._-]+)\s+(.+)$/);
+				if (hm != null) {
+					let oaf_id = sanitize_app_id('oaf_' + trim(hm[1]));
+					let oaf_name = trim(hm[2]);
+					let oaf_doms = [], oaf_tcp = [], oaf_udp = [];
+					let pos = 0;
+					while (pos < length(rest)) {
+						let lb = index(rest, '[', pos);
+						if (lb < 0) break;
+						let rb = index(rest, ']', lb + 1);
+						if (rb < 0) break;
+						let blk = substr(rest, lb + 1, rb - lb - 1);
+						pos = rb + 1;
+						let is_sc = index(blk, ';') >= 0;
+						let subs = is_sc ? split(blk, ',') : [blk];
+						for (let sub in subs) {
+							let sp = trim(sub);
+							if (sp == '') continue;
+							let proto_s = '', port_s = '', host_s = '';
+							if (is_sc) {
+								let sf = split(sp, ';');
+								if (trim(sf[7] ?? '') == '1') continue;
+								proto_s = lc(trim(sf[0] ?? ''));
+								port_s = trim(sf[2] ?? '') != '' ? trim(sf[2] ?? '') : trim(sf[1] ?? '');
+								host_s = replace(trim(sf[3] ?? ''), /^\^/, '');
+								if (has_rx(host_s)) host_s = '';
+							} else {
+								let cf = split(sp, ':');
+								proto_s = lc(trim(cf[0] ?? ''));
+								port_s = trim(cf[1] ?? '');
+								host_s = trim(cf[3] ?? '');
+							}
+							if (host_s != '') {
+								for (let dt in split(host_s, /[|,]+/)) {
+									let nd = normalize_domain(dt);
+									if (nd != null)
+										push(oaf_doms, nd);
+								}
+							}
+							if (port_s != '' && port_s != '0' && !is_common_port(port_s)) {
+								let pr = normalize_port_list(port_s);
+								for (let pt in pr.ports) {
+									if (is_common_port(pt)) continue;
+									if (proto_s == 'udp') push(oaf_udp, pt);
+									else if (proto_s == 'tcp') push(oaf_tcp, pt);
+								}
+							}
+						}
+					}
+					if (length(oaf_doms) || length(oaf_tcp) || length(oaf_udp)) {
+						push(imported_items, {
+							id: oaf_id,
+							name: oaf_name,
+							cat: cur_oaf_cat,
+							domains: oaf_doms,
+							tcp: oaf_tcp,
+							udp: oaf_udp,
+							_merge_union: true
+						});
+					} else {
+						skipped++;
+					}
+					continue;
+				}
+			}
 
 			// Clash/Surge single-domain rule line
 			if (match(low, /^(domain-suffix|domain|host-suffix|host)\s*,/)) {
@@ -1331,6 +1428,7 @@ export function parse_batch_import(payload, opts, existing_catalog) {
 	let base_apps = (mode == 'replace') ? [] : [...(existing_catalog.apps || [])];
 	let by_id = {};
 	let by_name_cat = {};
+	let by_name_any = {};
 	let idx_by_id = {};
 	for (let i = 0; i < length(base_apps); i++) {
 		let a = base_apps[i];
@@ -1338,7 +1436,10 @@ export function parse_batch_import(payload, opts, existing_catalog) {
 			let aid = '' + a.id;
 			by_id[aid] = a;
 			idx_by_id[aid] = i;
-			by_name_cat[lc('' + (a.cat || '')) + '\n' + lc('' + (a.name || ''))] = aid;
+			let lname = lc('' + (a.name || ''));
+			by_name_cat[lc('' + (a.cat || '')) + '\n' + lname] = aid;
+			if (lname != '' && !exists(by_name_any, lname))
+				by_name_any[lname] = aid;
 		}
 	}
 
@@ -1377,6 +1478,7 @@ export function parse_batch_import(payload, opts, existing_catalog) {
 	}
 
 	for (let item in imported_items) {
+		let merge_union = !!item._merge_union;
 		let has_explicit_id = trim('' + (item.id ?? '')) != '';
 		let res = normalize_app_entry(item, cat_info.by_id, default_cat, alloc_id);
 		if (res.error) {
@@ -1393,6 +1495,9 @@ export function parse_batch_import(payload, opts, existing_catalog) {
 		let match_id = null;
 		if (exists(by_id, entry.id)) {
 			match_id = entry.id;
+		} else if (merge_union && exists(by_name_any, lc(entry.name))) {
+			match_id = by_name_any[lc(entry.name)];
+			entry.id = match_id;
 		} else if (!has_explicit_id) {
 			let nk = lc(entry.cat) + '\n' + lc(entry.name);
 			if (exists(by_name_cat, nk)) {
@@ -1402,9 +1507,26 @@ export function parse_batch_import(payload, opts, existing_catalog) {
 		}
 
 		if (match_id != null) {
+			if (merge_union && mode == 'merge') {
+				let prev = by_id[match_id];
+				let merged_doms = merge_unique_sorted(prev.domains, entry.domains, false);
+				let merged_tcp = merge_unique_sorted(prev.tcp, entry.tcp, true);
+				let merged_udp = merge_unique_sorted(prev.udp, entry.udp, true);
+				let merged = {
+					id: prev.id,
+					name: prev.name,
+					cat: prev.cat,
+					qos_class: prev.qos_class
+				};
+				if (length(merged_doms) > 0) merged.domains = merged_doms;
+				if (length(merged_tcp) > 0) merged.tcp = merged_tcp;
+				if (length(merged_udp) > 0) merged.udp = merged_udp;
+				entry = merged;
+			}
 			base_apps[idx_by_id[match_id]] = entry;
 			by_id[match_id] = entry;
 			by_name_cat[lc(entry.cat) + '\n' + lc(entry.name)] = match_id;
+			by_name_any[lc(entry.name)] = match_id;
 			updated++;
 		} else {
 			if (length(base_apps) >= APP_CATALOG_MAX_APPS) {
@@ -1416,6 +1538,8 @@ export function parse_batch_import(payload, opts, existing_catalog) {
 			idx_by_id[entry.id] = length(base_apps);
 			by_id[entry.id] = entry;
 			by_name_cat[lc(entry.cat) + '\n' + lc(entry.name)] = entry.id;
+			if (!exists(by_name_any, lc(entry.name)))
+				by_name_any[lc(entry.name)] = entry.id;
 			push(base_apps, entry);
 			added++;
 		}
