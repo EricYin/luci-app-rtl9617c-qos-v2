@@ -2819,9 +2819,13 @@ export function parse_l2_cls(text) {
 };
 
 export function parse_pfc(text) {
-	let out = { available: false, qbb_tx: false, qbb_rx: false, pause_tx: false, pause_rx: false, raw: null };
+	let out = { available: false, unsupported: false, qbb_tx: false, qbb_rx: false, pause_tx: false, pause_rx: false, raw: null };
 	if (text == null)
 		return out;
+	if (index(text, 'unsupported') >= 0) {
+		out.unsupported = true;
+		return out;
+	}
 	let m = match(trim(text), /qbb_tx=([01])\s+qbb_rx=([01])\s+pause_tx=([01])\s+pause_rx=([01])\s+raw=(0x[0-9a-fA-F]+)/);
 	if (m == null)
 		return out;

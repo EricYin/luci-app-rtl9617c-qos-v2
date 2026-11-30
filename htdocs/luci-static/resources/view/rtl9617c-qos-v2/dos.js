@@ -373,6 +373,13 @@ return view.extend({
 				_('Manage RTL9617C 16-type hardware DoS blocking, 256-entry L3 CLS TCAM ACL/PBR/CIDR rules, L2/L3 storm control, special-packet guard, and L2 CLE_IGR TCAM.'),
 				liveMount,
 				function(next) {
+					var ports = (next && (next.ni_ports || next.ports)) || [];
+					for (var i = 0; i < ports.length; i++) {
+						if (ports[i] && ports[i].device === 'lan1' && ports[i].hw_port != null) {
+							inpStorm.placeholder = 'l2 set ' + ports[i].hw_port + ' bc 500 pps';
+							break;
+						}
+					}
 					renderLiveDos(liveMount, next);
 				},
 				combinedForm

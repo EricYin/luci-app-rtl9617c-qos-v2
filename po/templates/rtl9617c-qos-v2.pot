@@ -3915,3 +3915,9 @@ msgstr ""
 
 msgid "iQiyi / Youku / Tencent Video UL 2M"
 msgstr ""
+
+msgid "Not Applicable"
+msgstr ""
+
+msgid "No XGE6 port on this board (2.5G uses GE Port 4)"
+msgstr ""

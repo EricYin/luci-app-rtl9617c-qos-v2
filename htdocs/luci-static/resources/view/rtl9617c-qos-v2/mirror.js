@@ -51,7 +51,7 @@ function buildMirrorPortMap(ports) {
 
 function renderLiveMirror(container, data) {
 	var mirror = (data && data.mirror) || {};
-	var portMap = buildMirrorPortMap(data && data.ports);
+	var portMap = buildMirrorPortMap(data && (data.ni_ports || data.ports));
 	var enabled = !!mirror.enabled;
 	var portKey = mirror.port != null ? String(mirror.port) : '';
 	var portLabel = portMap.labels[portKey] || (portKey ? _('Hardware Port #%s').format(portKey) : _('Not specified'));
@@ -147,7 +147,7 @@ return view.extend({
 
 	render: function(loaded) {
 		var status = (loaded && loaded[1]) || {};
-		var portMap = buildMirrorPortMap(status.ports);
+		var portMap = buildMirrorPortMap(status.ni_ports || status.ports);
 		var liveMount = E('div');
 		var m = new form.Map('rtl9617c_qos_v2', null, null);
 

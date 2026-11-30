@@ -137,7 +137,7 @@ function renderLiveTe(container, data) {
 			q.card(_('2.5G XGE6 802.1Qbb PFC (Priority Flow Control)'),
 				pfc.available
 					? ((pfc.qbb_tx || pfc.qbb_rx) ? q.badge(_('PFC Enabled'), 'good') : q.badge(_('Disabled'), ''))
-					: q.badge(_('Unavailable'), 'warn'),
+					: (pfc.unsupported ? q.badge(_('Not Applicable'), '') : q.badge(_('Unavailable'), 'warn')),
 				[
 					E('div', { class: 'rq-kpi' }, [
 						pfc.available
@@ -147,7 +147,7 @@ function renderLiveTe(container, data) {
 								pfc.pause_tx ? _('On') : _('Off'),
 								pfc.pause_rx ? _('On') : _('Off')
 							)
-							: _('Awaiting updated kernel')
+							: (pfc.unsupported ? _('No XGE6 port on this board (2.5G uses GE Port 4)') : _('Awaiting updated kernel'))
 					]),
 					pfc.available ? E('div', { style: 'display:flex;flex-wrap:wrap;gap:6px;margin-top:8px' }, [
 						E('button', { type: 'button', class: 'cbi-button rq-btn-sm ' + (pfc.qbb_tx && pfc.qbb_rx ? 'cbi-button-apply' : 'cbi-button-neutral'), click: function() { runPfc('on'); } }, _('PFC On (TX+RX)')),
