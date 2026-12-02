@@ -66,6 +66,10 @@ assert_eq('dpi_exempt_count', dpi_pay.exempt_count, 2);
 assert_true('dpi_has_sni_dom', index(dpi_pay.payload, 'dom 6 oaf_20001 HonorOfKings sg.pvp.qq.com') >= 0);
 assert_true('dpi_has_byte_sig', index(dpi_pay.payload, 'sig 6 oaf_20001 HonorOfKings 17 10000 10150 0 0 00:33|01:66 -') >= 0);
 
+let oaf_unclosed = q.parse_oaf_config('20002:Mixed:[tcp:443::first.example.com:],[udp:5244::second.example.com:],[udp:53', 5);
+assert_eq('oaf_keeps_both_closed_blocks', length(oaf_unclosed.doms), 2);
+assert_eq('oaf_unclosed_warning', oaf_unclosed.warnings[0], "Line 1: unclosed '[' bracket");
+
 /* 4. v2 nftables generator (DSCP scrub, manual pin, console boost, IPv6 suffix, DPI sync, pure ACK, web jhash) */
 let nft = q.build_nft_rules_v2(
 	true,
@@ -593,7 +597,7 @@ let oaf_imp = q.parse_batch_import(join('\n', [
 	'#class video 3 视频',
 	'3001~抖音:[tcp;;;newcdn.douyin.com;;,tcp;;443;douyin;;]',
 	'#class download 7 下载',
-	'7099~自建网盘:[tcp;;;nas.example.cn;;,tcp;;5244;;;]'
+	'7099~自建网盘:[tcp;;;nas.example.cn;;],[tcp;;5244;;;]'
 ]), { format: 'auto', mode: 'merge', default_cat: 'custom' }, real_cat);
 assert_eq('oaf_imp_ok', oaf_imp.ok, true);
 assert_eq('oaf_imp_added', oaf_imp.added, 1);
