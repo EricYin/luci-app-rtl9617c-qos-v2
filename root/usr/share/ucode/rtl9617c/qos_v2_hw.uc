@@ -1188,6 +1188,23 @@ function merge_unique_sorted(a, b, is_port) {
 	return out;
 }
 
+/* ucode's index() starts at the beginning of its input. Consume each block. */
+export function split_oaf_blocks(text) {
+	let blocks = [];
+	while (length(text)) {
+		let start = index(text, '[');
+		if (start < 0)
+			break;
+		text = substr(text, start + 1);
+		let end = index(text, ']');
+		if (end < 0)
+			return { blocks, unclosed: true };
+		push(blocks, substr(text, 0, end));
+		text = substr(text, end + 1);
+	}
+	return { blocks, unclosed: false };
+};
+
 export function parse_batch_import(payload, opts, existing_catalog) {
 	opts = opts || {};
 	existing_catalog = existing_catalog || { categories: [], apps: [], by_id: {} };
@@ -1297,7 +1314,7 @@ export function parse_batch_import(payload, opts, existing_catalog) {
 
 			// OpenAppFilter v2/v3/v4 or RTL9617C native feature.cfg line: <id>[~| |:]<name>:[...]
 			let colon_br = index(line, ':[');
-			if (colon_br > 0 && index(line, ']', colon_br) > colon_br) {
+			if (colon_br > 0) {
 				let clean_ln = replace(line, /\s*(@Q[0-7]|@cos=[0-7])\s*$/i, '');
 				clean_ln = replace(clean_ln, /\]\s*(HIDE:[0-9]+|:[0-9:]+)\s*$/i, ']');
 				let head = trim(substr(clean_ln, 0, colon_br));
@@ -1305,18 +1322,12 @@ export function parse_batch_import(payload, opts, existing_catalog) {
 				let hm = match(head, /^([^~\s]+)~(.+)$/) ||
 					match(head, /^([^:\s]+):(.+)$/) ||
 					match(head, /^([0-9a-zA-Z._-]+)\s+(.+)$/);
-				if (hm != null) {
+				let spec = split_oaf_blocks(rest);
+				if (hm != null && length(spec.blocks)) {
 					let oaf_id = sanitize_app_id('oaf_' + trim(hm[1]));
 					let oaf_name = trim(hm[2]);
 					let oaf_doms = [], oaf_tcp = [], oaf_udp = [];
-					let pos = 0;
-					while (pos < length(rest)) {
-						let lb = index(rest, '[', pos);
-						if (lb < 0) break;
-						let rb = index(rest, ']', lb + 1);
-						if (rb < 0) break;
-						let blk = substr(rest, lb + 1, rb - lb - 1);
-						pos = rb + 1;
+					for (let blk in spec.blocks) {
 						let is_sc = index(blk, ';') >= 0;
 						let subs = is_sc ? split(blk, ',') : [blk];
 						for (let sub in subs) {

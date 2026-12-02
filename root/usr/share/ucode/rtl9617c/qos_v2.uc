@@ -390,20 +390,10 @@ export function parse_oaf_config(text, default_cos) {
 		let aid = sanitize_token('oaf_' + raw_id, 30);
 		let aname = sanitize_app_name(raw_name, 44);
 
-		let block_matches = [];
-		let pos = 0;
-		while (pos < length(rest)) {
-			let lb = index(rest, '[', pos);
-			if (lb < 0)
-				break;
-			let rb = index(rest, ']', lb + 1);
-			if (rb < 0) {
-				push(warnings, `Line ${ln + 1}: unclosed '[' bracket`);
-				break;
-			}
-			push(block_matches, substr(rest, lb + 1, rb - lb - 1));
-			pos = rb + 1;
-		}
+		let spec = hw.split_oaf_blocks(rest);
+		let block_matches = spec.blocks;
+		if (spec.unclosed)
+			push(warnings, `Line ${ln + 1}: unclosed '[' bracket`);
 
 		if (!length(block_matches)) {
 			push(warnings, `Line ${ln + 1}: no [...] feature spec found`);
