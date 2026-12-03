@@ -584,23 +584,9 @@ function apply_nftables(enabled, classify_sections, global_sec, app_sections, dp
 }
 
 function port_root_matches(qdisc_out, plan) {
-	if (!qdisc_out || !plan || !plan.root_cmd)
+	if (!qdisc_out || !plan)
 		return false;
-	if (plan.egress_mode != 'ets' && plan.egress_mode != 'sp')
-		return false;
-	let cmd = plan.root_cmd;
-	let expect = 'bands 8';
-	let strict_idx = index(cmd, 'strict');
-	let strict_n = (strict_idx >= 0 && strict_idx + 1 < length(cmd)) ? +cmd[strict_idx + 1] : 0;
-	if (strict_n > 0)
-		expect += ` strict ${strict_n}`;
-	let q_idx = index(cmd, 'quanta');
-	let p_idx = index(cmd, 'priomap');
-	if (q_idx >= 0 && p_idx > q_idx)
-		expect += ' quanta ' + join(' ', slice(cmd, q_idx + 1, p_idx));
-	if (p_idx >= 0)
-		expect += ' priomap ' + join(' ', slice(cmd, p_idx + 1));
-	return match(qdisc_out, /qdisc ets 1: root /) != null && index(qdisc_out, expect) >= 0;
+	return qos.match_port_tc_live(qdisc_out, plan).full_match;
 }
 
 function apply_single_port(sec, live_only) {
@@ -611,19 +597,51 @@ function apply_single_port(sec, live_only) {
 		return 0;
 
 	let qdisc_out = read_cmd(`${tc_bin()} qdisc show dev ${dev}`);
-	let has_managed_root = match(qdisc_out, /qdisc (tbf|ets|mqprio) /) != null;
+	let st = qos.match_port_tc_live(qdisc_out, plan);
+	let has_managed_root = st.live.has_tbf || st.live.has_ets || st.live.has_mqprio;
 	let has_clsact = match(qdisc_out, /qdisc clsact /) != null;
 	let errors = 0;
 
-	if (plan.root_cmd != null) {
-		if (!port_root_matches(qdisc_out, plan)) {
+	if (!st.full_match) {
+		if (st.want_tbf && access(qos.te_file('shaper'), 'r') != true) {
+			log_warn(`port ${dev}: kernel lacks ${qos.te_file('shaper')} (legacy ni_qos/pon driver); HW port shaper + 8-VoQ cascade offload requires updated RTL9617C kernel (applying tc in software fallback)`);
+		}
+		if (!st.want_tbf && !st.want_ets) {
 			if (has_managed_root)
 				run_cmd(tc_with_bin(['tc', 'qdisc', 'del', 'dev', dev, 'root']), true);
-			if (run_cmd(tc_with_bin(plan.root_cmd), false) != 0)
+		} else if (st.want_tbf && st.tbf_root_present) {
+			/* Seamless in-place rate/burst update without tearing down child 10: ets */
+			if (!st.tbf_ok && run_cmd(tc_with_bin(plan.tbf_change_cmd), false) != 0)
 				errors++;
+			if (st.want_ets) {
+				if (!st.ets_ok && run_cmd(tc_with_bin(plan.ets_cmd), false) != 0) {
+					run_cmd(tc_with_bin(['tc', 'qdisc', 'del', 'dev', dev, 'parent', '1:1']), true);
+					if (run_cmd(tc_with_bin(plan.ets_cmd), false) != 0)
+						errors++;
+				}
+			} else if (st.live.has_ets && st.live.ets_parent == '1:1') {
+				run_cmd(tc_with_bin(['tc', 'qdisc', 'del', 'dev', dev, 'parent', '1:1']), true);
+			}
+		} else if (st.want_tbf) {
+			if (run_cmd(tc_with_bin(plan.tbf_cmd), false) != 0) {
+				if (has_managed_root)
+					run_cmd(tc_with_bin(['tc', 'qdisc', 'del', 'dev', dev, 'root']), true);
+				if (run_cmd(tc_with_bin(plan.tbf_cmd), false) != 0)
+					errors++;
+			}
+			if (st.want_ets && errors == 0) {
+				if (run_cmd(tc_with_bin(plan.ets_cmd), false) != 0)
+					errors++;
+			}
+		} else {
+			/* Pure 8-VoQ ETS/SP on root 1: (including clean rollback from tbf+ets) */
+			if (run_cmd(tc_with_bin(plan.ets_cmd), false) != 0) {
+				if (has_managed_root)
+					run_cmd(tc_with_bin(['tc', 'qdisc', 'del', 'dev', dev, 'root']), true);
+				if (run_cmd(tc_with_bin(plan.ets_cmd), false) != 0)
+					errors++;
+			}
 		}
-	} else if (has_managed_root) {
-		run_cmd(tc_with_bin(['tc', 'qdisc', 'del', 'dev', dev, 'root']), true);
 	}
 
 	if (plan.ingress_enable) {

@@ -610,5 +610,156 @@ for (let a in oaf_imp.catalog_doc.apps) {
 assert_true('oaf_imp_dy_union', dy_after != null && index(dy_after.domains, 'newcdn.douyin.com') >= 0 && index(dy_after.domains, 'douyinvod.com') >= 0);
 assert_true('oaf_imp_nas_cat_port', nas_after != null && nas_after.cat == 'download_bulk' && index(nas_after.tcp, '5244') >= 0);
 
+/* 14. Hardware Port Shaper + 8-VoQ ETS/SP Coexistence (tc cascade planner, parser, live matcher) */
+assert_eq('tc_rate_950m', q.parse_tc_rate_kbps('950Mbit'), 950000);
+assert_eq('tc_rate_2350m', q.parse_tc_rate_kbps('2350Mbit'), 2350000);
+assert_eq('tc_rate_950500k', q.parse_tc_rate_kbps('950500Kbit'), 950500);
+assert_eq('tc_rate_1g', q.parse_tc_rate_kbps('1Gbit'), 1000000);
+assert_eq('tc_rate_500kbit_raw', q.parse_tc_rate_kbps('500000bit'), 500);
+assert_eq('tc_rate_invalid', q.parse_tc_rate_kbps('bogus'), null);
+assert_eq('tc_size_64kb', q.parse_tc_size_bytes('64Kb'), 65536);
+assert_eq('tc_size_1mb', q.parse_tc_size_bytes('1Mb'), 1048576);
+assert_eq('tc_size_exact_b', q.parse_tc_size_bytes('16384b'), 16384);
+assert_eq('tc_size_invalid', q.parse_tc_size_bytes('bad'), null);
+
+/* 14a. Pure 8-VoQ ETS with default shaper_kbps=0 (no TBF emitted) */
+let p_def_ets = q.build_port_tc_plan({
+	device: 'pon0',
+	enabled: '1',
+	egress_mode: 'ets',
+	strict_bands: '2',
+	voq5_quantum: '6000',
+	voq4_quantum: '5000',
+	voq3_quantum: '4000',
+	voq2_quantum: '3000',
+	voq1_quantum: '1000',
+	voq0_quantum: '500'
+});
+assert_eq('p_def_ets_shaper0', p_def_ets.shaper_kbps, 0);
+assert_eq('p_def_ets_tbf_null', p_def_ets.tbf_cmd, null);
+assert_eq('p_def_ets_len1', length(p_def_ets.egress_cmds), 1);
+assert_eq('p_def_ets_cmd', join(' ', p_def_ets.egress_cmds[0]),
+	'tc qdisc replace dev pon0 root handle 1: ets bands 8 strict 2 quanta 6000 5000 4000 3000 1000 500 priomap 7 6 5 4 3 2 1 0 7 6 5 4 3 2 1 0');
+
+/* 14b. Coexisting TBF + 8-VoQ ETS on Ethernet WAN (lan1) */
+let p_coex_ets = q.build_port_tc_plan({
+	device: 'lan1',
+	enabled: '1',
+	egress_mode: 'ets',
+	strict_bands: '2',
+	shaper_kbps: '950000',
+	voq5_quantum: '6000',
+	voq4_quantum: '5000',
+	voq3_quantum: '4000',
+	voq2_quantum: '3000',
+	voq1_quantum: '1000',
+	voq0_quantum: '500'
+});
+assert_eq('p_coex_shaper', p_coex_ets.shaper_kbps, 950000);
+assert_eq('p_coex_burst_def', p_coex_ets.shaper_burst, 65536);
+assert_eq('p_coex_len2', length(p_coex_ets.egress_cmds), 2);
+assert_eq('p_coex_tbf', join(' ', p_coex_ets.egress_cmds[0]),
+	'tc qdisc replace dev lan1 root handle 1: tbf rate 950000kbit burst 65536 latency 50ms');
+assert_eq('p_coex_tbf_chg', join(' ', p_coex_ets.tbf_change_cmd),
+	'tc qdisc change dev lan1 root handle 1: tbf rate 950000kbit burst 65536 latency 50ms');
+assert_eq('p_coex_ets', join(' ', p_coex_ets.egress_cmds[1]),
+	'tc qdisc replace dev lan1 parent 1:1 handle 10: ets bands 8 strict 2 quanta 6000 5000 4000 3000 1000 500 priomap 7 6 5 4 3 2 1 0 7 6 5 4 3 2 1 0');
+
+/* 14c. Coexisting TBF + 8-VoQ SP on pon0 */
+let p_coex_sp = q.build_port_tc_plan({
+	device: 'pon0',
+	enabled: '1',
+	egress_mode: 'sp',
+	shaper_kbps: '500000',
+	shaper_burst: '131072'
+});
+assert_eq('p_coex_sp_len2', length(p_coex_sp.egress_cmds), 2);
+assert_eq('p_coex_sp_strict', p_coex_sp.strict_bands, 8);
+assert_eq('p_coex_sp_ets', join(' ', p_coex_sp.egress_cmds[1]),
+	'tc qdisc replace dev pon0 parent 1:1 handle 10: ets bands 8 strict 8 priomap 7 6 5 4 3 2 1 0 7 6 5 4 3 2 1 0');
+
+/* 14d. Legacy egress_mode='tbf' backward compatibility & small burst floor clamp (4096 -> 16384) */
+let p_leg_tbf = q.build_port_tc_plan({
+	device: 'lan2',
+	enabled: '1',
+	egress_mode: 'tbf',
+	shaper_kbps: '200000',
+	shaper_burst: '4096'
+});
+assert_eq('p_leg_mode_none', p_leg_tbf.egress_mode, 'none');
+assert_eq('p_leg_burst_clamped', p_leg_tbf.shaper_burst, 16384);
+assert_eq('p_leg_len1', length(p_leg_tbf.egress_cmds), 1);
+assert_eq('p_leg_cmd', join(' ', p_leg_tbf.egress_cmds[0]),
+	'tc qdisc replace dev lan2 root handle 1: tbf rate 200000kbit burst 16384 latency 50ms');
+let p_leg_err = q.build_port_tc_plan({ device: 'lan2', enabled: '1', egress_mode: 'tbf', shaper_kbps: '0' });
+assert_true('p_leg_tbf_zero_err', p_leg_err.error != null);
+
+/* 14e. Disabled port produces empty egress_cmds */
+let p_dis = q.build_port_tc_plan({ device: 'lan1', enabled: '0', egress_mode: 'ets', shaper_kbps: '950000' });
+assert_eq('p_dis_shaper0', p_dis.shaper_kbps, 0);
+assert_eq('p_dis_cmds0', length(p_dis.egress_cmds), 0);
+
+/* 14f. Multi-line `tc -s qdisc show` parser & idempotency / hitless hot-change matcher */
+let tc_coex_live = join('\n', [
+	'qdisc tbf 1: root refcnt 2 offloaded rate 950Mbit burst 64Kb lat 50ms ',
+	' Sent 123456 bytes 100 pkt (dropped 0, overlimits 0 requeues 0) ',
+	' backlog 0b 0p requeues 0',
+	'qdisc ets 10: parent 1:1 offloaded bands 8 strict 2 quanta 6000 5000 4000 3000 1000 500 priomap 7 6 5 4 3 2 1 0 7 6 5 4 3 2 1 0 ',
+	' Sent 123456 bytes 100 pkt (dropped 0, overlimits 0 requeues 0) ',
+	'qdisc clsact ffff: parent ffff:fff1 ',
+	' Sent 0 bytes 0 pkt (dropped 0, overlimits 0 requeues 0) '
+]);
+let pq_coex = q.parse_tc_qdisc(tc_coex_live);
+assert_eq('pq_coex_mode', pq_coex.mode, 'tbf+ets');
+assert_eq('pq_coex_sched', pq_coex.sched_mode, 'ets');
+assert_eq('pq_coex_rate_kbps', pq_coex.rate_kbps, 950000);
+assert_eq('pq_coex_burst_bytes', pq_coex.burst_bytes, 65536);
+assert_eq('pq_coex_ets_parent', pq_coex.ets_parent, '1:1');
+assert_eq('pq_coex_ets_handle', pq_coex.ets_handle, '10:');
+assert_eq('pq_coex_strict', pq_coex.strict, 2);
+assert_eq('pq_coex_quanta_len', length(pq_coex.quanta), 6);
+
+let m_exact = q.match_port_tc_live(tc_coex_live, p_coex_ets);
+assert_eq('match_coex_full', m_exact.full_match, true);
+assert_eq('match_coex_no_chg', m_exact.can_hot_change_tbf, false);
+
+/* Rate-only change (950M -> 800M) qualifies for hitless `tc qdisc change` while keeping child 10: ets */
+let p_coex_800 = q.build_port_tc_plan({
+	device: 'lan1', enabled: '1', egress_mode: 'ets', strict_bands: '2', shaper_kbps: '800000',
+	voq5_quantum: '6000', voq4_quantum: '5000', voq3_quantum: '4000',
+	voq2_quantum: '3000', voq1_quantum: '1000', voq0_quantum: '500'
+});
+let m_rate_delta = q.match_port_tc_live(tc_coex_live, p_coex_800);
+assert_eq('match_rate_not_full', m_rate_delta.full_match, false);
+assert_eq('match_rate_ets_ok', m_rate_delta.ets_ok, true);
+assert_eq('match_rate_hot_chg', m_rate_delta.can_hot_change_tbf, true);
+
+/* ETS-only change (strict 2 -> 3) keeps TBF matched and flags ETS rebuild */
+let p_coex_s3 = q.build_port_tc_plan({
+	device: 'lan1', enabled: '1', egress_mode: 'ets', strict_bands: '3', shaper_kbps: '950000',
+	voq4_quantum: '5000', voq3_quantum: '4000', voq2_quantum: '3000',
+	voq1_quantum: '1000', voq0_quantum: '500'
+});
+let m_ets_delta = q.match_port_tc_live(tc_coex_live, p_coex_s3);
+assert_eq('match_ets_tbf_ok', m_ets_delta.tbf_ok, true);
+assert_eq('match_ets_not_ok', m_ets_delta.ets_ok, false);
+assert_eq('match_ets_no_hot_chg', m_ets_delta.can_hot_change_tbf, false);
+
+/* Rollback to shaper_kbps=0 from live tbf+ets requires replacing root back to pure 1: ets */
+let m_rollback = q.match_port_tc_live(tc_coex_live, p_def_ets);
+assert_eq('match_rb_not_full', m_rollback.full_match, false);
+assert_eq('match_rb_tbf_not_ok', m_rollback.tbf_ok, false);
+assert_eq('match_rb_ets_not_ok', m_rollback.ets_ok, false);
+
+/* High-speed 2.35 Gbps (2350Mbit) + near-1MB burst (1048320 -> 1Mb) idempotency */
+let p_25g = q.build_port_tc_plan({ device: 'lan1', enabled: '1', egress_mode: 'sp', shaper_kbps: '2350000', shaper_burst: '1048320' });
+let tc_25g_live = join('\n', [
+	'qdisc tbf 1: root refcnt 2 offloaded rate 2350Mbit burst 1Mb lat 50ms ',
+	'qdisc ets 10: parent 1:1 offloaded bands 8 strict 8 priomap 7 6 5 4 3 2 1 0 7 6 5 4 3 2 1 0 '
+]);
+let pq_sp = q.parse_tc_qdisc(tc_25g_live);
+assert_eq('pq_25g_mode', pq_sp.mode, 'tbf+sp');
+assert_eq('match_25g_full', q.match_port_tc_live(tc_25g_live, p_25g).full_match, true);
+
 print(`test_qos_v2: ${passed} passed, ${failed} failed\n`);
 exit(failed > 0 ? 1 : 0);

@@ -121,25 +121,7 @@ function inspect_ni_ports() {
 		port.qdisc_raw = qdisc;
 		port.ingress_raw = flt;
 
-		let tbf_m = match(qdisc, /qdisc tbf [^\n]+rate ([^ \t\n]+) burst ([^ \t\n]+)/);
-		let ets_m = match(qdisc, /qdisc ets [^\n]*bands ([0-9]+)[^\n]*(strict ([0-9]+))?/);
-		if (tbf_m != null) {
-			port.egress_info = { mode: 'tbf', rate: tbf_m[1], burst: tbf_m[2] };
-		} else if (ets_m != null) {
-			let strict_n = ets_m[3] != null ? +ets_m[3] : 0;
-			let qm = match(qdisc, /quanta\s+([0-9 ]+)/);
-			let quanta = qm != null ? map(split(trim(qm[1]), /\s+/), x => +x) : [];
-			port.egress_info = {
-				mode: strict_n == 8 ? 'sp' : 'ets',
-				bands: +ets_m[1],
-				strict: strict_n,
-				quanta
-			};
-		} else if (match(qdisc, /qdisc mqprio /) != null) {
-			port.egress_info = { mode: 'sp', bands: 8, strict: 8 };
-		} else {
-			port.egress_info = { mode: 'none' };
-		}
+		port.egress_info = qos.parse_tc_qdisc(qdisc);
 
 		let pol_m = match(flt, /police [^\n]*rate ([^ \t\n]+)[^\n]*burst ([^ \t\n]+)/);
 		if (pol_m != null) {
@@ -686,6 +668,7 @@ const methods = {
 				l2_cls: qos.parse_l2_cls(readfile(qos.te_file('l2_cls'))),
 				cls: read_fe_cls(),
 				ni_ports: inspect_ni_ports(),
+				hw_shaper_cascade: access(qos.te_file('shaper'), 'r') == true,
 				nft: read_nft_stats(),
 				fe_summary: read_fe_qos_summary(),
 				mirror: read_fe_mirror(),

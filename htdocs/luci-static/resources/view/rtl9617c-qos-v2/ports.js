@@ -16,8 +16,47 @@ return view.extend({
 		var peMount = E('div');
 		var peMounted = false;
 
+		function formatShaperRate(eg) {
+			if (eg && eg.rate_kbps > 0) {
+				if (eg.rate_kbps >= 1000000 && eg.rate_kbps % 1000000 === 0)
+					return (eg.rate_kbps / 1000000) + ' Gbps';
+				if (eg.rate_kbps >= 1000) {
+					var mbps = eg.rate_kbps / 1000;
+					return (eg.rate_kbps % 1000 === 0 ? mbps.toFixed(0) : mbps.toFixed(1).replace(/\.0$/, '')) + ' Mbps';
+				}
+				return eg.rate_kbps + ' kbps';
+			}
+			return (eg && eg.rate) ? eg.rate : '';
+		}
+
+		function formatEgressState(eg, hwCap) {
+			if (!eg)
+				return _('Unlimited');
+			if (eg.mode === 'no_tc')
+				return _('tc not installed');
+			var swTag = (hwCap === false) ? (' · ' + _('SW fallback (update kernel for HW shaper)')) : '';
+			if (eg.mode === 'tbf+ets')
+				return ((hwCap === false)
+					? _('8-VoQ ETS (%d SP + WRR) + Shaper %s').format(eg.strict || 0, formatShaperRate(eg)) + swTag
+					: _('8-VoQ ETS (%d SP + WRR) + HW Shaper %s').format(eg.strict || 0, formatShaperRate(eg)));
+			if (eg.mode === 'tbf+sp')
+				return ((hwCap === false)
+					? _('8-VoQ Strict Priority + Shaper %s').format(formatShaperRate(eg)) + swTag
+					: _('8-VoQ Strict Priority + HW Shaper %s').format(formatShaperRate(eg)));
+			if (eg.mode === 'tbf')
+				return ((hwCap === false)
+					? _('Shaper %s (burst %s)').format(formatShaperRate(eg), eg.burst || '64Kb') + swTag
+					: _('HW Shaper %s (burst %s)').format(formatShaperRate(eg), eg.burst || '64Kb'));
+			if (eg.mode === 'sp')
+				return _('8-VoQ Strict Priority');
+			if (eg.mode === 'ets')
+				return _('8-VoQ ETS (%d SP + WRR)').format(eg.strict || 0);
+			return _('Unlimited');
+		}
+
 		function renderLive(data) {
 			var ports = data.ni_ports || [];
+			var hwShaperCap = (data.hw_shaper_cascade !== false);
 			var ar = data.autorate || {};
 
 			var arCard = qos.card(_('RTT Autorate Dynamic Shaper Telemetry'),
@@ -32,7 +71,7 @@ return view.extend({
 								ar.reflector || '—', ar.rtt_ms != null ? ar.rtt_ms : '—',
 								ar.baseline_ms != null ? ar.baseline_ms : '—', ar.delta_ms != null ? ar.delta_ms : '0',
 								qos.formatKbpsLimit(ar.min_kbps), qos.formatKbpsLimit(ar.max_kbps))
-							: _('Monitors reflector ping ΔRTT and automatically adapts PE FQ-CoDel (preferred) or WAN TBF shaping rate to eliminate ISP variable-rate bufferbloat.')
+							: _('Monitors reflector ping ΔRTT and automatically adapts PE FQ-CoDel (preferred) or WAN TBF shaping rate (preserving child 8-VoQ ETS) to eliminate ISP variable-rate bufferbloat.')
 					])
 				]
 			);
@@ -40,9 +79,7 @@ return view.extend({
 			var rows = ports.map(function(p) {
 				var eg = p.egress_info || { mode: 'none' };
 				var ig = p.ingress_info || { mode: 'none' };
-				var egText = eg.mode === 'tbf' ? _('TBF %s (burst %s)').format(eg.rate, eg.burst)
-					: (eg.mode === 'sp' ? _('8-VoQ Strict Priority')
-					: (eg.mode === 'ets' ? _('8-VoQ ETS (%d SP + WRR)').format(eg.strict || 0) : _('Unlimited')));
+				var egText = formatEgressState(eg, hwShaperCap);
 				var igText = ig.mode === 'police' ? _('HW Police %s').format(ig.rate) : _('Unlimited');
 				return E('tr', {}, [
 					E('td', { class: 'rq-mono' }, [E('strong', {}, [p.device])]),
@@ -66,7 +103,34 @@ return view.extend({
 				])
 			]);
 
-			dom.content(liveMount, [arCard, portCard, peMount]);
+			var shaperTipCard = qos.card(
+				_('Hardware Port Shaper + 8-VoQ Usage Advice'),
+				hwShaperCap
+					? qos.badge(_('Recommended for Ethernet WAN'), 'warn')
+					: qos.badge(_('Kernel Update Needed for HW Cascade'), 'err'),
+				[
+					!hwShaperCap ? E('div', { class: 'rq-note', style: 'margin-bottom:10px;padding:8px 10px;border-radius:6px;border:1px solid rgba(245,54,92,.45);background:rgba(245,54,92,.10)' }, [
+						E('strong', {}, [_('Legacy kernel detected:')]), ' ',
+						_('Current kernel does not expose /sys/kernel/debug/rtl9617c_te/shaper. Single-qdisc 8-VoQ ETS/SP continues working normally in hardware; hardware port shaper + 8-VoQ cascade offload requires updating the RTL9617C kernel driver.')
+					]) : null,
+					E('ul', { class: 'rq-note', style: 'margin:0;padding-left:18px;line-height:1.8' }, [
+						E('li', {}, [
+							E('strong', {}, [_('Recommended when using an Ethernet port (lan1–lan4) as WAN:')]), ' ',
+							_('When an upstream ONT in bridge mode connects to an Ethernet WAN port on this device, enable the egress hardware port shaper (90%–95% of contracted bandwidth) to pull the congestion bottleneck back into the local 8-VoQ hardware queues without breaking L3FE hardware flow offload.')
+						]),
+						E('li', {}, [
+							E('strong', {}, [_('Direct PON optical WAN (pon0):')]), ' ',
+							_('Upstream traffic is already co-scheduled by OLT DBA grants and the on-chip PUC 8-VoQ queues, so keep 0 (unlimited) in normal use. Only enable on demand if measured ISP burst buffering causes jitter, or on LAN ports to actively cap downstream bufferbloat.')
+						]),
+						E('li', {}, [
+							E('strong', {}, [_('Default policy:')]), ' ',
+							_('All ports default to 0 (unlimited). Entering a non-zero rate cascades hardware port shaping with 8-VoQ ETS/SP (L2TE + L3TE DeepQ on Ethernet ports, PUC aggregate shaper on pon0) and supports hitless online rate changes.')
+						])
+					])
+				]
+			);
+
+			dom.content(liveMount, [arCard, portCard, shaperTipCard, peMount]);
 			if (!peMounted) {
 				peMounted = true;
 				peHook.mount(peMount, ['fq_codel'], _('PE Coprocessor 64-Flow FQ-CoDel Uplink Shaper'), false);
@@ -115,25 +179,45 @@ return view.extend({
 		o.datatype = 'range(5,500)'; o.default = '25';
 
 		/* Section 2: Per-Port Hardware Queueing & Shaping */
-		var sPort = m.section(form.GridSection, 'port', _('Hardware Port 8-VoQ Scheduler & Rate Shaping'));
+		var sPort = m.section(form.GridSection, 'port', _('Hardware Port 8-VoQ Scheduler & Rate Shaping'),
+			_('Hardware port egress shaper can coexist with 8-VoQ ETS/SP without disabling L3FE offload. Recommended mainly when using an Ethernet port (lan1–lan4) as WAN (90%–95% of contracted bandwidth); keep 0 (unlimited) for direct PON WAN unless ISP burst buffering causes jitter.'));
 		sPort.addremove = true;
 		sPort.anonymous = true;
 
 		o = sPort.option(form.Flag, 'enabled', _('Enabled')); o.default = '1'; o.editable = true;
 		o = sPort.option(form.ListValue, 'device', _('NI Port'));
 		['lan1', 'lan2', 'lan3', 'lan4', 'pon0'].forEach(function(d) { o.value(d, d); });
-		o = sPort.option(form.ListValue, 'egress_mode', _('Egress Mode'));
-		o.value('none', _('Unlimited'));
+		o = sPort.option(form.ListValue, 'egress_mode', _('Egress 8-VoQ Mode'));
+		o.value('none', _('None (No 8-VoQ)'));
 		o.value('ets', _('8-VoQ Hybrid (SP + WRR)'));
 		o.value('sp', _('8-VoQ Strict Priority'));
-		o.value('tbf', _('Port TBF Shaper'));
 		o.default = 'ets';
+		o.cfgvalue = function(section_id) {
+			var v = uci.get('rtl9617c_qos_v2', section_id, 'egress_mode');
+			if (v === 'tbf')
+				return 'none';
+			return v || 'ets';
+		};
 
 		o = sPort.option(form.Value, 'strict_bands', _('Strict Top Queues (0..8)'));
 		o.datatype = 'range(0,8)'; o.default = '2'; o.depends('egress_mode', 'ets');
 
-		o = sPort.option(form.Value, 'shaper_kbps', _('TBF Rate (kbps)'));
-		o.datatype = 'range(1,32767999)'; o.depends('egress_mode', 'tbf');
+		o = sPort.option(form.Value, 'shaper_kbps', _('HW Port Shaper (kbps)'),
+			_('0 = Unlimited (default). Coexists with 8-VoQ ETS/SP. Recommended when using an Ethernet port as WAN (set to 90%–95% of contracted speed); keep 0 for direct PON WAN in normal use.'));
+		o.datatype = 'range(0,32767999)';
+		o.default = '0';
+		o.placeholder = '0';
+		o.cfgvalue = function(section_id) {
+			var v = uci.get('rtl9617c_qos_v2', section_id, 'shaper_kbps');
+			return (v != null && String(v).trim() !== '') ? String(v) : '0';
+		};
+
+		o = sPort.option(form.Value, 'shaper_burst', _('Shaper Burst (Bytes)'),
+			_('Token bucket burst buffer (default 65536, min 16384 for TSO/GSO safety). Applied only when HW Port Shaper > 0.'));
+		o.datatype = 'range(16384,1048320)';
+		o.default = '65536';
+		o.placeholder = '65536';
+		o.modalonly = true;
 
 		o = sPort.option(form.Flag, 'ingress_enable', _('Ingress HW Police')); o.default = '0';
 		o = sPort.option(form.Value, 'ingress_cir_kbps', _('Ingress CIR (kbps)'));
@@ -142,7 +226,7 @@ return view.extend({
 		return m.render().then(function(formNode) {
 			return qos.setupLivePage(
 				_('Port 8-VoQ Shaping & RTT Autorate'),
-				_('Configure hardware 8-VoQ ETS/SP/TBF port schedulers, ingress policers, and dynamic RTT autorate uplink shaping.'),
+				_('Configure hardware 8-VoQ ETS/SP schedulers, coexisting hardware port shapers (Ethernet L2TE+L3TE DeepQ & PON PUC), ingress policers, and dynamic RTT autorate.'),
 				liveMount,
 				function(data) { renderLive(data); },
 				formNode

@@ -4382,3 +4382,87 @@ msgstr "不适用"
 
 msgid "No XGE6 port on this board (2.5G uses GE Port 4)"
 msgstr "本机型无 XGE6 端口（2.5G 网口使用 GE Port 4）"
+
+msgid "tc not installed"
+msgstr "未安装 tc"
+
+msgid "8-VoQ ETS (%d SP + WRR) + HW Shaper %s"
+msgstr "8-VoQ ETS（%d 严格 + WRR）+ 硬件整形 %s"
+
+msgid "8-VoQ Strict Priority + HW Shaper %s"
+msgstr "8-VoQ 严格优先级 + 硬件整形 %s"
+
+msgid "HW Shaper %s (burst %s)"
+msgstr "硬件端口整形 %s（突发 %s）"
+
+msgid "Monitors reflector ping ΔRTT and automatically adapts PE FQ-CoDel (preferred) or WAN TBF shaping rate (preserving child 8-VoQ ETS) to eliminate ISP variable-rate bufferbloat."
+msgstr "实时探测反射节点 Ping ΔRTT，自动调节 PE FQ-CoDel（优先）或 WAN 口 TBF 硬件整形速率（保留下级 8-VoQ ETS 队列调度），消除运营商浮动带宽下的缓冲膨胀。"
+
+msgid "Hardware Port Shaper + 8-VoQ Usage Advice"
+msgstr "硬件端口整形 + 8-VoQ 使用建议"
+
+msgid "Recommended for Ethernet WAN"
+msgstr "推荐在电口做 WAN 时使用"
+
+msgid "Recommended when using an Ethernet port (lan1–lan4) as WAN:"
+msgstr "推荐在电口（lan1–lan4）做 WAN 时启用："
+
+msgid "When an upstream ONT in bridge mode connects to an Ethernet WAN port on this device, enable the egress hardware port shaper (90%–95% of contracted bandwidth) to pull the congestion bottleneck back into the local 8-VoQ hardware queues without breaking L3FE hardware flow offload."
+msgstr "当上级桥接光猫接入本机电口 WAN 时，建议开启出方向硬件端口整形并设为签约带宽的 90%–95%，将拥塞点主动拉回本机 8-VoQ 硬件队列内排队，且全程不破坏 L3FE 硬件流表卸载。"
+
+msgid "Direct PON optical WAN (pon0):"
+msgstr "光纤直连 PON 口（pon0）做 WAN："
+
+msgid "Upstream traffic is already co-scheduled by OLT DBA grants and the on-chip PUC 8-VoQ queues, so keep 0 (unlimited) in normal use. Only enable on demand if measured ISP burst buffering causes jitter, or on LAN ports to actively cap downstream bufferbloat."
+msgstr "上行已由 OLT DBA 授权与片上 PUC 8-VoQ 协同调度，常规保持 0（不限速）即可；仅在实测运营商突发缓冲导致上行抖动，或在 LAN 口主动压制下行缓冲膨胀时按需开启。"
+
+msgid "Default policy:"
+msgstr "默认策略："
+
+msgid "All ports default to 0 (unlimited). Entering a non-zero rate cascades hardware port shaping with 8-VoQ ETS/SP (L2TE + L3TE DeepQ on Ethernet ports, PUC aggregate shaper on pon0) and supports hitless online rate changes."
+msgstr "所有端口默认均为 0（不限速）。填写非零速率后自动与 8-VoQ ETS/SP 级联并存（电口双写 L2TE + L3TE DeepQ，pon0 写 PUC 聚合整形），并支持在线无损改速。"
+
+msgid "Hardware port egress shaper can coexist with 8-VoQ ETS/SP without disabling L3FE offload. Recommended mainly when using an Ethernet port (lan1–lan4) as WAN (90%–95% of contracted bandwidth); keep 0 (unlimited) for direct PON WAN unless ISP burst buffering causes jitter."
+msgstr "出方向硬件端口整形可与 8-VoQ ETS/SP 级联并存，且不关闭 L3FE 硬件卸载。主要推荐在电口（lan1–lan4）做 WAN 时开启（建议设为签约带宽的 90%–95%）；光纤直连 PON 口常规保持 0（不限速），仅实测突发抖动时按需启用。"
+
+msgid "Egress 8-VoQ Mode"
+msgstr "出向 8-VoQ 调度模式"
+
+msgid "None (No 8-VoQ)"
+msgstr "无（不启用 8-VoQ）"
+
+msgid "HW Port Shaper (kbps)"
+msgstr "硬件端口整形 (kbps)"
+
+msgid "0 = Unlimited (default). Coexists with 8-VoQ ETS/SP. Recommended when using an Ethernet port as WAN (set to 90%–95% of contracted speed); keep 0 for direct PON WAN in normal use."
+msgstr "0 = 不限速（默认）。可与 8-VoQ ETS/SP 并存。推荐在电口做 WAN 时使用（建议设为签约带宽的 90%–95%）；直连 PON 光口常规保持 0 即可。"
+
+msgid "Shaper Burst (Bytes)"
+msgstr "整形突发缓冲 (Bytes)"
+
+msgid "Token bucket burst buffer (default 65536, min 16384 for TSO/GSO safety). Applied only when HW Port Shaper > 0."
+msgstr "令牌桶突发缓冲（默认 65536，最小 16384 以保障 TSO/GSO 帧不丢包）。仅在硬件端口整形 > 0 时生效。"
+
+msgid "Configure hardware 8-VoQ ETS/SP schedulers, coexisting hardware port shapers (Ethernet L2TE+L3TE DeepQ & PON PUC), ingress policers, and dynamic RTT autorate."
+msgstr "配置硬件 8-VoQ ETS/SP 调度器、级联并存的硬件端口整形（电口 L2TE+L3TE DeepQ 与光口 PUC）、入向限速以及动态 RTT 自适应限速。"
+
+msgid "SW fallback (update kernel for HW shaper)"
+msgstr "软件回退（需更新内核以启用硬件整形）"
+
+msgid "8-VoQ ETS (%d SP + WRR) + Shaper %s"
+msgstr "8-VoQ ETS（%d 严格 + WRR）+ 整形 %s"
+
+msgid "8-VoQ Strict Priority + Shaper %s"
+msgstr "8-VoQ 严格优先级 + 整形 %s"
+
+msgid "Shaper %s (burst %s)"
+msgstr "整形 %s（突发 %s）"
+
+msgid "Kernel Update Needed for HW Cascade"
+msgstr "需更新内核以支持硬件级联"
+
+msgid "Legacy kernel detected:"
+msgstr "检测到旧版内核："
+
+msgid "Current kernel does not expose /sys/kernel/debug/rtl9617c_te/shaper. Single-qdisc 8-VoQ ETS/SP continues working normally in hardware; hardware port shaper + 8-VoQ cascade offload requires updating the RTL9617C kernel driver."
+msgstr "当前内核未提供 /sys/kernel/debug/rtl9617c_te/shaper（旧版 ni_qos/pon 驱动）。单独 8-VoQ ETS/SP 硬件调度不受影响；硬件端口整形与 8-VoQ 级联并存需要更新 RTL9617C 内核驱动。"

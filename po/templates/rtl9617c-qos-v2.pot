@@ -3921,3 +3921,90 @@ msgstr ""
 
 msgid "No XGE6 port on this board (2.5G uses GE Port 4)"
 msgstr ""
+
+msgid "tc not installed"
+msgstr ""
+
+msgid "Link Up"
+msgstr ""
+
+msgid "8-VoQ ETS (%d SP + WRR) + HW Shaper %s"
+msgstr ""
+
+msgid "8-VoQ Strict Priority + HW Shaper %s"
+msgstr ""
+
+msgid "HW Shaper %s (burst %s)"
+msgstr ""
+
+msgid "Monitors reflector ping ΔRTT and automatically adapts PE FQ-CoDel (preferred) or WAN TBF shaping rate (preserving child 8-VoQ ETS) to eliminate ISP variable-rate bufferbloat."
+msgstr ""
+
+msgid "Hardware Port Shaper + 8-VoQ Usage Advice"
+msgstr ""
+
+msgid "Recommended for Ethernet WAN"
+msgstr ""
+
+msgid "Recommended when using an Ethernet port (lan1–lan4) as WAN:"
+msgstr ""
+
+msgid "When an upstream ONT in bridge mode connects to an Ethernet WAN port on this device, enable the egress hardware port shaper (90%–95% of contracted bandwidth) to pull the congestion bottleneck back into the local 8-VoQ hardware queues without breaking L3FE hardware flow offload."
+msgstr ""
+
+msgid "Direct PON optical WAN (pon0):"
+msgstr ""
+
+msgid "Upstream traffic is already co-scheduled by OLT DBA grants and the on-chip PUC 8-VoQ queues, so keep 0 (unlimited) in normal use. Only enable on demand if measured ISP burst buffering causes jitter, or on LAN ports to actively cap downstream bufferbloat."
+msgstr ""
+
+msgid "Default policy:"
+msgstr ""
+
+msgid "All ports default to 0 (unlimited). Entering a non-zero rate cascades hardware port shaping with 8-VoQ ETS/SP (L2TE + L3TE DeepQ on Ethernet ports, PUC aggregate shaper on pon0) and supports hitless online rate changes."
+msgstr ""
+
+msgid "Hardware port egress shaper can coexist with 8-VoQ ETS/SP without disabling L3FE offload. Recommended mainly when using an Ethernet port (lan1–lan4) as WAN (90%–95% of contracted bandwidth); keep 0 (unlimited) for direct PON WAN unless ISP burst buffering causes jitter."
+msgstr ""
+
+msgid "Egress 8-VoQ Mode"
+msgstr ""
+
+msgid "None (No 8-VoQ)"
+msgstr ""
+
+msgid "HW Port Shaper (kbps)"
+msgstr ""
+
+msgid "0 = Unlimited (default). Coexists with 8-VoQ ETS/SP. Recommended when using an Ethernet port as WAN (set to 90%–95% of contracted speed); keep 0 for direct PON WAN in normal use."
+msgstr ""
+
+msgid "Shaper Burst (Bytes)"
+msgstr ""
+
+msgid "Token bucket burst buffer (default 65536, min 16384 for TSO/GSO safety). Applied only when HW Port Shaper > 0."
+msgstr ""
+
+msgid "Configure hardware 8-VoQ ETS/SP schedulers, coexisting hardware port shapers (Ethernet L2TE+L3TE DeepQ & PON PUC), ingress policers, and dynamic RTT autorate."
+msgstr ""
+
+msgid "SW fallback (update kernel for HW shaper)"
+msgstr ""
+
+msgid "8-VoQ ETS (%d SP + WRR) + Shaper %s"
+msgstr ""
+
+msgid "8-VoQ Strict Priority + Shaper %s"
+msgstr ""
+
+msgid "Shaper %s (burst %s)"
+msgstr ""
+
+msgid "Kernel Update Needed for HW Cascade"
+msgstr ""
+
+msgid "Legacy kernel detected:"
+msgstr ""
+
+msgid "Current kernel does not expose /sys/kernel/debug/rtl9617c_te/shaper. Single-qdisc 8-VoQ ETS/SP continues working normally in hardware; hardware port shaper + 8-VoQ cascade offload requires updating the RTL9617C kernel driver."
+msgstr ""

@@ -7,9 +7,10 @@ export const HOSTPOL_MAX_ENTRIES = 32;
 export const HOSTPOL_MAX_VMETERS = 32;
 export const HOSTPOL_RATE_MAX_KBPS = 32767999;
 
-export const TBF_MIN_BURST = 4096;
+export const TBF_MIN_BURST = 16384;
 export const TBF_MAX_BURST = 1048320;
 export const TBF_DEFAULT_BURST = 65536;
+export const INGRESS_MIN_BURST = 4096;
 export const VOQ_COUNT = 8;
 export const COS_MAX = 7;
 export const L3TE_POL_BURST_MAX = 4095;
@@ -2027,9 +2028,168 @@ export function build_nft_rules(enabled, sections, global_sec, app_sections, cat
 	};
 };
 
+const ETS_PRIOMAP_LIST = ['7', '6', '5', '4', '3', '2', '1', '0', '7', '6', '5', '4', '3', '2', '1', '0'];
+const ETS_PRIOMAP_STR = join(' ', ETS_PRIOMAP_LIST);
+
+export function parse_tc_rate_kbps(str) {
+	if (str == null)
+		return null;
+	let s = lc(trim('' + str));
+	let m = match(s, /^([0-9]+(\.[0-9]+)?)(bit|kbit|mbit|gbit|tbit|bps|kbps|mbps|gbps)$/);
+	if (m == null)
+		return null;
+	let val = +m[1];
+	let unit = m[3];
+	let kbps;
+	if (unit == 'bit')
+		kbps = val / 1000.0;
+	else if (unit == 'kbit')
+		kbps = val;
+	else if (unit == 'mbit')
+		kbps = val * 1000.0;
+	else if (unit == 'gbit')
+		kbps = val * 1000000.0;
+	else if (unit == 'tbit')
+		kbps = val * 1000000000.0;
+	else if (unit == 'bps')
+		kbps = val * 8.0 / 1000.0;
+	else if (unit == 'kbps')
+		kbps = val * 8.0;
+	else if (unit == 'mbps')
+		kbps = val * 8000.0;
+	else if (unit == 'gbps')
+		kbps = val * 8000000.0;
+	else
+		return null;
+	return int(kbps + 0.5);
+};
+
+export function parse_tc_size_bytes(str) {
+	if (str == null)
+		return null;
+	let s = lc(trim('' + str));
+	let m = match(s, /^([0-9]+(\.[0-9]+)?)(b|kb|kib|k|mb|mib|m|gb|gib|g)?$/);
+	if (m == null)
+		return null;
+	let val = +m[1];
+	let unit = m[3] || 'b';
+	let bytes;
+	if (unit == 'b')
+		bytes = val;
+	else if (unit == 'kb' || unit == 'kib' || unit == 'k')
+		bytes = val * 1024.0;
+	else if (unit == 'mb' || unit == 'mib' || unit == 'm')
+		bytes = val * 1048576.0;
+	else if (unit == 'gb' || unit == 'gib' || unit == 'g')
+		bytes = val * 1073741824.0;
+	else
+		return null;
+	return int(bytes + 0.5);
+};
+
 /**
- * Build validated tc argv arrays for a single NI port section.
- * Enforces hardware constraints from ni_qos.c and sch_ets.c.
+ * Parse `tc [-s] qdisc show dev <dev>` output, extracting both outer TBF
+ * port shaper and inner (or root) 8-VoQ ETS/SP scheduler so coexisting
+ * `root 1: tbf` + `parent 1:1 10: ets` is accurately represented.
+ */
+export function parse_tc_qdisc(qdisc_raw) {
+	let out = {
+		mode: 'none',
+		sched_mode: 'none',
+		has_tbf: false,
+		has_ets: false,
+		has_mqprio: false,
+		tbf_handle: null,
+		tbf_is_root: false,
+		rate: null,
+		rate_kbps: null,
+		burst: null,
+		burst_bytes: null,
+		ets_handle: null,
+		ets_parent: null,
+		bands: 0,
+		strict: 0,
+		quanta: [],
+		priomap: null,
+		shaper: null
+	};
+	if (qdisc_raw == null || trim('' + qdisc_raw) == '')
+		return out;
+
+	for (let raw_line in split('' + qdisc_raw, '\n')) {
+		let line = trim(raw_line);
+		if (substr(line, 0, 6) != 'qdisc ')
+			continue;
+
+		let tbf_m = match(line, /^qdisc tbf ([0-9a-fA-F]+:)[ \t]+(root|parent[ \t]+[0-9a-fA-F:]+)([ \t]|$)/);
+		if (tbf_m != null) {
+			let rate_m = match(line, /[ \t]rate[ \t]+([^ \t\n]+)/);
+			let burst_m = match(line, /[ \t]burst[ \t]+([^ \t\n]+)/);
+			if (rate_m != null && burst_m != null) {
+				out.has_tbf = true;
+				out.tbf_handle = tbf_m[1];
+				out.tbf_is_root = (tbf_m[2] == 'root');
+				out.rate = rate_m[1];
+				out.rate_kbps = parse_tc_rate_kbps(rate_m[1]);
+				out.burst = burst_m[1];
+				out.burst_bytes = parse_tc_size_bytes(burst_m[1]);
+				out.shaper = {
+					rate: out.rate,
+					rate_kbps: out.rate_kbps,
+					burst: out.burst,
+					burst_bytes: out.burst_bytes
+				};
+				continue;
+			}
+		}
+
+		let ets_m = match(line, /^qdisc ets ([0-9a-fA-F]+:)[ \t]+(root|parent[ \t]+([0-9a-fA-F:]+))([ \t]|$)/);
+		if (ets_m != null) {
+			let bands_m = match(line, /[ \t]bands[ \t]+([0-9]+)/);
+			if (bands_m != null) {
+				let strict_m = match(line, /[ \t]strict[ \t]+([0-9]+)/);
+				let quanta_m = match(line, /[ \t]quanta[ \t]+([0-9]+([ \t]+[0-9]+)*)/);
+				let prio_m = match(line, /[ \t]priomap[ \t]+([0-9]+([ \t]+[0-9]+)*)/);
+				out.has_ets = true;
+				out.ets_handle = ets_m[1];
+				out.ets_parent = (ets_m[2] == 'root') ? 'root' : ets_m[3];
+				out.bands = +bands_m[1];
+				out.strict = strict_m != null ? +strict_m[1] : 0;
+				out.quanta = quanta_m != null ? map(split(trim(quanta_m[1]), /[ \t]+/), x => +x) : [];
+				out.priomap = prio_m != null ? join(' ', split(trim(prio_m[1]), /[ \t]+/)) : null;
+				continue;
+			}
+		}
+
+		if (!out.has_ets && match(line, /^qdisc mqprio[ \t]+/) != null) {
+			out.has_mqprio = true;
+			out.bands = VOQ_COUNT;
+			out.strict = VOQ_COUNT;
+		}
+	}
+
+	if (out.has_ets)
+		out.sched_mode = (out.strict == VOQ_COUNT) ? 'sp' : 'ets';
+	else if (out.has_mqprio)
+		out.sched_mode = 'sp';
+
+	if (out.has_tbf && out.sched_mode == 'sp')
+		out.mode = 'tbf+sp';
+	else if (out.has_tbf && out.sched_mode == 'ets')
+		out.mode = 'tbf+ets';
+	else if (out.has_tbf)
+		out.mode = 'tbf';
+	else
+		out.mode = out.sched_mode;
+
+	return out;
+};
+
+/**
+ * Build validated tc argv arrays for a single NI or PON port section.
+ * Decouples 8-VoQ scheduling (`none`/`ets`/`sp`) from hardware port shaping
+ * (`shaper_kbps`, 0 = unlimited), cascading `root 1: tbf` + `parent 1:1 10: ets`
+ * when both are active. Legacy UCI `egress_mode='tbf'` maps to `none` + shaper.
  */
 export function build_port_tc_plan(sec) {
 	let dev = trim('' + (sec.device ?? ''));
@@ -2037,47 +2197,93 @@ export function build_port_tc_plan(sec) {
 		return { error: `Invalid device name '${dev}'` };
 
 	let enabled = is_truthy(sec.enabled ?? '1');
-	let egress_mode = enabled ? (sec.egress_mode ?? 'none') : 'none';
-	if (egress_mode == 'mqprio')
+	let raw_mode = enabled ? trim('' + (sec.egress_mode ?? 'none')) : 'none';
+	let legacy_tbf = false;
+	let egress_mode = raw_mode;
+	if (egress_mode == 'mqprio') {
 		egress_mode = 'sp';
+	} else if (egress_mode == 'tbf') {
+		egress_mode = 'none';
+		legacy_tbf = true;
+	} else if (egress_mode != 'none' && egress_mode != 'ets' && egress_mode != 'sp') {
+		return { error: `Unsupported egress_mode '${raw_mode}' on ${dev}` };
+	}
 
-	let root_cmd = null;
-	if (egress_mode == 'tbf') {
-		let rate = parse_uint(sec.shaper_kbps, 1, HOSTPOL_RATE_MAX_KBPS);
-		let burst = parse_uint(sec.shaper_burst ?? ('' + TBF_DEFAULT_BURST), TBF_MIN_BURST, TBF_MAX_BURST);
-		if (rate == null || burst == null)
+	let shaper_kbps = 0;
+	let shaper_burst = 0;
+	if (enabled) {
+		let rate_raw = sec.shaper_kbps;
+		let rate_str = rate_raw == null ? '' : trim('' + rate_raw);
+		if (rate_str != '') {
+			let parsed = parse_uint(rate_str, 0, HOSTPOL_RATE_MAX_KBPS);
+			if (parsed == null)
+				return { error: `Invalid TBF shaper parameters on ${dev}` };
+			shaper_kbps = parsed;
+		}
+		if (legacy_tbf && shaper_kbps == 0)
 			return { error: `Invalid TBF shaper parameters on ${dev}` };
-		root_cmd = [
-			'tc', 'qdisc', 'replace', 'dev', dev, 'root', 'tbf',
-			'rate', rate + 'kbit', 'burst', '' + burst, 'latency', '50ms'
-		];
-	} else if (egress_mode == 'sp') {
-		root_cmd = [
-			'tc', 'qdisc', 'replace', 'dev', dev, 'root', 'handle', '1:',
-			'ets', 'bands', '8', 'strict', '8',
-			'priomap', '7', '6', '5', '4', '3', '2', '1', '0', '7', '6', '5', '4', '3', '2', '1', '0'
-		];
+
+		if (shaper_kbps > 0) {
+			let burst_raw = sec.shaper_burst;
+			let burst_str = (burst_raw == null || trim('' + burst_raw) == '')
+				? ('' + TBF_DEFAULT_BURST)
+				: trim('' + burst_raw);
+			let burst = parse_uint(burst_str, INGRESS_MIN_BURST, TBF_MAX_BURST);
+			if (burst == null)
+				return { error: `Invalid TBF shaper parameters on ${dev}` };
+			if (burst < TBF_MIN_BURST)
+				burst = TBF_MIN_BURST;
+			shaper_burst = burst;
+		}
+	}
+
+	let strict_bands = 0;
+	let quanta = [];
+	if (egress_mode == 'sp') {
+		strict_bands = VOQ_COUNT;
 	} else if (egress_mode == 'ets') {
-		let strict_bands = parse_uint(sec.strict_bands ?? '0', 0, VOQ_COUNT);
+		strict_bands = parse_uint(sec.strict_bands ?? '0', 0, VOQ_COUNT);
 		if (strict_bands == null)
 			return { error: `Invalid strict_bands on ${dev}` };
-		let cmd = [
-			'tc', 'qdisc', 'replace', 'dev', dev, 'root', 'handle', '1:',
-			'ets', 'bands', '8', 'strict', '' + strict_bands
-		];
 		if (strict_bands < VOQ_COUNT) {
-			push(cmd, 'quanta');
 			for (let b = VOQ_COUNT - 1 - strict_bands; b >= 0; b--) {
 				let qv = parse_uint(sec['voq' + b + '_quantum'] ?? '1500', 256, 1048576);
 				if (qv == null)
 					return { error: `Invalid quantum for VoQ ${b} on ${dev}` };
-				push(cmd, '' + qv);
+				push(quanta, qv);
 			}
 		}
-		push(cmd, 'priomap', '7', '6', '5', '4', '3', '2', '1', '0', '7', '6', '5', '4', '3', '2', '1', '0');
-		root_cmd = cmd;
-	} else if (egress_mode != 'none') {
-		return { error: `Unsupported egress_mode '${egress_mode}' on ${dev}` };
+	}
+
+	let tbf_cmd = null;
+	let tbf_change_cmd = null;
+	let ets_cmd = null;
+	let egress_cmds = [];
+
+	if (shaper_kbps > 0) {
+		tbf_cmd = [
+			'tc', 'qdisc', 'replace', 'dev', dev, 'root', 'handle', '1:', 'tbf',
+			'rate', shaper_kbps + 'kbit', 'burst', '' + shaper_burst, 'latency', '50ms'
+		];
+		tbf_change_cmd = [
+			'tc', 'qdisc', 'change', 'dev', dev, 'root', 'handle', '1:', 'tbf',
+			'rate', shaper_kbps + 'kbit', 'burst', '' + shaper_burst, 'latency', '50ms'
+		];
+		push(egress_cmds, tbf_cmd);
+	}
+
+	if (egress_mode == 'sp' || egress_mode == 'ets') {
+		let cmd = (shaper_kbps > 0)
+			? ['tc', 'qdisc', 'replace', 'dev', dev, 'parent', '1:1', 'handle', '10:', 'ets', 'bands', '8', 'strict', '' + strict_bands]
+			: ['tc', 'qdisc', 'replace', 'dev', dev, 'root', 'handle', '1:', 'ets', 'bands', '8', 'strict', '' + strict_bands];
+		if (length(quanta) > 0) {
+			push(cmd, 'quanta');
+			for (let qv in quanta)
+				push(cmd, '' + qv);
+		}
+		push(cmd, 'priomap', ...ETS_PRIOMAP_LIST);
+		ets_cmd = cmd;
+		push(egress_cmds, ets_cmd);
 	}
 
 	let ingress_cmds = [];
@@ -2085,7 +2291,7 @@ export function build_port_tc_plan(sec) {
 	if (ingress_enable) {
 		let cir = parse_uint(sec.ingress_cir_kbps, 1, HOSTPOL_RATE_MAX_KBPS);
 		let pir = parse_uint(sec.ingress_pir_kbps ?? sec.ingress_cir_kbps, 1, HOSTPOL_RATE_MAX_KBPS);
-		let burst = parse_uint(sec.ingress_burst ?? ('' + TBF_DEFAULT_BURST), TBF_MIN_BURST, TBF_MAX_BURST);
+		let burst = parse_uint(sec.ingress_burst ?? ('' + TBF_DEFAULT_BURST), INGRESS_MIN_BURST, TBF_MAX_BURST);
 		if (cir == null || pir == null || burst == null)
 			return { error: `Invalid ingress policer parameters on ${dev}` };
 		if (pir < cir)
@@ -2105,9 +2311,77 @@ export function build_port_tc_plan(sec) {
 	return {
 		device: dev,
 		egress_mode: egress_mode,
-		root_cmd: root_cmd,
+		shaper_kbps: shaper_kbps,
+		shaper_burst: shaper_burst,
+		strict_bands: strict_bands,
+		quanta: quanta,
+		tbf_cmd: tbf_cmd,
+		tbf_change_cmd: tbf_change_cmd,
+		ets_cmd: ets_cmd,
+		egress_cmds: egress_cmds,
+		root_cmd: length(egress_cmds) > 0 ? egress_cmds[0] : null,
 		ingress_enable: ingress_enable,
 		ingress_cmds: ingress_cmds
+	};
+};
+
+/**
+ * Compare live `tc qdisc show` state against a planned port tc config so the
+ * applier can skip no-ops and use zero-drop `tc qdisc change` when only TBF
+ * rate/burst changed while keeping child 8-VoQ ETS intact.
+ */
+export function match_port_tc_live(qdisc_out, plan) {
+	let live = parse_tc_qdisc(qdisc_out);
+	let want_tbf = (plan != null && (plan.shaper_kbps || 0) > 0);
+	let want_ets = (plan != null && (plan.egress_mode == 'ets' || plan.egress_mode == 'sp'));
+
+	let tbf_root_present = (live.has_tbf && live.tbf_is_root && live.tbf_handle == '1:');
+	let expect_rate = (want_tbf && plan.shaper_kbps >= 1000000)
+		? (int(plan.shaper_kbps / 1000) * 1000)
+		: (plan ? plan.shaper_kbps : 0);
+	let tbf_ok = !want_tbf ? !live.has_tbf : (
+		tbf_root_present &&
+		live.rate_kbps != null &&
+		(live.rate_kbps >= expect_rate - 1 && live.rate_kbps <= expect_rate + 1) &&
+		live.burst_bytes != null &&
+		(live.burst_bytes >= plan.shaper_burst - 1024 && live.burst_bytes <= plan.shaper_burst + 1024)
+	);
+
+	let ets_ok = false;
+	if (!want_ets) {
+		ets_ok = (!live.has_ets && !live.has_mqprio);
+	} else {
+		let expect_parent = want_tbf ? '1:1' : 'root';
+		let expect_handle = want_tbf ? '10:' : '1:';
+		let q_match = (length(live.quanta) == length(plan.quanta || []));
+		if (q_match) {
+			for (let i = 0; i < length(live.quanta); i++) {
+				if (live.quanta[i] != plan.quanta[i]) {
+					q_match = false;
+					break;
+				}
+			}
+		}
+		ets_ok = (
+			live.has_ets &&
+			live.ets_parent == expect_parent &&
+			live.ets_handle == expect_handle &&
+			live.bands == VOQ_COUNT &&
+			live.strict == (plan.strict_bands || 0) &&
+			q_match &&
+			live.priomap == ETS_PRIOMAP_STR
+		);
+	}
+
+	return {
+		live,
+		want_tbf,
+		want_ets,
+		tbf_root_present,
+		tbf_ok,
+		ets_ok,
+		full_match: tbf_ok && ets_ok,
+		can_hot_change_tbf: want_tbf && tbf_root_present && !tbf_ok
 	};
 };
 

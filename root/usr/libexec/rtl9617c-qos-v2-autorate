@@ -72,6 +72,15 @@ function find_pe_fq_rate_path() {
 	return null;
 }
 
+function read_qdisc_show(tc, dev) {
+	let p = popen(`${tc} qdisc show dev ${dev} 2>/dev/null`, 'r');
+	if (!p)
+		return '';
+	let out = p.read('all') || '';
+	p.close();
+	return out;
+}
+
 function apply_rate_kbps(cfg, rate_kbps) {
 	let mode = cfg.target_mode;
 	if (mode == 'auto' || mode == 'pe_fq') {
@@ -88,8 +97,33 @@ function apply_rate_kbps(cfg, rate_kbps) {
 	if (mode == 'auto' || mode == 'tc_tbf') {
 		let tc = access('/usr/libexec/tc-tiny', 'x') ? '/usr/libexec/tc-tiny' : '/usr/sbin/tc';
 		if (access(tc, 'x') && access(`/sys/class/net/${cfg.wan_dev}`, 'r')) {
-			system([tc, 'qdisc', 'replace', 'dev', cfg.wan_dev, 'root', 'tbf',
-				'rate', `${rate_kbps}kbit`, 'burst', '65536', 'latency', '40ms']);
+			let live = qos.parse_tc_qdisc(read_qdisc_show(tc, cfg.wan_dev));
+			if (live.has_tbf && live.tbf_is_root && live.tbf_handle) {
+				/* Preserve child 10: ets 8-VoQ scheduler when adapting TBF rate */
+				system([tc, 'qdisc', 'change', 'dev', cfg.wan_dev, 'root', 'handle', live.tbf_handle, 'tbf',
+					'rate', `${rate_kbps}kbit`, 'burst', '65536', 'latency', '40ms']);
+			} else {
+				let saved_ets = (live.has_ets && live.ets_parent == 'root' && live.bands == 8) ? live : null;
+				system([tc, 'qdisc', 'replace', 'dev', cfg.wan_dev, 'root', 'handle', '1:', 'tbf',
+					'rate', `${rate_kbps}kbit`, 'burst', '65536', 'latency', '40ms']);
+				if (saved_ets) {
+					let ets_cmd = [tc, 'qdisc', 'replace', 'dev', cfg.wan_dev, 'parent', '1:1', 'handle', '10:',
+						'ets', 'bands', '8', 'strict', '' + saved_ets.strict];
+					if (length(saved_ets.quanta) > 0) {
+						push(ets_cmd, 'quanta');
+						for (let qv in saved_ets.quanta)
+							push(ets_cmd, '' + qv);
+					}
+					if (saved_ets.priomap) {
+						push(ets_cmd, 'priomap');
+						for (let p in split(saved_ets.priomap, /\s+/))
+							push(ets_cmd, p);
+					} else {
+						push(ets_cmd, 'priomap', '7', '6', '5', '4', '3', '2', '1', '0', '7', '6', '5', '4', '3', '2', '1', '0');
+					}
+					system(ets_cmd);
+				}
+			}
 			return 'tc_tbf:' + cfg.wan_dev;
 		}
 	}
