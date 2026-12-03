@@ -39,28 +39,28 @@
 
 ### 1. Smart Hardware SQM v2 Live Cockpit (First-Packet DPI + 8-VoQ Telemetry)
 <div align="center">
-  <img src="docs/images/qos-v2-cockpit.png" alt="Smart Hardware SQM v2 Live Cockpit" width="95%" />
+  <img src="docs/images/en/qos-v2-cockpit.png" alt="Smart Hardware SQM v2 Live Cockpit" width="95%" />
 </div>
 
 ### 2. Per-App & Domain Hardware Rate Limiting (L3TE POL2 · 0% Steady CPU)
 <div align="center">
-  <img src="docs/images/qos-v2-applimit.png" alt="Per-App & Domain Hardware Rate Limiting (L3TE POL2)" width="95%" />
+  <img src="docs/images/en/qos-v2-applimit.png" alt="Per-App & Domain Hardware Rate Limiting (L3TE POL2)" width="95%" />
 </div>
 
 ### 3. Silicon-Level Hardware Behavior Audit (64-Slot L3TE POL2 Donut & Telemetry)
 <div align="center">
-  <img src="docs/images/qos-v2-audit.png" alt="Hardware Behavior Audit Visualization" width="95%" />
+  <img src="docs/images/en/qos-v2-audit.png" alt="Hardware Behavior Audit Visualization" width="95%" />
 </div>
 
 ### 4. Hardware Offload & VPN Hardware Offload / Crypto Engine
 <table>
   <tr>
     <td width="50%">
-      <img src="docs/images/qos-offload.png" alt="Hardware Offload Dashboard" width="100%" />
+      <img src="docs/images/en/qos-offload.png" alt="Hardware Offload Dashboard" width="100%" />
       <p align="center"><sub>DMA LSO, page_pool zero-copy RX, 4-queue hardware RSS, IPTV multicast & L3PE tunnels</sub></p>
     </td>
     <td width="50%">
-      <img src="docs/images/qos-vpn.png" alt="VPN Hardware Offload & Crypto Engine" width="100%" />
+      <img src="docs/images/en/qos-vpn.png" alt="VPN Hardware Offload & Crypto Engine" width="100%" />
       <p align="center"><sub>L2TPv2/PPTP ASIC offload, 90500000.crypto 100–400 MHz scaling, kTLS & NIST self-test</sub></p>
     </td>
   </tr>
