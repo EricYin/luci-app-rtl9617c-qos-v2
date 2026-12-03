@@ -1,0 +1,124 @@
+<div align="center">
+
+# 🚀 luci-app-rtl9617c-qos-v2
+
+**Next-Generation Smart Hardware SQM v2 for Realtek RTL9617C (Taurus): First-Packet L7 DPI + 0% Steady-State CPU 8-VoQ ASIC Scheduling, POL2 App/Domain Rate Limiting & Hardware Behavior Audit**
+
+[简体中文](README.md) | **English**
+
+[![License: GPL-2.0](https://img.shields.io/badge/License-GPL--2.0-blue.svg)](LICENSE)
+[![Target: RTL9617C](https://img.shields.io/badge/Target-RTL9617C%20(Taurus)-brightgreen.svg)](https://github.com/crysister/rtl9617c-packages/blob/main/README_EN.md)
+[![Engine: kmod-rtl9617c-dpi + L3FE/L3TE](https://img.shields.io/badge/Engine-First--Packet%20DPI%20%2B%200%25%20CPU%20ASIC-blueviolet.svg)](#key-highlights)
+[![i18n: EN / 中文](https://img.shields.io/badge/i18n-English%20%7C%20%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-orange.svg)](#live-screenshots)
+
+*Best of both worlds: classify TLS SNI, QUIC v1/v2, HTTP Host, OpenAppFilter, and BitTorrent during the first-packet window, then immediately hand off to RTL9617C L3FE/L3TE hardware flow tables and 8-VoQ ASIC queues — saturating 2.5G broadband at 0% steady-state ARM CPU.*
+
+</div>
+
+---
+
+## ✨ Key Highlights
+
+- **🧠 `kmod-rtl9617c-dpi` First-Packet L7 DPI · 0% Steady-State CPU**:
+  - Uses a **Delay Gate** before `fw4` `@ft` hardware flow offloading (uses upper `ct->mark` bits only, preserving all lower 24 bits for OpenClash / policy routing without conflict).
+  - Extracts **TLS ClientHello SNI**, **QUIC v1/v2 HTTP/3 SNI**, **HTTP Host/URI**, native **OpenAppFilter (`custom_oaf.cfg`) byte-offset + port signatures**, and **BitTorrent / DHT / uTP** handshakes before handing the flow off to ASIC line-rate forwarding.
+  - Built-in **Elephant Flow** automatic demotion and **Game Queue PPS Guard** burst protection prevent bulk downloads or abusive UDP floods from starving esports traffic.
+- **🎛️ Live 8-VoQ Hardware Queue Telemetry & Zero-Reboot Weight Tuning**:
+  - Directly drives RTL9617C's 8 hardware priority queues (`Q7` Control → `Q6` Gaming/Voice/Pure ACK → `Q4` Streaming → `Q1` Elephant Bulk → `Q0` BT/P2P) with one-click presets (`Smart Default`, `Esports Ultra-Low`, `Media Priority`, `Fair All-Queue`) and Strict Priority tuning.
+  - Supports **Hardware Port Shaper (HW TBF) + 8-VoQ ETS Cascade Coexistence** (automatically detected via `/sys/kernel/debug/rtl9617c_te/shaper`, gracefully falling back with a clear notice on older kernels), paired with **Hardware WRED/ECN** and an **RTT Autorate** daemon.
+- **🎯 Per-App & Per-Domain L3TE POL2 Hardware Token Buckets**:
+  - Bind individual domains, domain lists, single apps, or multi-app combos directly to dedicated **L3TE POL2 hardware pools** (including one-click presets for video PCDN uplink capping, short video, cloud drives, and BT/P2P) — hot-rebinds existing long-lived flows without disconnecting and stacks orthogonally with per-device POL1 limits and Q0–Q7 priorities.
+- **📊 Silicon-Level Hardware Behavior Audit Studio**:
+  - Uses 64-slot L3TE POL2 hardware counters for **0% CPU true hardware byte/packet accounting**, featuring real-time throughput trends, hardware traffic breakdown donut, Host ↔ App Sankey flow, protocol timeline, and top SNI leaderboard. Auto-locks to RAM ring buffer on non-USB devices (zero flash wear) with optional USB retention on USB-equipped boards.
+- **⚡ Unified Silicon Offload, VPN Crypto Engine & Security Center**:
+  - Includes **Hardware Offload** (DMA LSO, `page_pool` zero-copy RX, 4-queue RSS/RFS, 802.3az EEE, IPTV hardware multicast, L3PE tunnels & NAT66), **VPN Hardware Offload & Crypto Engine** (L2TPv2/PPTP ASIC offload, `90500000.crypto` live 100–400 MHz frequency scaling, kTLS, NIST self-test & 1K–64K throughput benchmark), **Hardware DoS Protection**, and **Hardware Traffic Mirroring**.
+
+---
+
+## 🖼️ Live Screenshots
+
+### 1. Smart Hardware SQM v2 Live Cockpit (First-Packet DPI + 8-VoQ Telemetry)
+<div align="center">
+  <img src="docs/images/qos-v2-cockpit.png" alt="Smart Hardware SQM v2 Live Cockpit" width="95%" />
+</div>
+
+### 2. Per-App & Domain Hardware Rate Limiting (L3TE POL2 · 0% Steady CPU)
+<div align="center">
+  <img src="docs/images/qos-v2-applimit.png" alt="Per-App & Domain Hardware Rate Limiting (L3TE POL2)" width="95%" />
+</div>
+
+### 3. Silicon-Level Hardware Behavior Audit (64-Slot L3TE POL2 Donut & Telemetry)
+<div align="center">
+  <img src="docs/images/qos-v2-audit.png" alt="Hardware Behavior Audit Visualization" width="95%" />
+</div>
+
+### 4. Hardware Offload & VPN Hardware Offload / Crypto Engine
+<table>
+  <tr>
+    <td width="50%">
+      <img src="docs/images/qos-offload.png" alt="Hardware Offload Dashboard" width="100%" />
+      <p align="center"><sub>DMA LSO, page_pool zero-copy RX, 4-queue hardware RSS, IPTV multicast & L3PE tunnels</sub></p>
+    </td>
+    <td width="50%">
+      <img src="docs/images/qos-vpn.png" alt="VPN Hardware Offload & Crypto Engine" width="100%" />
+      <p align="center"><sub>L2TPv2/PPTP ASIC offload, 90500000.crypto 100–400 MHz scaling, kTLS & NIST self-test</sub></p>
+    </td>
+  </tr>
+</table>
+
+---
+
+## 🏗️ Dataplane Pipeline
+
+```mermaid
+flowchart LR
+    PKT["Initial Packet<br/>(Pre-Offload)"] --> DPI["kmod-rtl9617c-dpi<br/>TLS SNI / QUIC / HTTP / OAF / BT"]
+    DPI -->|"Upper ct->mark Bits<br/>(Lower 24-bit Preserved)"| NFT["fw4 nftables Classification<br/>CoS Q0-Q7 + POL1/POL2 Group"]
+    NFT -->|"Delay Gate Release<br/>flow add @ft"| ASIC["RTL9617C L3FE / L3TE ASIC<br/>0% Steady CPU Line-Rate Offload"]
+    ASIC --> POL1["POL1 Per-Device MAC Limiter<br/>(32 Independent Host Buckets)"]
+    ASIC --> POL2["POL2 App/Domain Limiter<br/>& 64-Slot Hardware Audit"]
+    ASIC --> VOQ["8-VoQ ETS Scheduler +<br/>HW TBF Port Shaper + WRED/ECN"]
+```
+
+---
+
+## 📦 Packages Included
+
+| Package | Description |
+| :--- | :--- |
+| **`kmod-rtl9617c-dpi`** | Out-of-tree first-packet L7 DPI, elephant flow detector, game PPS guard, and audit ring module (`rtl9617c-dpi.ko`) |
+| **`luci-app-rtl9617c-qos-v2`** | Smart Hardware SQM v2 LuCI app, UCI orchestrator, RTT Autorate daemon, and full Offload / VPN / DoS / Mirror / Audit suite (`CONFLICTS` with v1) |
+| **`luci-i18n-rtl9617c-qos-v2-zh-cn`** | Complete Simplified Chinese translation package |
+
+---
+
+## 🚀 Installation & Build
+
+> [!IMPORTANT]
+> **Required Main Tree**: To build **OpenWrt**, you **must** use [**lyq1996/rtl9617c-openwrt**](https://github.com/lyq1996/rtl9617c-openwrt) (`refactor` branch). To build **ImmortalWrt**, use [**crysister/rtl9617c-immortalwrt**](https://github.com/crysister/rtl9617c-immortalwrt). Both trees include the RTL9617C SoC kernel drivers and pre-configure `rtl9617c-packages` (vanilla upstream OpenWrt does not yet include the `rtl9617c` target).
+
+```text
+src-git rtl9617c https://github.com/crysister/rtl9617c-packages.git
+```
+
+```sh
+./scripts/feeds update rtl9617c
+./scripts/feeds install -a -p rtl9617c
+```
+
+Select `LuCI → Applications → luci-app-rtl9617c-qos-v2` in `make menuconfig` (automatically pulls `kmod-rtl9617c-dpi` and required `tc`/`kmod-sched-*` dependencies). Mutually exclusive with [luci-app-rtl9617c-qos](https://github.com/crysister/luci-app-rtl9617c-qos/blob/main/README_EN.md) (v1).
+
+---
+
+## 🔗 Related Repositories
+
+- 📦 Unified Package Feed: [crysister/rtl9617c-packages](https://github.com/crysister/rtl9617c-packages/blob/main/README_EN.md)
+- 🪶 Classic Lightweight QoS v1: [crysister/luci-app-rtl9617c-qos](https://github.com/crysister/luci-app-rtl9617c-qos/blob/main/README_EN.md)
+- ⚙️ PE Coprocessor Dashboard: [crysister/luci-app-rtl9617c-pe](https://github.com/crysister/luci-app-rtl9617c-pe/blob/main/README_EN.md)
+- 🌐 PON Management UI: [crysister/luci-app-rtl9617c-pon](https://github.com/crysister/luci-app-rtl9617c-pon/blob/main/README_EN.md)
+
+---
+
+## 📄 License
+
+Licensed under the **GNU General Public License v2.0 (GPL-2.0)** — see [LICENSE](LICENSE) for full details.

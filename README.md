@@ -4,6 +4,8 @@
 
 **Realtek RTL9617C (Taurus) 下一代智能硬件流控 v2：首包七层 DPI + 稳态 0% CPU 芯片级 8 队列 SQM、POL2 应用限速与硬件行为审计**
 
+**简体中文** | [English](README_EN.md)
+
 [![License: GPL-2.0](https://img.shields.io/badge/License-GPL--2.0-blue.svg)](LICENSE)
 [![Target: RTL9617C](https://img.shields.io/badge/Target-RTL9617C%20(Taurus)-brightgreen.svg)](https://github.com/crysister/rtl9617c-packages)
 [![Engine: kmod-rtl9617c-dpi + L3FE/L3TE](https://img.shields.io/badge/Engine-First--Packet%20DPI%20%2B%200%25%20CPU%20ASIC-blueviolet.svg)](#核心卖点)
