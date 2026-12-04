@@ -172,10 +172,14 @@ function renderLiveOffload(container, data) {
 					E('p', { class: 'rq-note' }, [eeeSummary])
 				]),
 			q.card(_('IPTV Hardware Multicast Replication'),
-				txOffload.mcast_hw ? q.badge(_('Enabled'), 'good') : q.badge(_('Not enabled'), ''),
+				txOffload.mcast_hw
+					? q.badge(_('Enabled'), 'good')
+					: (txOffload.wan_mcast_drop ? q.badge(_('WAN Multicast Dropped (HW)'), 'good') : q.badge(_('Not enabled'), '')),
 				[
 					E('div', { class: 'rq-kpi' }, [
-						txOffload.mcast_hw ? _('MDB Auto-Synced to Hardware') : _('Bridge Software Forwarding')
+						txOffload.mcast_hw
+							? _('MDB Auto-Synced to Hardware')
+							: (txOffload.wan_mcast_drop ? _('Unused WAN IPTV Multicast Dropped in L3FE') : _('Bridge Software Forwarding'))
 					]),
 					E('p', { class: 'rq-note' }, [
 						_('Requires IGMP Snooping enabled in:'), ' ',
@@ -288,6 +292,12 @@ return view.extend({
 
 		o = sg.taboption('offload', form.Flag, 'mcast_hw', _('Enable IPTV Hardware Multicast Replication'),
 			_('Automatically programs IGMP Snooping bridge multicast subscriptions (MDB) into the ASIC MCE and ARB MC FIB hardware tables.'));
+		o.default = '0';
+		o.rmempty = false;
+
+		o = sg.taboption('offload', form.Flag, 'wan_mcast_drop', _('Drop Unused WAN IPTV Multicast in Hardware (L3FE CLS)'),
+			_('Installs a hardware L3FE TCAM drop rule on WAN for IPv4 UDP multicast (224.0.0.0/4) when IPTV is not in use, preventing OLT broadcast IPTV streams from waking the CPU. Disable when watching IPTV.'));
+		o.depends('mcast_hw', '0');
 		o.default = '0';
 		o.rmempty = false;
 

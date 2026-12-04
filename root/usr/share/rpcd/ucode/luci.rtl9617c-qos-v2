@@ -586,6 +586,11 @@ function read_tx_offload() {
 	for (let k in ['tx_csum', 'tso', 'tso_v6', 'tx_sg', 'tx_multivp', 'rx_zerocopy', 'rx_queues', 'rx_rss', 'mcast_hw', 'napt6', 'dual_hdr', 'vpn_offload', 'clear_on_free'])
 		available[k] = !!access(base + k, 'r');
 
+	let cls_cands = glob('/sys/kernel/debug/*.ethernet/cls');
+	let cls_path = length(cls_cands) ? cls_cands[0] : '/sys/kernel/debug/4f4300000.ethernet/cls';
+	let cls_mcast = qos.parse_fe_cls_wan_mcast_drop(readfile(cls_path));
+	available.wan_mcast_drop = cls_mcast.available;
+
 	return {
 		available,
 		tx_csum: trim(readfile(base + 'tx_csum') || '') == 'Y',
@@ -597,6 +602,7 @@ function read_tx_offload() {
 		rx_queues: +(trim(readfile(base + 'rx_queues') || '1') || 1),
 		rx_rss: trim(readfile(base + 'rx_rss') || '') == 'Y',
 		mcast_hw: trim(readfile(base + 'mcast_hw') || '') == 'Y',
+		wan_mcast_drop: cls_mcast.active,
 		napt6: trim(readfile(base + 'napt6') || '') == 'Y',
 		dual_hdr: trim(readfile(base + 'dual_hdr') || '') == 'Y',
 		vpn_offload: trim(readfile(base + 'vpn_offload') || '') == 'Y',

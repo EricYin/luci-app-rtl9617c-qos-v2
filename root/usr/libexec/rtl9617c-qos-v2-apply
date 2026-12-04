@@ -284,8 +284,10 @@ function apply_fw4_dpi_gate(want_gate) {
 	if (fwd == '')
 		return 0;
 
+	let acct_on = trim(readfile('/proc/sys/net/netfilter/nf_conntrack_acct') || '') == '1';
 	let handle = null;
 	let has_gate = false;
+	let has_min_pkts = false;
 	for (let line in split(fwd, '\n')) {
 		if (index(line, 'flow add @ft') < 0)
 			continue;
@@ -293,17 +295,21 @@ function apply_fw4_dpi_gate(want_gate) {
 		if (hm != null) {
 			handle = hm[1];
 			has_gate = (index(line, '0x80000000') >= 0);
+			has_min_pkts = (index(line, 'ct packets >= 4') >= 0);
 			break;
 		}
 	}
 	if (handle == null)
 		return 0;
 
-	if (want_gate && !has_gate) {
-		let rc = system([nft, 'replace', 'rule', 'inet', 'fw4', 'forward', 'handle', handle,
+	if (want_gate && (!has_gate || (acct_on && !has_min_pkts))) {
+		let argv = [nft, 'replace', 'rule', 'inet', 'fw4', 'forward', 'handle', handle,
 			'meta', 'l4proto', '{', 'tcp,', 'udp', '}',
-			'ct', 'mark', 'and', '0x80000000', '==', '0x80000000',
-			'flow', 'add', '@ft', 'comment', '"rtl9617c-qos-v2:dpi-gate"']);
+			'ct', 'mark', 'and', '0x80000000', '==', '0x80000000'];
+		if (acct_on)
+			push(argv, 'ct', 'packets', '>=', '4');
+		push(argv, 'flow', 'add', '@ft', 'comment', '"rtl9617c-qos-v2:dpi-gate"');
+		let rc = system(argv);
 		if (rc != 0)
 			log_warn('failed to arm fw4 DPI flow-offload gate (keeping default immediate offload)');
 	} else if (!want_gate && has_gate) {
@@ -462,6 +468,49 @@ function apply_tx_offload(enabled, global_sec) {
 	return errors;
 }
 
+function apply_wan_mcast_drop(enabled, global_sec) {
+	global_sec = global_sec || {};
+	let candidates = glob('/sys/kernel/debug/*.ethernet/cls');
+	let path = length(candidates) ? candidates[0] : '/sys/kernel/debug/4f4300000.ethernet/cls';
+	let cur_txt = readfile(path);
+	if (cur_txt == null && !getenv('RTL9617C_DRY_RUN'))
+		return 0;
+	let st = qos.parse_fe_cls_wan_mcast_drop(cur_txt);
+	let want_drop = enabled &&
+		qos.is_truthy(global_sec.wan_mcast_drop ?? '0') &&
+		!qos.is_truthy(global_sec.mcast_hw ?? '0');
+	let slot = qos.WAN_MCAST_DROP_CLS_SLOT;
+
+	if (want_drop && !st.active) {
+		if (st.slot_busy) {
+			log_warn(`L3FE CLS wan slot ${slot} busy; skipping wan_mcast_drop`);
+			return 0;
+		}
+		let cmd = `add profile=wan slot=${slot} dst=224.0.0.0/4 proto=udp action=drop`;
+		if (getenv('RTL9617C_DRY_RUN')) {
+			print(`CLS: ${cmd}\n`);
+			return 0;
+		}
+		let res = write_file_cmd(path, cmd);
+		if (!res.ok) {
+			log_warn(res.error);
+			return 1;
+		}
+	} else if (!want_drop && st.active) {
+		let cmd = `del wan ${slot}`;
+		if (getenv('RTL9617C_DRY_RUN')) {
+			print(`CLS: ${cmd}\n`);
+			return 0;
+		}
+		let res = write_file_cmd(path, cmd);
+		if (!res.ok) {
+			log_warn(res.error);
+			return 1;
+		}
+	}
+	return 0;
+}
+
 function apply_dnsmasq_nftset(dnsmasq_conf) {
 	if (getenv('RTL9617C_DRY_RUN'))
 		return 0;
@@ -518,7 +567,10 @@ function apply_nftables(enabled, classify_sections, global_sec, app_sections, dp
 		catalog = qos.load_app_catalog();
 	let audit_en = qos.is_truthy((audit_sec || {}).enabled ?? '1');
 	let has_lim = has_enabled_app_limits(enabled, app_limits);
-	let gen = qos.build_nft_rules_v2(enabled, classify_sections, global_sec, app_sections, catalog, dpi_sec, console_sections, audit_en || has_lim);
+	let dpi_en = enabled && qos.is_truthy((dpi_sec || {}).enabled ?? '1');
+	let dpi_kmod_ok = access(qos.dpi_proc_file('config'), 'w') == true;
+	let skip_dom_nftset = dpi_en && dpi_kmod_ok && !qos.is_truthy((dpi_sec || {}).dnsmasq_nftset ?? '0');
+	let gen = qos.build_nft_rules_v2(enabled, classify_sections, global_sec, app_sections, catalog, dpi_sec, console_sections, audit_en || has_lim, skip_dom_nftset);
 	for (let w in gen.warnings)
 		log_warn(w);
 
@@ -731,6 +783,7 @@ if (mode == 'apply') {
 	rc += apply_policers_and_wred(cfg.enabled, cfg.global_sec, cfg.flow_policers, cfg.group_policers);
 	rc += apply_mirror(cfg.enabled, cfg.global_sec);
 	rc += apply_tx_offload(cfg.enabled, cfg.global_sec);
+	rc += apply_wan_mcast_drop(cfg.enabled, cfg.global_sec);
 	rc += apply_nftables(cfg.enabled, cfg.classifies, cfg.global_sec, cfg.app_rules, cfg.dpi_sec, cfg.audit_sec, cfg.consoles, shared_catalog, cfg.app_limits);
 	rc += apply_ports(cfg.enabled, cfg.ports, null);
 } else if (mode == 'nft-only') {
@@ -761,6 +814,7 @@ if (mode == 'apply') {
 	rc += apply_policers_and_wred(false, {}, [], []);
 	rc += apply_mirror(false, {});
 	rc += apply_tx_offload(false, cfg.global_sec);
+	rc += apply_wan_mcast_drop(false, cfg.global_sec);
 	rc += apply_nftables(false, [], {}, [], {}, { enabled: '0' }, [], null, []);
 	rc += apply_ports(false, [], null);
 } else if (mode == 'iface') {

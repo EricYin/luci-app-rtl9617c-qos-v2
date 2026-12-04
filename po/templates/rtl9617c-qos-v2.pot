@@ -4008,3 +4008,15 @@ msgstr ""
 
 msgid "Current kernel does not expose /sys/kernel/debug/rtl9617c_te/shaper. Single-qdisc 8-VoQ ETS/SP continues working normally in hardware; hardware port shaper + 8-VoQ cascade offload requires updating the RTL9617C kernel driver."
 msgstr ""
+
+msgid "WAN Multicast Dropped (HW)"
+msgstr ""
+
+msgid "Unused WAN IPTV Multicast Dropped in L3FE"
+msgstr ""
+
+msgid "Drop Unused WAN IPTV Multicast in Hardware (L3FE CLS)"
+msgstr ""
+
+msgid "Installs a hardware L3FE TCAM drop rule on WAN for IPv4 UDP multicast (224.0.0.0/4) when IPTV is not in use, preventing OLT broadcast IPTV streams from waking the CPU. Disable when watching IPTV."
+msgstr ""

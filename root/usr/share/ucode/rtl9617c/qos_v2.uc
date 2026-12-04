@@ -1276,7 +1276,7 @@ function build_single_nft_stmt_v2(fam, l4proto, src_ip, dst_ip, sport, dport, ds
  *   8. Small-Packet Interactive Priority
  *   9. Baseline Default CoS
  */
-export function build_nft_rules_v2(enabled, classify_sections, global_sec, app_sections, catalog, dpi_sec, console_sections, keep_sni_window) {
+export function build_nft_rules_v2(enabled, classify_sections, global_sec, app_sections, catalog, dpi_sec, console_sections, keep_sni_window, skip_dom_nftset) {
 	let warnings = [];
 	let stmts = [];
 	let seen = {};
@@ -1430,10 +1430,13 @@ export function build_nft_rules_v2(enabled, classify_sections, global_sec, app_s
 	/* 5. App Signature Catalog (dnsmasq nftsets + port rules) */
 	let wait_for_sni = !!keep_sni_window ||
 		(hw.is_truthy(dpi_sec.enabled ?? '1') && hw.is_truthy(dpi_sec.delay_offload ?? '1'));
+	let no_dom_nftset = !!skip_dom_nftset;
 	let app_plan = hw.build_app_plan(enabled, app_sections, catalog);
 	for (let w in app_plan.warnings)
 		push(warnings, w);
 	for (let s in app_plan.rule_stmts) {
+		if (no_dom_nftset && index(s, '__app_dom_c') >= 0)
+			continue;
 		let s2 = replace(s, 'rtl9617c-qos:', 'rtl9617c-qos-v2:');
 		s2 = replace(s2, 'rtl9617c_qos_app_', 'rtl9617c_qos_v2_app_');
 		/*
@@ -1483,26 +1486,51 @@ export function build_nft_rules_v2(enabled, classify_sections, global_sec, app_s
 		push(stmts, `\t\tcounter meta priority set 0:${def_cos} return comment "rtl9617c-qos-v2:__default"`);
 
 	let body = ['# Managed by luci-app-rtl9617c-qos-v2 — do not edit manually'];
-	for (let sb in app_plan.sets_nft)
-		push(body, replace(sb, 'rtl9617c_qos_app_', 'rtl9617c_qos_v2_app_'));
+	if (!no_dom_nftset) {
+		for (let sb in app_plan.sets_nft)
+			push(body, replace(sb, 'rtl9617c_qos_app_', 'rtl9617c_qos_v2_app_'));
+	}
 	push(body, 'chain rtl9617c_qos_v2_mangle {');
 	push(body, '\ttype filter hook forward priority mangle + 5; policy accept;');
 	push(body, join('\n', stmts));
 	push(body, '}');
 	push(body, '');
 
-	let dnsmasq_v2 = replace(app_plan.dnsmasq_conf || '', 'rtl9617c_qos_app_', 'rtl9617c_qos_v2_app_');
-	dnsmasq_v2 = replace(dnsmasq_v2, 'luci-app-rtl9617c-qos', 'luci-app-rtl9617c-qos-v2');
+	let dnsmasq_v2 = '';
+	if (!no_dom_nftset) {
+		dnsmasq_v2 = replace(app_plan.dnsmasq_conf || '', 'rtl9617c_qos_app_', 'rtl9617c_qos_v2_app_');
+		dnsmasq_v2 = replace(dnsmasq_v2, 'luci-app-rtl9617c-qos', 'luci-app-rtl9617c-qos-v2');
+	}
 
 	return {
 		content: join('\n', body),
 		rule_count: length(stmts),
 		warnings,
 		dnsmasq_conf: dnsmasq_v2,
-		active_cos_sets: app_plan.active_cos_sets,
+		active_cos_sets: no_dom_nftset ? [] : app_plan.active_cos_sets,
 		app_domain_count: app_plan.domain_count,
 		app_port_count: app_plan.port_count
 	};
+};
+
+export const WAN_MCAST_DROP_CLS_SLOT = 111;
+
+export function parse_fe_cls_wan_mcast_drop(text) {
+	if (text == null || text == '')
+		return { available: false, active: false, slot_busy: false };
+	let active = false;
+	let slot_busy = false;
+	let slot_tok = `slot=${WAN_MCAST_DROP_CLS_SLOT}`;
+	for (let line in split(text, '\n')) {
+		if (index(line, 'profile=wan') < 0 || index(line, slot_tok) < 0)
+			continue;
+		slot_busy = true;
+		if (index(line, 'dst=224.0.0.0/4') >= 0 &&
+		    index(line, 'proto=17') >= 0 &&
+		    index(line, 'action=drop') >= 0)
+			active = true;
+	}
+	return { available: true, active, slot_busy };
 };
 
 export function parse_dpi_status(text) {

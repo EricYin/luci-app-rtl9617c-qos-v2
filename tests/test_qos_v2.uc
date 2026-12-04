@@ -761,5 +761,36 @@ let pq_sp = q.parse_tc_qdisc(tc_25g_live);
 assert_eq('pq_25g_mode', pq_sp.mode, 'tbf+sp');
 assert_eq('match_25g_full', q.match_port_tc_live(tc_25g_live, p_25g).full_match, true);
 
+/* 15. Skip dnsmasq nftset when kmod-rtl9617c-dpi is active (avoids libnftables cache dump) */
+let nft_nodns = q.build_nft_rules_v2(
+	true, [], { enabled: '1' },
+	[{ '.name': 'vl', enabled: '1', match_type: 'category', category: 'video_live', cos: '4' }],
+	ayt_cat, { enabled: '1', delay_offload: '1' }, [], true, true
+);
+assert_eq('nft_nodns_conf_empty', nft_nodns.dnsmasq_conf, '');
+assert_eq('nft_nodns_sets_empty', length(nft_nodns.active_cos_sets), 0);
+assert_true('nft_nodns_no_dom_rule', index(nft_nodns.content, '__app_dom_c4') < 0);
+assert_true('nft_nodns_keeps_port_rule', index(nft_nodns.content, '17788') >= 0);
+
+/* 16. L3FE CLS unused WAN IPTV multicast drop parser */
+let cls_empty = q.parse_fe_cls_wan_mcast_drop('wan_rows=0/112 lan_rows=0/112 reserved_tunnel_rows=0..15,128..143\n');
+assert_eq('cls_empty_avail', cls_empty.available, true);
+assert_eq('cls_empty_active', cls_empty.active, false);
+assert_eq('cls_empty_busy', cls_empty.slot_busy, false);
+
+let cls_on = q.parse_fe_cls_wan_mcast_drop(join('\n', [
+	'wan_rows=1/112 lan_rows=0/112 reserved_tunnel_rows=0..15,128..143',
+	'rule profile=wan slot=111 hw_row=127 type=v4 pri=1 rslt=1 dst=224.0.0.0/4 proto=17 action=drop'
+]));
+assert_eq('cls_on_active', cls_on.active, true);
+assert_eq('cls_on_busy', cls_on.slot_busy, true);
+
+let cls_other = q.parse_fe_cls_wan_mcast_drop(join('\n', [
+	'wan_rows=1/112 lan_rows=0/112 reserved_tunnel_rows=0..15,128..143',
+	'rule profile=wan slot=111 hw_row=127 type=v4 pri=1 rslt=1 dst=10.0.0.0/8 proto=6 action=drop'
+]));
+assert_eq('cls_other_not_active', cls_other.active, false);
+assert_eq('cls_other_busy', cls_other.slot_busy, true);
+
 print(`test_qos_v2: ${passed} passed, ${failed} failed\n`);
 exit(failed > 0 ? 1 : 0);

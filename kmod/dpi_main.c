@@ -644,8 +644,8 @@ static unsigned int dpi_forward_hook(void *priv, struct sk_buff *skb,
 	enum ip_conntrack_info ctinfo;
 	struct nf_conn *ct;
 	const struct nf_conntrack_tuple *ot;
-	u32 mark = 0, khash, total_pkts, eleph_bytes, pps_lim;
-	u64 total_bytes;
+	u32 mark = 0, khash, total_pkts, ct_pkts, eleph_bytes, pps_lim;
+	u64 total_bytes, ct_bytes;
 	u8 proto = 0;
 	u16 sport = 0, dport = 0, max_pkts, eleph_max_pkts;
 	size_t pay_len = 0;
@@ -698,7 +698,12 @@ static unsigned int dpi_forward_hook(void *priv, struct sk_buff *skb,
 		return NF_ACCEPT;
 	}
 
-	atomic64_inc(&dpi_st.pkts_inspected);
+	max_pkts = READ_ONCE(dpi_cfg.dpi_max_pkts);
+	eleph_bytes = qos_enabled ? READ_ONCE(dpi_cfg.elephant_bytes) : 0;
+	eleph_max_pkts = READ_ONCE(dpi_cfg.elephant_max_pkts);
+	pps_lim = qos_enabled ? READ_ONCE(dpi_cfg.pps_guard_pps) : 0;
+	ct_pkts = dpi_ct_total_pkts(ct, 0);
+	ct_bytes = dpi_ct_total_bytes(ct, 0);
 
 	/* Canonical 5-tuple from conntrack ORIGINAL direction */
 	memset(&key, 0, sizeof(key));
@@ -716,41 +721,55 @@ static unsigned int dpi_forward_hook(void *priv, struct sk_buff *skb,
 	} else {
 		return NF_ACCEPT;
 	}
-	khash = dpi_tuple_hash(&key);
-	pkt_has_mac = dpi_extract_lan_mac(skb, state->in, pkt_mac);
 
-	/* Inspect payload within the initial window */
-	scratch = this_cpu_ptr(dpi_scratch_buf);
-	quic_buf = this_cpu_ptr(dpi_quic_buf);
 	memset(&res, 0, sizeof(res));
 
 	rcu_read_lock();
 	rs = rcu_dereference(dpi_active_rs);
 	is_exempt = (mark & DPI_MARK_EXEMPT) || dpi_is_exempt_rcu(rs, &key);
 
-	if (dpi_extract_l4_payload(skb, &proto, &sport, &dport, scratch, &pay_len) &&
-	    pay_len > 0) {
-		if (audit_enabled && READ_ONCE(dpi_cfg.audit_dns) &&
-		    proto == IPPROTO_UDP && dport == 53) {
-			char qname[DPI_HOST_LEN];
+	/*
+	 * Fast-path past the initial L7 handshake window:
+	 *  - Never re-extract or re-inspect payload bytes after dpi_max_pkts.
+	 *  - While waiting for elephant_bytes on raw/unidentified bulk flows,
+	 *    avoid taking dpi_flow_lock on every intermediate packet.
+	 */
+	if (ct_pkts > max_pkts) {
+		rcu_read_unlock();
+		if (!is_exempt && eleph_bytes > 0 &&
+		    ct_pkts < eleph_max_pkts && ct_bytes < eleph_bytes &&
+		    ct_bytes >= (u64)ct_pkts * 512ULL)
+			return NF_ACCEPT;
+	} else {
+		atomic64_inc(&dpi_st.pkts_inspected);
+		scratch = this_cpu_ptr(dpi_scratch_buf);
+		quic_buf = this_cpu_ptr(dpi_quic_buf);
 
-			if (dpi_extract_dns_qname(scratch, pay_len, qname, sizeof(qname)) > 0 &&
-			    dpi_dns_should_emit(&key, qname))
-				dpi_audit_emit(&key, pkt_mac, pkt_has_mac, 7,
-					       DPI_SRC_AUDIT_DNS, 0, 0, qname, skb->len);
+		if (dpi_extract_l4_payload(skb, &proto, &sport, &dport, scratch, &pay_len) &&
+		    pay_len > 0) {
+			if (audit_enabled && READ_ONCE(dpi_cfg.audit_dns) &&
+			    proto == IPPROTO_UDP && dport == 53) {
+				char qname[DPI_HOST_LEN];
+
+				if (dpi_extract_dns_qname(scratch, pay_len, qname, sizeof(qname)) > 0 &&
+				    dpi_dns_should_emit(&key, qname)) {
+					pkt_has_mac = dpi_extract_lan_mac(skb, state->in, pkt_mac);
+					dpi_audit_emit(&key, pkt_mac, pkt_has_mac, 7,
+						       DPI_SRC_AUDIT_DNS, 0, 0, qname, skb->len);
+				}
+			}
+			dpi_inspect_payload(rs, proto, sport, dport, scratch, pay_len,
+					    quic_buf, DPI_PAYLOAD_CAP,
+					    qos_enabled && READ_ONCE(dpi_cfg.anti_bt),
+					    READ_ONCE(dpi_cfg.bt_cos),
+					    READ_ONCE(dpi_cfg.audit_quic), &res);
 		}
-		dpi_inspect_payload(rs, proto, sport, dport, scratch, pay_len,
-				    quic_buf, DPI_PAYLOAD_CAP,
-				    qos_enabled && READ_ONCE(dpi_cfg.anti_bt),
-				    READ_ONCE(dpi_cfg.bt_cos),
-				    READ_ONCE(dpi_cfg.audit_quic), &res);
+		rcu_read_unlock();
 	}
-	rcu_read_unlock();
 
-	max_pkts = READ_ONCE(dpi_cfg.dpi_max_pkts);
-	eleph_bytes = qos_enabled ? READ_ONCE(dpi_cfg.elephant_bytes) : 0;
-	eleph_max_pkts = READ_ONCE(dpi_cfg.elephant_max_pkts);
-	pps_lim = qos_enabled ? READ_ONCE(dpi_cfg.pps_guard_pps) : 0;
+	khash = dpi_tuple_hash(&key);
+	if (!pkt_has_mac)
+		pkt_has_mac = dpi_extract_lan_mac(skb, state->in, pkt_mac);
 	emit_host[0] = '\0';
 
 	/* Update flow cache + compute PPS + decide classification/audit/offload release */
@@ -817,23 +836,22 @@ static unsigned int dpi_forward_hook(void *priv, struct sk_buff *skb,
 					fe->flags |= DPI_FFLAG_COS_VALID;
 				if (out_bt)
 					fe->flags |= DPI_FFLAG_BT;
-			} else if (audit_enabled && res.host[0] && !fe->audit_logged) {
+			} else if (res.host[0]) {
 				/*
-				 * Unmatched normal website/app with valid TLS/QUIC/HTTP host:
-				 * capture behavior audit event immediately and release to HW offload!
+				 * Unmatched normal website/CDN with valid TLS/QUIC/HTTP host:
+				 * capture behavior audit event immediately and release to HW offload
+				 * instead of holding normal web/streaming flows on CPU for 2 MB.
 				 */
 				out_src = (res.host_source == DPI_SRC_QUIC_SNI ||
 					   res.host_source == DPI_SRC_HTTP_HOST) ?
 					  res.host_source : DPI_SRC_AUDIT_SNI;
 				out_cos = 255;
 				out_grp = DPI_AUDIT_GRP_OTHER;
+				finalize_done = true;
 				fe->cos = 255;
 				fe->source = out_src;
 				fe->audit_grp = out_grp;
-				if (!qos_enabled) {
-					finalize_done = true;
-					fe->flags |= DPI_FFLAG_DONE;
-				}
+				fe->flags |= DPI_FFLAG_DONE;
 			} else if (!is_exempt && eleph_bytes > 0 &&
 				   total_bytes >= eleph_bytes) {
 				out_cos = READ_ONCE(dpi_cfg.elephant_cos);
@@ -878,6 +896,16 @@ static unsigned int dpi_forward_hook(void *priv, struct sk_buff *skb,
 				out_app = res.app_slot;
 				out_bt = res.is_bt;
 				finalize_done = true;
+			} else if (res.host[0]) {
+				finalize_done = true;
+			} else if (!is_exempt && eleph_bytes > 0 &&
+				   total_bytes >= eleph_bytes) {
+				out_cos = READ_ONCE(dpi_cfg.elephant_cos);
+				out_cos_valid = true;
+				out_src = DPI_SRC_ELEPHANT;
+				out_grp = DPI_AUDIT_GRP_ELEPHANT;
+				finalize_done = true;
+				atomic64_inc(&dpi_st.elephant_hits);
 			} else if (total_pkts >= max_pkts) {
 				finalize_done = true;
 			}

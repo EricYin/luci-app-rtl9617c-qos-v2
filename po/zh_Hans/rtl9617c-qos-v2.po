@@ -4466,3 +4466,15 @@ msgstr "检测到旧版内核："
 
 msgid "Current kernel does not expose /sys/kernel/debug/rtl9617c_te/shaper. Single-qdisc 8-VoQ ETS/SP continues working normally in hardware; hardware port shaper + 8-VoQ cascade offload requires updating the RTL9617C kernel driver."
 msgstr "当前内核未提供 /sys/kernel/debug/rtl9617c_te/shaper（旧版 ni_qos/pon 驱动）。单独 8-VoQ ETS/SP 硬件调度不受影响；硬件端口整形与 8-VoQ 级联并存需要更新 RTL9617C 内核驱动。"
+
+msgid "WAN Multicast Dropped (HW)"
+msgstr "WAN 组播已硬件丢弃"
+
+msgid "Unused WAN IPTV Multicast Dropped in L3FE"
+msgstr "未使用 WAN IPTV 组播已在 L3FE 硬件丢弃"
+
+msgid "Drop Unused WAN IPTV Multicast in Hardware (L3FE CLS)"
+msgstr "硬件丢弃未使用的 WAN IPTV 组播（L3FE CLS）"
+
+msgid "Installs a hardware L3FE TCAM drop rule on WAN for IPv4 UDP multicast (224.0.0.0/4) when IPTV is not in use, preventing OLT broadcast IPTV streams from waking the CPU. Disable when watching IPTV."
+msgstr "未观看 IPTV 时在 L3FE 硬件 TCAM 上直接丢弃 WAN 侧 IPv4 UDP 组播（224.0.0.0/4），防止 OLT 广播的 IPTV 流持续唤醒 CPU 软中断；需要看 IPTV 时关闭即可。"
