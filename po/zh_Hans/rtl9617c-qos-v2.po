@@ -3685,7 +3685,7 @@ msgid "App & Domain Limits ↗"
 msgstr "应用与域名限速 ↗"
 
 msgid "App & Domain Rate Limiting"
-msgstr "应用与域名限速"
+msgstr "应用限速与拉黑"
 
 msgid "App & domain hardware rate limits are paused while Master Smart SQM v2 is off. Enable it in Live SQM Cockpit or Per-Device Rate Limiting."
 msgstr "智能硬件 QoS v2 总开关当前已关闭，应用与域名硬件限速已暂停；请在「实时控制面板」或「按设备限速」中开启总开关。"
@@ -4478,3 +4478,153 @@ msgstr "硬件丢弃未使用的 WAN IPTV 组播（L3FE CLS）"
 
 msgid "Installs a hardware L3FE TCAM drop rule on WAN for IPv4 UDP multicast (224.0.0.0/4) when IPTV is not in use, preventing OLT broadcast IPTV streams from waking the CPU. Disable when watching IPTV."
 msgstr "未观看 IPTV 时在 L3FE 硬件 TCAM 上直接丢弃 WAN 侧 IPv4 UDP 组播（224.0.0.0/4），防止 OLT 广播的 IPTV 流持续唤醒 CPU 软中断；需要看 IPTV 时关闭即可。"
+
+msgid "Audit"
+msgstr "仅审计"
+
+msgid "Audit only (tracked for hardware POL2 traffic & logs without overriding VoQ priority)"
+msgstr "仅硬件行为审计与 POL2 流量统计，未覆盖 VoQ 队列优先级"
+
+msgid "Blocked"
+msgstr "已拉黑"
+
+msgid "Blocked by App / Domain Blacklist (dropped by kernel DPI)"
+msgstr "已被应用/域名黑名单拦截（内核 DPI 直接丢弃）"
+
+msgid "e.g., Block Douyin Mall, or Block Short Videos"
+msgstr "例如：拉黑抖音商城、屏蔽短视频应用"
+
+msgid "Hardware Rate Limit (POL2)"
+msgstr "硬件限速 (POL2)"
+
+msgid "Blacklist / Block App (DPI Drop)"
+msgstr "拉黑拦截 (DPI 丢弃)"
+
+msgid "Optional: add extra domains to block together with the selected apps"
+msgstr "可选：补充需要一并拉黑拦截的自定义域名"
+
+msgid "Selected Apps to Block (Multi-Select)"
+msgstr "已选要拉黑的应用（支持多选）"
+
+msgid "Failed to save rule"
+msgstr "保存规则失败"
+
+msgid "App/domain block rule activated in kernel DPI and existing sessions flushed."
+msgstr "应用/域名拉黑规则已在内核 DPI 生效，已自动切断匹配中的现有连接。"
+
+msgid "Save & Block Now"
+msgstr "保存并立即拉黑"
+
+msgid "Kernel DPI First-Packet Blocking: "
+msgstr "内核 DPI 首包拦截："
+
+msgid "Matched connections (TLS SNI, QUIC v1/v2 SNI, HTTP Host, port/byte signatures, or dynamic BT/Elephant) are dropped immediately in kernel DPI (DoH-proof), existing offloaded sessions are cut off on apply, and none of the 14 POL2 hardware rate-limit slots are consumed."
+msgstr "命中 TLS SNI、QUIC v1/v2 SNI、HTTP Host、端口/特征字节或动态 BT/大象流的连接将在内核 DPI 首包直接拦截丢弃（无视 DoH 加密 DNS），应用时自动刷新流表切断现有连接，且不占用 14 个 POL2 硬件限速槽位。"
+
+msgid "Policy Action"
+msgstr "策略动作"
+
+msgid "Edit App / Domain Block Rule"
+msgstr "编辑应用 / 域名拉黑规则"
+
+msgid "Block App / Domain (Blacklist)"
+msgstr "新增应用 / 域名拉黑（黑名单）"
+
+msgid "App & domain hardware rate limits and block rules are paused while Master Smart SQM v2 is off. Enable it in Live SQM Cockpit or Per-Device Rate Limiting."
+msgstr "智能硬件流控 v2 总开关关闭期间，应用/域名硬件限速与拉黑拦截规则会暂停生效。请在实时驾驶舱或单设备限速页开启总开关。"
+
+msgid "Kernel DPI Module Upgrade Needed: "
+msgstr "需要更新内核 DPI 模块："
+
+msgid "Active block rules require kmod-rtl9617c-dpi v2.2.0+. Please upgrade the package or firmware so DPI blocking takes effect."
+msgstr "拉黑拦截功能需要 kmod-rtl9617c-dpi v2.2.0 及以上版本，请升级内核模块或刷新固件以生效。"
+
+msgid "Active App Limits & Blacklist"
+msgstr "生效中的限速与拉黑规则"
+
+msgid "%d limited · %d blocked (%d total)"
+msgstr "%d 条限速 · %d 条拉黑（共 %d 条）"
+
+msgid "DPI rules: %d domains (%d blocked) · %d sigs (%d blocked) · QUIC SNI: %s"
+msgstr "DPI 规则：%d 域名（%d 条拉黑）· %d 特征（%d 条拉黑）· QUIC SNI：%s"
+
+msgid "Each custom rate-limit rule gets 1 dedicated bidirectional POL2 pool (UL + DL). Block rules, categories, and BT/Elephant do not consume these 14 slots."
+msgstr "每条自定义限速规则独占 1 个双向 POL2 硬件桶（上行 + 下行）；拉黑规则、应用分类和 BT/大象流不占用这 14 个槽位。"
+
+msgid "Cleared POL2 hardware traffic, drop, and DPI block counters."
+msgstr "已清零 POL2 硬件流量、限速丢包与 DPI 拉黑拦截计数。"
+
+msgid "Throttled Traffic & Blocked Drops"
+msgstr "限速实时流量与拦截统计"
+
+msgid "POL2 rate drops: %d pkts · DPI blocked: %d pkts (%s) · Offloaded POL2 flows: %d / %d"
+msgstr "POL2 限速丢弃：%d 包 · DPI 拉黑拦截：%d 包（%s）· 硬件绑定流：%d / %d"
+
+msgid "+ Block App / Domain"
+msgstr "+ 拉黑应用 / 域名"
+
+msgid "Quick Rate-Limit & Block Presets"
+msgstr "常用限速与拉黑快捷预设"
+
+msgid "Click any preset to pre-fill apps/domains, click \"+ Block App / Domain\" to blacklist any app or domain immediately, or click \"+ Add App / Domain Limit\" for custom speed caps."
+msgstr "点击快捷预设可自动填充规则，点击「+ 拉黑应用 / 域名」可一键拉黑任意应用或域名，或点击「+ 新增应用/域名限速」自定义速率上限。"
+
+msgid "DPI Block"
+msgstr "DPI 拦截"
+
+msgid "Group #%d blocked"
+msgstr "已拦截分组 #%d"
+
+msgid "No POL2 slot used"
+msgstr "不占 POL2 槽位"
+
+msgid "DPI blocked: %d pkts (%s)"
+msgstr "DPI 已拦截：%d 包（%s）"
+
+msgid "0 pkts blocked"
+msgstr "暂未触发拦截（0 包）"
+
+msgid "Remove block rule \"%s\" and restore traffic?"
+msgstr "确认删除拉黑规则「%s」并恢复访问吗？"
+
+msgid "Removed block rule \"%s\" and restored access."
+msgstr "已移除拉黑规则「%s」并恢复连接访问。"
+
+msgid "No app or domain rate-limit or block rules configured yet. Click \"+ Block App / Domain\" to blacklist an app, or pick a quick preset above."
+msgstr "暂未配置应用/域名限速或拉黑规则。点击上方「+ 拉黑应用 / 域名」可直接拉黑指定应用，或选用快捷预设配置限速。"
+
+msgid "App & Domain Rate-Limit & Blacklist Rules"
+msgstr "应用与域名限速 / 拉黑规则列表"
+
+msgid "Engine / Pool"
+msgstr "执行引擎 / 槽位"
+
+msgid "Upload Policy"
+msgstr "上行策略"
+
+msgid "Download Policy"
+msgstr "下行策略"
+
+msgid "How to Use (App & Domain Rate Limiting & Blacklist)"
+msgstr "使用说明（应用与域名硬件限速 / 拉黑拦截）"
+
+msgid "1. Hardware Rate Limit: Click a Quick Preset or \"+ Add App / Domain Limit\" to cap upload/download speed of any domain, single app, or multi-app combo directly in L3TE POL2 ASIC at 0% CPU."
+msgstr "1. 硬件限速：点击快捷预设或「+ 新增应用/域名限速」，即可对单个域名、单应用或多应用组合（如爱优腾）在 L3TE POL2 芯片级限速，稳态 0% CPU。"
+
+msgid "2. App / Domain Blacklist (Block): Click \"+ Block App / Domain\" (or switch Policy Action to Blacklist in the editor) to immediately block any app, custom domain, entire app category, or BT/P2P at the first packet via kernel DPI (DoH-proof, supports TLS & QUIC v1/v2 SNI, zero POL2 slots consumed)."
+msgstr "2. 应用 / 域名拉黑：点击「+ 拉黑应用 / 域名」（或在编辑弹窗中将策略动作切换为「拉黑拦截」），即可通过内核首包 DPI 直接拦截任意应用、自定义域名、整个应用分类或 BT/P2P（无视 DoH、支持 TLS 与 QUIC v1/v2 SNI，且不占用 14 个 POL2 槽位）。"
+
+msgid "3. Instant Effect & Reversibility: Enabling a block rule immediately flushes matching offloaded sessions to cut off active connections; toggling it off or deleting it restores access within seconds."
+msgstr "3. 即时生效与秒级恢复：启用拉黑时会自动刷新硬件流表切断既有连接；关闭开关或删除规则后秒级恢复访问，无 DNS 负缓存残留。"
+
+msgid "App & Domain Rate Limiting & Blacklist"
+msgstr "应用与域名限速 / 拉黑"
+
+msgid "Rate-limit any domain or app combo in the RTL9617C L3TE POL2 ASIC at 0% CPU, or blacklist/block unwanted apps, domains, categories, and BT/P2P directly in kernel first-packet DPI."
+msgstr "在 RTL9617C L3TE POL2 芯片级对任意域名或应用组合进行 0% CPU 硬件限速，或在内核首包 DPI 层一键拉黑屏蔽指定应用、域名、应用分类及 BT/P2P。"
+
+msgid "Block Apps (Blacklist)"
+msgstr "拉黑指定应用"
+
+msgid "Block BitTorrent / P2P"
+msgstr "拉黑 BT / P2P 流量"

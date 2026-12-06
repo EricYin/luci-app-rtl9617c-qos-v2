@@ -792,5 +792,91 @@ let cls_other = q.parse_fe_cls_wan_mcast_drop(join('\n', [
 assert_eq('cls_other_not_active', cls_other.active, false);
 assert_eq('cls_other_busy', cls_other.slot_busy, true);
 
+/* 17. App / Domain / Category / Dynamic Blacklist (action='block') */
+let blk_limits = [
+	{
+		'.name': 'cfg_blk_app',
+		enabled: '1',
+		action: 'block',
+		name: '拉黑爱奇艺',
+		match_type: 'apps',
+		app_ids: '04079',
+		domains: 'extra-block.example.com',
+		ul_kbps: '2000',
+		dl_kbps: '5000'
+	},
+	{
+		'.name': 'cfg_blk_dom',
+		enabled: '1',
+		action: 'block',
+		name: '拉黑测试域名',
+		match_type: 'domain',
+		domains: 'ads.example.net'
+	},
+	{
+		'.name': 'cfg_blk_bt',
+		enabled: '1',
+		action: 'block',
+		name: '拉黑BT',
+		match_type: 'dynamic',
+		dynamic_type: 'bt_dpi'
+	},
+	{
+		'.name': 'cfg_lim_yk',
+		enabled: '1',
+		action: 'limit',
+		name: '优酷限速',
+		match_type: 'apps',
+		app_ids: '04062',
+		ul_kbps: '2000',
+		dl_kbps: '0'
+	}
+];
+let blk_dpi = q.build_dpi_rules_payload(
+	true,
+	[{ enabled: '1', match_type: 'category', category: 'video_live', cos: '4' }],
+	ayt_cat,
+	oaf_sample,
+	[],
+	true,
+	{ enabled: '1', delay_offload: '1' },
+	blk_limits
+);
+/* Block rules do NOT consume any of the 14 custom POL2 slots (only cfg_lim_yk uses slot 11) */
+assert_eq('blk_custom_slots_only_limit', blk_dpi.audit_plan.custom_slots_used, 1);
+assert_eq('blk_has_blocks', blk_dpi.audit_plan.has_blocks, true);
+assert_eq('blk_block_bt', blk_dpi.audit_plan.block_bt, true);
+assert_eq('blk_rates_ignore_blocked', blk_dpi.audit_plan.rates['25'], null);
+assert_eq('blk_lim_yk_slot11', blk_dpi.audit_plan.limit_to_grp['cfg_lim_yk'], 11);
+assert_true('blk_emits_bgrp25', index(blk_dpi.payload, 'bgrp 25\n') >= 0);
+assert_true('blk_emits_bdom_iqiyi', index(blk_dpi.payload, 'bdom blk_cfg_blk_app 拉黑爱奇艺 iqiyi.com 0\n') >= 0);
+assert_true('blk_emits_bdom_extra', index(blk_dpi.payload, 'bdom blk_cfg_blk_app 拉黑爱奇艺 extra-block.example.com 0\n') >= 0);
+assert_true('blk_emits_bdom_custom', index(blk_dpi.payload, 'bdom blk_cfg_blk_dom 拉黑测试域名 ads.example.net 0\n') >= 0);
+assert_true('blk_emits_bsig_udp', index(blk_dpi.payload, 'bsig blk_cfg_blk_app 拉黑爱奇艺 17 17788 17788 0 0 - - 0\n') >= 0);
+/* Blocked domain must NOT be shadowed by lower-priority category dom rule */
+assert_true('blk_not_shadowed_by_cat', index(blk_dpi.payload, ' iqiyi.com 7\n') < 0);
+/* Non-blocked rate-limit rule still works alongside block rules */
+assert_true('blk_coexists_with_limit', index(blk_dpi.payload, 'dom 4 lim_cfg_lim_yk 优酷限速 youku.com 11\n') >= 0);
+
+/* Category block emits bgrp + bdom for category apps */
+let blk_cat_dpi = q.build_dpi_rules_payload(
+	true, [], ayt_cat, '', [], true, { enabled: '1' },
+	[{ '.name': 'cfg_blk_cat', enabled: '1', action: 'block', match_type: 'category', category: 'video_live' }]
+);
+assert_true('blk_cat_bgrp7', index(blk_cat_dpi.payload, 'bgrp 7\n') >= 0);
+assert_true('blk_cat_bdom_vqq', index(blk_cat_dpi.payload, 'bdom cat_04057 腾讯视频 v.qq.com 7\n') >= 0);
+
+/* 10-column parse_dpi_apps supports cos=-2 (Blocked) + blocked_pkts/blocked_bytes */
+let apps10 = q.parse_dpi_apps('1\tblk_cfg_blk_app\t拉黑爱奇艺\t-2\ttls_sni\t5\t2500\t0\t42\t38400\n');
+assert_eq('apps10_len', length(apps10), 1);
+assert_eq('apps10_cos_block', apps10[0].cos, -2);
+assert_eq('apps10_bpkts', apps10[0].blocked_pkts, 42);
+assert_eq('apps10_bbytes', apps10[0].blocked_bytes, 38400);
+
+let st_blk = q.parse_dpi_status('enabled=1\nblock_supported=1\nblocked_dom_rules=4\nblocked_pkts=99\nbgrp_pkts_25=12\nbgrp_bytes_25=9600\n');
+assert_eq('st_blk_supported', st_blk.block_supported, 1);
+assert_eq('st_blk_pkts', st_blk.blocked_pkts, 99);
+assert_eq('st_blk_bgrp25', st_blk.bgrp_pkts_25, 12);
+
 print(`test_qos_v2: ${passed} passed, ${failed} failed\n`);
 exit(failed > 0 ? 1 : 0);

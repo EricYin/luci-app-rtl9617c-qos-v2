@@ -4020,3 +4020,153 @@ msgstr ""
 
 msgid "Installs a hardware L3FE TCAM drop rule on WAN for IPv4 UDP multicast (224.0.0.0/4) when IPTV is not in use, preventing OLT broadcast IPTV streams from waking the CPU. Disable when watching IPTV."
 msgstr ""
+
+msgid "Audit"
+msgstr ""
+
+msgid "Audit only (tracked for hardware POL2 traffic & logs without overriding VoQ priority)"
+msgstr ""
+
+msgid "Blocked"
+msgstr ""
+
+msgid "Blocked by App / Domain Blacklist (dropped by kernel DPI)"
+msgstr ""
+
+msgid "e.g., Block Douyin Mall, or Block Short Videos"
+msgstr ""
+
+msgid "Hardware Rate Limit (POL2)"
+msgstr ""
+
+msgid "Blacklist / Block App (DPI Drop)"
+msgstr ""
+
+msgid "Optional: add extra domains to block together with the selected apps"
+msgstr ""
+
+msgid "Selected Apps to Block (Multi-Select)"
+msgstr ""
+
+msgid "Failed to save rule"
+msgstr ""
+
+msgid "App/domain block rule activated in kernel DPI and existing sessions flushed."
+msgstr ""
+
+msgid "Save & Block Now"
+msgstr ""
+
+msgid "Kernel DPI First-Packet Blocking: "
+msgstr ""
+
+msgid "Matched connections (TLS SNI, QUIC v1/v2 SNI, HTTP Host, port/byte signatures, or dynamic BT/Elephant) are dropped immediately in kernel DPI (DoH-proof), existing offloaded sessions are cut off on apply, and none of the 14 POL2 hardware rate-limit slots are consumed."
+msgstr ""
+
+msgid "Policy Action"
+msgstr ""
+
+msgid "Edit App / Domain Block Rule"
+msgstr ""
+
+msgid "Block App / Domain (Blacklist)"
+msgstr ""
+
+msgid "App & domain hardware rate limits and block rules are paused while Master Smart SQM v2 is off. Enable it in Live SQM Cockpit or Per-Device Rate Limiting."
+msgstr ""
+
+msgid "Kernel DPI Module Upgrade Needed: "
+msgstr ""
+
+msgid "Active block rules require kmod-rtl9617c-dpi v2.2.0+. Please upgrade the package or firmware so DPI blocking takes effect."
+msgstr ""
+
+msgid "Active App Limits & Blacklist"
+msgstr ""
+
+msgid "%d limited · %d blocked (%d total)"
+msgstr ""
+
+msgid "DPI rules: %d domains (%d blocked) · %d sigs (%d blocked) · QUIC SNI: %s"
+msgstr ""
+
+msgid "Each custom rate-limit rule gets 1 dedicated bidirectional POL2 pool (UL + DL). Block rules, categories, and BT/Elephant do not consume these 14 slots."
+msgstr ""
+
+msgid "Cleared POL2 hardware traffic, drop, and DPI block counters."
+msgstr ""
+
+msgid "Throttled Traffic & Blocked Drops"
+msgstr ""
+
+msgid "POL2 rate drops: %d pkts · DPI blocked: %d pkts (%s) · Offloaded POL2 flows: %d / %d"
+msgstr ""
+
+msgid "+ Block App / Domain"
+msgstr ""
+
+msgid "Quick Rate-Limit & Block Presets"
+msgstr ""
+
+msgid "Click any preset to pre-fill apps/domains, click \"+ Block App / Domain\" to blacklist any app or domain immediately, or click \"+ Add App / Domain Limit\" for custom speed caps."
+msgstr ""
+
+msgid "DPI Block"
+msgstr ""
+
+msgid "Group #%d blocked"
+msgstr ""
+
+msgid "No POL2 slot used"
+msgstr ""
+
+msgid "DPI blocked: %d pkts (%s)"
+msgstr ""
+
+msgid "0 pkts blocked"
+msgstr ""
+
+msgid "Remove block rule \"%s\" and restore traffic?"
+msgstr ""
+
+msgid "Removed block rule \"%s\" and restored access."
+msgstr ""
+
+msgid "No app or domain rate-limit or block rules configured yet. Click \"+ Block App / Domain\" to blacklist an app, or pick a quick preset above."
+msgstr ""
+
+msgid "App & Domain Rate-Limit & Blacklist Rules"
+msgstr ""
+
+msgid "Engine / Pool"
+msgstr ""
+
+msgid "Upload Policy"
+msgstr ""
+
+msgid "Download Policy"
+msgstr ""
+
+msgid "How to Use (App & Domain Rate Limiting & Blacklist)"
+msgstr ""
+
+msgid "1. Hardware Rate Limit: Click a Quick Preset or \"+ Add App / Domain Limit\" to cap upload/download speed of any domain, single app, or multi-app combo directly in L3TE POL2 ASIC at 0% CPU."
+msgstr ""
+
+msgid "2. App / Domain Blacklist (Block): Click \"+ Block App / Domain\" (or switch Policy Action to Blacklist in the editor) to immediately block any app, custom domain, entire app category, or BT/P2P at the first packet via kernel DPI (DoH-proof, supports TLS & QUIC v1/v2 SNI, zero POL2 slots consumed)."
+msgstr ""
+
+msgid "3. Instant Effect & Reversibility: Enabling a block rule immediately flushes matching offloaded sessions to cut off active connections; toggling it off or deleting it restores access within seconds."
+msgstr ""
+
+msgid "App & Domain Rate Limiting & Blacklist"
+msgstr ""
+
+msgid "Rate-limit any domain or app combo in the RTL9617C L3TE POL2 ASIC at 0% CPU, or blacklist/block unwanted apps, domains, categories, and BT/P2P directly in kernel first-packet DPI."
+msgstr ""
+
+msgid "Block Apps (Blacklist)"
+msgstr ""
+
+msgid "Block BitTorrent / P2P"
+msgstr ""

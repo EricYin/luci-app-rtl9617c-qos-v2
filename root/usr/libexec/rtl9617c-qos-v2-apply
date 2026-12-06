@@ -206,13 +206,21 @@ function apply_dpi(enabled, dpi_sec, global_sec, audit_sec, app_sections, consol
 	for (let w in compiled.warnings)
 		log_warn('OAF: ' + w);
 
-	let has_limits = compiled.audit_plan.has_rate_limits || compiled.audit_plan.has_custom_limits;
-	let pol2_en = audit_en || has_limits;
+	let has_blocks = !!compiled.audit_plan.has_blocks;
+	let has_limits = compiled.audit_plan.has_rate_limits || compiled.audit_plan.has_custom_limits || has_blocks;
+	let pol2_en = audit_en || compiled.audit_plan.has_rate_limits || compiled.audit_plan.has_custom_limits;
+	let dpi_active_en = dpi_en || has_blocks;
 	let audit_quic = (qos.is_truthy(audit_sec.quic_sni ?? '1') || has_limits) ? 1 : 0;
+	if (compiled.audit_plan.block_bt)
+		anti_bt = 1;
+	if (compiled.audit_plan.block_elephant && eleph_bytes == 0) {
+		eleph_bytes = 2 * 1024 * 1024;
+		eleph_max_pkts = int(eleph_bytes / 1100) + 128;
+	}
 	let cfg_doc = join('\n', [
-		`enabled=${dpi_en ? 1 : 0}`,
+		`enabled=${dpi_active_en ? 1 : 0}`,
 		`anti_bt=${anti_bt}`,
-		`audit_enabled=${pol2_en ? 1 : 0}`,
+		`audit_enabled=${(pol2_en || has_blocks) ? 1 : 0}`,
 		`audit_quic=${audit_quic}`,
 		`audit_dns=${audit_dns}`,
 		`bt_cos=${bt_cos}`,
@@ -256,7 +264,7 @@ function apply_dpi(enabled, dpi_sec, global_sec, audit_sec, app_sections, consol
 	 * already-established flows immediately re-offload into their updated POL2 slot
 	 * with zero TCP/UDP disconnection.
 	 */
-	if (r2.ok && (force_flush || hw_res.labels_changed))
+	if (r2.ok && (force_flush || hw_res.labels_changed || has_blocks))
 		write_whole_proc(cfg_path, 'flush_offload\n');
 	return errors;
 }

@@ -1736,6 +1736,12 @@ const methods = {
 			let plan = qos.build_audit_group_plan(app_secs, catalog, oaf_parsed, dsec, qos_enabled ? limit_secs : []);
 			let audit_mib = read_audit_mib_fresh();
 			let dpi = qos.parse_dpi_status(readfile(qos.dpi_proc_file('status')));
+			let dpi_apps = qos.parse_dpi_apps(readfile(qos.dpi_proc_file('apps')));
+			let apps_by_id = {};
+			for (let da in dpi_apps) {
+				if (da && da.app_id)
+					apps_by_id[da.app_id] = da;
+			}
 			let fe_summary = read_fe_qos_summary();
 
 			let cat_name = {};
@@ -1745,8 +1751,24 @@ const methods = {
 			let rules = [];
 			for (let s in limit_secs) {
 				let nr = qos.normalize_app_limit_rule(s, catalog);
+				let is_block = (nr.action == 'block');
 				let grp = (qos_enabled && nr.enabled) ? (plan.limit_to_grp[nr.id] || 0) : 0;
-				let hw = grp > 0 ? ((audit_mib.by_grp || {})['' + grp] || null) : null;
+				let hw = (!is_block && grp > 0) ? ((audit_mib.by_grp || {})['' + grp] || null) : null;
+				let blocked_pkts = 0, blocked_bytes = 0, blocked_hits = 0;
+				if (is_block && qos_enabled && nr.enabled) {
+					if (nr.match_type == 'domain' || nr.match_type == 'apps') {
+						let aid = (plan.block_to_aid && plan.block_to_aid[nr.id]) || ('blk_' + nr.id);
+						let da = apps_by_id[aid];
+						if (da) {
+							blocked_pkts = da.blocked_pkts || 0;
+							blocked_bytes = da.blocked_bytes || 0;
+							blocked_hits = da.hits || 0;
+						}
+					} else if (grp > 0) {
+						blocked_pkts = dpi['bgrp_pkts_' + grp] || 0;
+						blocked_bytes = dpi['bgrp_bytes_' + grp] || 0;
+					}
+				}
 				let target_summary = '';
 				if (nr.match_type == 'category')
 					target_summary = cat_name[nr.category] || nr.category;
@@ -1758,6 +1780,7 @@ const methods = {
 				push(rules, {
 					id: nr.id,
 					enabled: nr.enabled,
+					action: nr.action,
 					name: nr.name,
 					match_type: nr.match_type,
 					app_ids: nr.app_ids,
@@ -1773,9 +1796,9 @@ const methods = {
 					ul_kbps: nr.ul_kbps,
 					dl_kbps: nr.dl_kbps,
 					grp,
-					pol2_ul: grp > 0 ? grp : 0,
-					pol2_dl: grp > 0 ? (32 + grp) : 0,
-					hw_active: !!(hw && audit_mib.available && audit_mib.enabled),
+					pol2_ul: (!is_block && grp > 0) ? grp : 0,
+					pol2_dl: (!is_block && grp > 0) ? (32 + grp) : 0,
+					hw_active: is_block ? !!(dpi.available && dpi.block_supported) : !!(hw && audit_mib.available && audit_mib.enabled),
 					hw_ul_kbps: hw ? (hw.ul_kbps || 0) : 0,
 					hw_dl_kbps: hw ? (hw.dl_kbps || 0) : 0,
 					ul_bytes: hw ? (hw.ul_bytes || 0) : 0,
@@ -1784,7 +1807,10 @@ const methods = {
 					dl_pkts: hw ? (hw.dl_pkts || 0) : 0,
 					ul_drop: hw ? (hw.ul_drop || 0) : 0,
 					dl_drop: hw ? (hw.dl_drop || 0) : 0,
-					drop_pkts: hw ? (hw.drop_pkts || 0) : 0
+					drop_pkts: is_block ? blocked_pkts : (hw ? (hw.drop_pkts || 0) : 0),
+					blocked_pkts,
+					blocked_bytes,
+					blocked_hits
 				});
 			}
 
@@ -1796,6 +1822,10 @@ const methods = {
 				qos_enabled,
 				audit_enabled,
 				dpi,
+				block_supported: !!(dpi && dpi.block_supported),
+				blocked_flows_total: (dpi && dpi.blocked_flows) || 0,
+				blocked_pkts_total: (dpi && dpi.blocked_pkts) || 0,
+				blocked_bytes_total: (dpi && dpi.blocked_bytes) || 0,
 				fe_summary,
 				audit_mib: compact_mib,
 				custom_slots_used: plan.custom_slots_used || 0,
@@ -1808,10 +1838,11 @@ const methods = {
 	},
 
 	applimit_save: {
-		args: { id: '', enabled: true, name: '', match_type: 'domain', app_ids: '', domains: '', category: '', dynamic_type: '', ul_kbps: 0, dl_kbps: 0 },
+		args: { id: '', enabled: true, name: '', match_type: 'domain', app_ids: '', domains: '', category: '', dynamic_type: '', ul_kbps: 0, dl_kbps: 0, action: 'limit' },
 		call: function(req) {
-			let ul = qos.parse_uint(req.args.ul_kbps ?? '0', 0, qos.HOSTPOL_RATE_MAX_KBPS);
-			let dl = qos.parse_uint(req.args.dl_kbps ?? '0', 0, qos.HOSTPOL_RATE_MAX_KBPS);
+			let action = trim('' + (req.args.action ?? 'limit')) == 'block' ? 'block' : 'limit';
+			let ul = action == 'block' ? 0 : qos.parse_uint(req.args.ul_kbps ?? '0', 0, qos.HOSTPOL_RATE_MAX_KBPS);
+			let dl = action == 'block' ? 0 : qos.parse_uint(req.args.dl_kbps ?? '0', 0, qos.HOSTPOL_RATE_MAX_KBPS);
 			if (ul == null || dl == null)
 				return { ok: false, error: 'Rate must be 0..32767999 kbps' };
 
@@ -1852,14 +1883,14 @@ const methods = {
 			let old_sec = (req_id != '' && ctx.get('rtl9617c_qos_v2', req_id) == 'app_limit')
 				? (ctx.get_all('rtl9617c_qos_v2', req_id) || {}) : null;
 
-			/* Enforce 14-slot custom hardware pool cap */
-			if (en && (mtype == 'domain' || mtype == 'apps')) {
+			/* Enforce 14-slot custom hardware pool cap (block rules do not consume POL2 slots) */
+			if (en && action != 'block' && (mtype == 'domain' || mtype == 'apps')) {
 				let custom_cnt = 0;
 				ctx.foreach('rtl9617c_qos_v2', 'app_limit', (s) => {
 					if (s['.name'] == req_id || !qos.is_truthy(s.enabled ?? '1'))
 						return;
 					let nr = qos.normalize_app_limit_rule(s, catalog);
-					if (nr.match_type == 'domain' || nr.match_type == 'apps')
+					if (nr.action != 'block' && (nr.match_type == 'domain' || nr.match_type == 'apps'))
 						custom_cnt++;
 				});
 				if (custom_cnt >= 14)
@@ -1887,9 +1918,11 @@ const methods = {
 
 			/* Detect pure rate-only change on an already-live rule (instant <5ms register write!) */
 			let qos_enabled = qos.is_truthy(ctx.get('rtl9617c_qos_v2', 'global', 'enabled') ?? '1');
+			let old_action = (old_sec && trim('' + (old_sec.action ?? 'limit')) == 'block') ? 'block' : 'limit';
 			let rate_only = false;
 			let live_grp = 0;
-			if (qos_enabled && old_sec != null && en && qos.is_truthy(old_sec.enabled ?? '1') &&
+			if (qos_enabled && action == 'limit' && old_action == 'limit' &&
+			    old_sec != null && en && qos.is_truthy(old_sec.enabled ?? '1') &&
 			    (old_sec.match_type || '') == mtype &&
 			    trim('' + (old_sec.app_ids ?? '')) == app_str &&
 			    join(' ', qos.parse_domain_list(old_sec.domains)) == dom_str &&
@@ -1912,6 +1945,7 @@ const methods = {
 
 			let sid = old_sec != null ? req_id : ctx.add('rtl9617c_qos_v2', 'app_limit');
 			ctx.set('rtl9617c_qos_v2', sid, 'enabled', en ? '1' : '0');
+			ctx.set('rtl9617c_qos_v2', sid, 'action', action);
 			if (name != '') ctx.set('rtl9617c_qos_v2', sid, 'name', name);
 			else ctx.delete('rtl9617c_qos_v2', sid, 'name');
 			ctx.set('rtl9617c_qos_v2', sid, 'match_type', mtype);
@@ -1954,6 +1988,7 @@ const methods = {
 			return {
 				ok: true,
 				id: sid,
+				action,
 				ul_kbps: ul,
 				dl_kbps: dl,
 				fast_path: rate_only,
@@ -1999,8 +2034,9 @@ const methods = {
 
 	applimit_clear_mib: {
 		call: function() {
-			let ok = write_debugfs_cmd(qos.te_file('audit'), 'clear');
-			return { ok };
+			let ok_pol2 = write_debugfs_cmd(qos.te_file('audit'), 'clear');
+			let ok_dpi = write_debugfs_cmd(qos.dpi_proc_file('config'), 'reset_block_stats');
+			return { ok: ok_pol2 || ok_dpi };
 		}
 	},
 

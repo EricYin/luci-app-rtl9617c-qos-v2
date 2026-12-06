@@ -684,8 +684,9 @@ export function normalize_app_limit_rule(sec, catalog) {
 	sec = sec || {};
 	let id = trim('' + (sec['.name'] ?? sec.id ?? ''));
 	let enabled = hw.is_truthy(sec.enabled ?? '1');
-	let ul_kbps = parse_uint(sec.ul_kbps ?? '0', 0, HOSTPOL_RATE_MAX_KBPS) ?? 0;
-	let dl_kbps = parse_uint(sec.dl_kbps ?? '0', 0, HOSTPOL_RATE_MAX_KBPS) ?? 0;
+	let action = trim('' + (sec.action ?? 'limit')) == 'block' ? 'block' : 'limit';
+	let ul_kbps = action == 'block' ? 0 : (parse_uint(sec.ul_kbps ?? '0', 0, HOSTPOL_RATE_MAX_KBPS) ?? 0);
+	let dl_kbps = action == 'block' ? 0 : (parse_uint(sec.dl_kbps ?? '0', 0, HOSTPOL_RATE_MAX_KBPS) ?? 0);
 	let raw_mt = trim('' + (sec.match_type ?? ''));
 	let app_ids = [];
 	let app_seen = {};
@@ -764,6 +765,7 @@ export function normalize_app_limit_rule(sec, catalog) {
 	return {
 		id,
 		enabled,
+		action,
 		name,
 		match_type,
 		app_ids,
@@ -795,6 +797,10 @@ export function build_audit_group_plan(app_sections, catalog, oaf_parsed, dpi_se
 	let app_to_grp = {};
 	let limit_to_grp = {};
 	let custom_limits = [];
+	let blocked_rules = [];
+	let blocked_grps = {};
+	let blocked_cats = {};
+	let block_to_aid = {};
 	let rates = {};
 
 	let parse_rate = (v) => {
@@ -833,6 +839,25 @@ export function build_audit_group_plan(app_sections, catalog, oaf_parsed, dpi_se
 
 	let next_slot = 11;
 
+	/* Priority 0: Blocked custom app/domain rules (handled directly in kernel DPI, zero POL2 slots consumed) */
+	for (let i = 0; i < length(norm_limits); i++) {
+		let lr = norm_limits[i];
+		if (!lr.enabled || lr.action != 'block' || (lr.match_type != 'domain' && lr.match_type != 'apps'))
+			continue;
+		if (!length(lr.resolved_domains) && !length(lr.resolved_tcp) && !length(lr.resolved_udp))
+			continue;
+		let key_id = lr.id != '' ? lr.id : ('rule_' + (i + 1));
+		if (exists(block_to_aid, key_id))
+			continue;
+		let aid = sanitize_token('blk_' + key_id, 30);
+		block_to_aid[key_id] = aid;
+		push(blocked_rules, {
+			...lr,
+			id: key_id,
+			app_id: aid
+		});
+	}
+
 	/* Priority 1a: Active custom QoS App/Domain rate-limit rules (with UL or DL limit) */
 	/* Priority 1b: Active custom QoS App/Domain monitoring-only rules (0/0) */
 	for (let pass = 0; pass < 2; pass++) {
@@ -840,7 +865,7 @@ export function build_audit_group_plan(app_sections, catalog, oaf_parsed, dpi_se
 			if (next_slot > 24)
 				break;
 			let lr = norm_limits[i];
-			if (!lr.enabled || (lr.match_type != 'domain' && lr.match_type != 'apps'))
+			if (!lr.enabled || lr.action == 'block' || (lr.match_type != 'domain' && lr.match_type != 'apps'))
 				continue;
 			let has_cap = (lr.ul_kbps > 0 || lr.dl_kbps > 0);
 			if ((pass == 0 && !has_cap) || (pass == 1 && has_cap))
@@ -962,22 +987,31 @@ export function build_audit_group_plan(app_sections, catalog, oaf_parsed, dpi_se
 			let g = cat_to_grp[lr.category] || 0;
 			if (g > 0) {
 				limit_to_grp[key_id] = g;
-				if (lr.ul_kbps > 0 || lr.dl_kbps > 0)
+				if (lr.action == 'block') {
+					blocked_grps['' + g] = true;
+					blocked_cats[lr.category] = true;
+				} else if (lr.ul_kbps > 0 || lr.dl_kbps > 0) {
 					set_rate(g, lr.ul_kbps, lr.dl_kbps);
+				}
 			}
 		} else if (lr.match_type == 'dynamic') {
 			let g = lr.dynamic_type == 'bt_dpi' ? 25 : (lr.dynamic_type == 'elephant' ? 26 : 0);
 			if (g > 0) {
 				limit_to_grp[key_id] = g;
-				if (lr.ul_kbps > 0 || lr.dl_kbps > 0)
+				if (lr.action == 'block') {
+					blocked_grps['' + g] = true;
+				} else if (lr.ul_kbps > 0 || lr.dl_kbps > 0) {
 					set_rate(g, lr.ul_kbps, lr.dl_kbps);
+				}
 			}
 		} else if (lr.match_type == 'legacy') {
 			let lk = norm_audit_label_key(lr.legacy_label);
 			if (lk != '' && exists(lbl_to_grp, lk)) {
 				let g = lbl_to_grp[lk];
 				limit_to_grp[key_id] = g;
-				if (lr.ul_kbps > 0 || lr.dl_kbps > 0)
+				if (lr.action == 'block')
+					blocked_grps['' + g] = true;
+				else if (lr.ul_kbps > 0 || lr.dl_kbps > 0)
 					set_rate(g, lr.ul_kbps, lr.dl_kbps);
 			}
 		}
@@ -990,11 +1024,18 @@ export function build_audit_group_plan(app_sections, catalog, oaf_parsed, dpi_se
 		app_to_grp,
 		limit_to_grp,
 		custom_limits,
+		blocked_rules,
+		blocked_grps,
+		blocked_cats,
+		block_to_aid,
 		custom_slots_used: length(custom_limits),
 		custom_slots_max: 14,
 		rates,
 		has_rate_limits: length(keys(rates)) > 0,
-		has_custom_limits: length(custom_limits) > 0
+		has_custom_limits: length(custom_limits) > 0,
+		has_blocks: length(blocked_rules) > 0 || length(keys(blocked_grps)) > 0,
+		block_bt: exists(blocked_grps, '25'),
+		block_elephant: exists(blocked_grps, '26')
 	};
 };
 
@@ -1015,6 +1056,9 @@ export function build_dpi_rules_payload(enabled, app_sections, catalog, oaf_text
 	let dom_count = 0;
 	let sig_count = 0;
 	let exempt_count = 0;
+	let block_dom_count = 0;
+	let block_sig_count = 0;
+	let block_grp_count = 0;
 
 	let eff_app_secs = enabled ? app_sections : [];
 	let eff_dpi_sec = enabled ? dpi_sec : null;
@@ -1080,7 +1124,55 @@ export function build_dpi_rules_payload(enabled, app_sections, catalog, oaf_text
 			cos_by_dom[od.domain] = od.cos;
 	}
 
-	/* 1. Highest priority: Custom QoS App / Domain rate-limit rules (POL2 slots 11..24) */
+	/* 0. Absolute highest priority: App / Domain / Category / Dynamic Blocklist rules */
+	for (let gk in keys(audit_plan.blocked_grps || {})) {
+		push(lines, `bgrp ${gk}`);
+		block_grp_count++;
+	}
+	for (let br in (audit_plan.blocked_rules || [])) {
+		let aid = sanitize_token(br.app_id || ('blk_' + br.id), 30);
+		let aname = sanitize_app_name(br.name || aid, 44);
+		for (let nd in (br.resolved_domains || [])) {
+			if (dom_count >= 4000 || exists(dom_seen, nd))
+				continue;
+			dom_seen[nd] = true;
+			push(lines, `bdom ${aid} ${aname} ${nd} 0`);
+			dom_count++;
+			block_dom_count++;
+		}
+		for (let tp in (br.resolved_tcp || [])) {
+			if (sig_count >= 500)
+				break;
+			push(lines, `bsig ${aid} ${aname} 6 ${tp.pmin} ${tp.pmax} 0 0 - - 0`);
+			sig_count++;
+			block_sig_count++;
+		}
+		for (let up in (br.resolved_udp || [])) {
+			if (sig_count >= 500)
+				break;
+			push(lines, `bsig ${aid} ${aname} 17 ${up.pmin} ${up.pmax} 0 0 - - 0`);
+			sig_count++;
+			block_sig_count++;
+		}
+	}
+	for (let cid in keys(audit_plan.blocked_cats || {})) {
+		let cgrp = audit_plan.cat_to_grp[cid] || 0;
+		for (let app in ((catalog && catalog.by_cat && catalog.by_cat[cid]) || [])) {
+			let aid = sanitize_token('cat_' + app.id, 30);
+			let aname = sanitize_app_name(app.name || app.id, 44);
+			for (let dom in (app.domains || [])) {
+				let nd = hw.normalize_domain(dom);
+				if (nd == null || exists(dom_seen, nd) || dom_count >= 4000)
+					continue;
+				dom_seen[nd] = true;
+				push(lines, `bdom ${aid} ${aname} ${nd} ${cgrp}`);
+				dom_count++;
+				block_dom_count++;
+			}
+		}
+	}
+
+	/* 1. Highest priority (non-block): Custom QoS App / Domain rate-limit rules (POL2 slots 11..24) */
 	for (let cl in (audit_plan.custom_limits || [])) {
 		let aid = sanitize_token(cl.label || ('lim_' + cl.grp), 30);
 		let aname = sanitize_app_name(cl.name || aid, 44);
@@ -1217,6 +1309,9 @@ export function build_dpi_rules_payload(enabled, app_sections, catalog, oaf_text
 		dom_count,
 		sig_count,
 		exempt_count,
+		block_dom_count,
+		block_sig_count,
+		block_grp_count,
 		warnings,
 		audit_plan
 	};
@@ -1564,7 +1659,9 @@ export function parse_dpi_apps(text) {
 			source: f[4],
 			hits: +f[5],
 			bytes: +f[6],
-			audit_grp: length(f) >= 8 ? +f[7] : 0
+			audit_grp: length(f) >= 8 ? +f[7] : 0,
+			blocked_pkts: length(f) >= 9 ? +f[8] : 0,
+			blocked_bytes: length(f) >= 10 ? +f[9] : 0
 		});
 	}
 	sort(items, (a, b) => b.hits != a.hits ? (b.hits - a.hits) : (b.bytes - a.bytes));

@@ -13,8 +13,8 @@ function alDecl(method, params) {
 }
 var callApplimitStatus = (qos && typeof qos.callApplimitStatus === 'function')
 	? qos.callApplimitStatus : alDecl('applimit_status');
-var callApplimitSave = (qos && typeof qos.callApplimitSave === 'function')
-	? qos.callApplimitSave : alDecl('applimit_save', ['id', 'enabled', 'name', 'match_type', 'app_ids', 'domains', 'category', 'dynamic_type', 'ul_kbps', 'dl_kbps']);
+/* Always declare with 11th 'action' param so a stale browser-cached common.js never strips it. */
+var callApplimitSave = alDecl('applimit_save', ['id', 'enabled', 'name', 'match_type', 'app_ids', 'domains', 'category', 'dynamic_type', 'ul_kbps', 'dl_kbps', 'action']);
 var callApplimitToggle = (qos && typeof qos.callApplimitToggle === 'function')
 	? qos.callApplimitToggle : alDecl('applimit_toggle', ['id', 'enabled']);
 var callApplimitDelete = (qos && typeof qos.callApplimitDelete === 'function')
@@ -61,16 +61,41 @@ var QUICK_PRESETS = [
 		icon: '🧲',
 		btnLabel: 'BitTorrent / P2P Limit',
 		name: 'BT / P2P 硬件限速',
+		action: 'limit',
 		match_type: 'dynamic',
 		dynamic_type: 'bt_dpi',
 		ul_kbps: 2000,
 		dl_kbps: 20000
 	},
 	{
+		key: 'block_apps',
+		icon: '🚫',
+		btnLabel: 'Block Apps (Blacklist)',
+		name: '',
+		action: 'block',
+		match_type: 'apps',
+		app_ids: [],
+		domains: '',
+		ul_kbps: 0,
+		dl_kbps: 0
+	},
+	{
+		key: 'block_bt',
+		icon: '⛔',
+		btnLabel: 'Block BitTorrent / P2P',
+		name: '拉黑 BT / P2P 流量',
+		action: 'block',
+		match_type: 'dynamic',
+		dynamic_type: 'bt_dpi',
+		ul_kbps: 0,
+		dl_kbps: 0
+	},
+	{
 		key: 'single_domain',
 		icon: '🌐',
 		btnLabel: 'Custom Domain Limit',
 		name: '',
+		action: 'limit',
 		match_type: 'domain',
 		domains: '',
 		ul_kbps: 2000,
@@ -177,6 +202,7 @@ return view.extend({
 			var draft = {
 				id: isEdit ? String(initial.id || '') : '',
 				enabled: initial && initial.enabled !== false,
+				action: (initial && initial.action === 'block') ? 'block' : 'limit',
 				name: String((initial && initial.name) || ''),
 				match_type: (initial && initial.match_type) || 'domain',
 				app_ids: Array.isArray(initial && initial.app_ids) ? initial.app_ids.slice() : [],
@@ -196,13 +222,37 @@ return view.extend({
 			var modalBody = E('div', { class: 'rq-cat-modal rq-applim-modal' });
 
 			function renderModalBody() {
+				var isBlk = (draft.action === 'block');
 				var nameInp = E('input', {
 					type: 'text',
 					maxlength: '48',
 					value: draft.name,
-					placeholder: _('e.g., iQiyi/Youku/Tencent UL 2M, or Baidu Cloud Limit'),
+					placeholder: isBlk
+						? _('e.g., Block Douyin Mall, or Block Short Videos')
+						: _('e.g., iQiyi/Youku/Tencent UL 2M, or Baidu Cloud Limit'),
 					input: function(ev) { draft.name = ev.target.value; }
 				});
+
+				var actionBtns = [
+					E('button', {
+						type: 'button',
+						class: 'rq-applim-action-btn' + (!isBlk ? ' is-limit-active' : ''),
+						click: function() {
+							draft.action = 'limit';
+							draft.error = '';
+							renderModalBody();
+						}
+					}, ['⚡ ' + _('Hardware Rate Limit (POL2)')]),
+					E('button', {
+						type: 'button',
+						class: 'rq-applim-action-btn' + (isBlk ? ' is-block-active' : ''),
+						click: function() {
+							draft.action = 'block';
+							draft.error = '';
+							renderModalBody();
+						}
+					}, ['🚫 ' + _('Blacklist / Block App (DPI Drop)')])
+				];
 
 				/* Segmented match mode selector (reuses native .rq-cat-tabs/.rq-cat-tab) */
 				var modeBtns = [
@@ -349,14 +399,16 @@ return view.extend({
 					var extraDomInp = E('textarea', {
 						rows: '2',
 						style: 'min-height:54px',
-						placeholder: _('Optional: add extra CDN/PCDN domains to share the same rate-limit pool (e.g., 71.am, v.smtcdns.com)'),
+						placeholder: isBlk
+							? _('Optional: add extra domains to block together with the selected apps')
+							: _('Optional: add extra CDN/PCDN domains to share the same rate-limit pool (e.g., 71.am, v.smtcdns.com)'),
 						input: function(ev) { draft.domains = ev.target.value; }
 					}, [draft.domains]);
 
 					refreshChipsAndList();
 					targetSection = E('div', { class: 'rq-applim-apps-box' }, [
 						E('div', { class: 'rq-cat-field' }, [
-							E('label', {}, [_('Selected Apps (Share One Hardware POL2 Rate Pool)')]),
+							E('label', {}, [isBlk ? _('Selected Apps to Block (Multi-Select)') : _('Selected Apps (Share One Hardware POL2 Rate Pool)')]),
 							selectedChips
 						]),
 						E('div', { class: 'rq-cat-toolbar' }, [catFilter, searchInp]),
@@ -441,12 +493,12 @@ return view.extend({
 
 				var saveBtn = E('button', {
 					type: 'button',
-					class: 'btn cbi-button cbi-button-apply',
+					class: 'btn cbi-button ' + (isBlk ? 'cbi-button-remove' : 'cbi-button-apply'),
 					disabled: draft.saving ? 'disabled' : null,
 					click: function() {
 						if (draft.saving) return;
-						var ulK = Math.max(0, Math.min(32767999, Math.round((parseFloat(draft.ul_mbps) || 0) * 1000)));
-						var dlK = Math.max(0, Math.min(32767999, Math.round((parseFloat(draft.dl_mbps) || 0) * 1000)));
+						var ulK = isBlk ? 0 : Math.max(0, Math.min(32767999, Math.round((parseFloat(draft.ul_mbps) || 0) * 1000)));
+						var dlK = isBlk ? 0 : Math.max(0, Math.min(32767999, Math.round((parseFloat(draft.dl_mbps) || 0) * 1000)));
 
 						if (draft.match_type === 'domain' && parseDomainsClient(draft.domains).length === 0) {
 							draft.error = _('Please enter at least one valid domain (e.g., iqiyi.com).');
@@ -473,19 +525,22 @@ return view.extend({
 							draft.category,
 							draft.dynamic_type,
 							ulK,
-							dlK
+							dlK,
+							draft.action
 						).then(function(res) {
 							draft.saving = false;
 							if (!res || !res.ok) {
-								draft.error = (res && res.error) ? _(res.error) : _('Failed to save rate-limit rule');
+								draft.error = (res && res.error) ? _(res.error) : _('Failed to save rule');
 								renderModalBody();
 								return;
 							}
 							ui.hideModal();
 							ui.addNotification(null, E('p', {}, [
-								res.fast_path
-									? _('Hardware rate limit updated live in ASIC (<5 ms, zero disconnection).')
-									: _('App/domain hardware rate-limit rule saved and synced to kernel DPI + L3TE POL2 ASIC.')
+								res.action === 'block'
+									? _('App/domain block rule activated in kernel DPI and existing sessions flushed.')
+									: (res.fast_path
+										? _('Hardware rate limit updated live in ASIC (<5 ms, zero disconnection).')
+										: _('App/domain hardware rate-limit rule saved and synced to kernel DPI + L3TE POL2 ASIC.'))
 							]), 'info');
 							if (triggerRefresh) triggerRefresh();
 						}).catch(function(err) {
@@ -494,30 +549,43 @@ return view.extend({
 							renderModalBody();
 						});
 					}
-				}, [draft.saving ? _('Applying…') : _('Save & Apply to ASIC')]);
+				}, [draft.saving ? _('Applying…') : (isBlk ? _('Save & Block Now') : _('Save & Apply to ASIC'))]);
+
+				var actionSection = isBlk
+					? E('div', { class: 'rq-applim-block-note' }, [
+						E('strong', {}, [_('Kernel DPI First-Packet Blocking: ')]),
+						_('Matched connections (TLS SNI, QUIC v1/v2 SNI, HTTP Host, port/byte signatures, or dynamic BT/Elephant) are dropped immediately in kernel DPI (DoH-proof), existing offloaded sessions are cut off on apply, and none of the 14 POL2 hardware rate-limit slots are consumed.')
+					])
+					: E('div', {}, [
+						E('div', { class: 'rq-applim-rate-grid' }, [
+							E('div', { class: 'rq-cat-field' }, [
+								E('label', {}, [_('Upload Limit (Mbps) · 0 = Unlimited')]),
+								ulInp,
+								E('div', { class: 'rq-applim-pills' }, ulPresets)
+							]),
+							E('div', { class: 'rq-cat-field' }, [
+								E('label', {}, [_('Download Limit (Mbps) · 0 = Unlimited')]),
+								dlInp,
+								E('div', { class: 'rq-applim-pills' }, dlPresets)
+							])
+						]),
+						E('div', { class: 'rq-applim-hint', style: 'margin-top:8px' }, [
+							_('Enforced directly by the RTL9617C L3TE POL2 hardware token bucket at 0% steady-state CPU. Active connections are seamlessly re-bound without dropping TCP/QUIC sessions.')
+						])
+					]);
 
 				dom.content(modalBody, [
+					E('div', { class: 'rq-cat-field' }, [
+						E('label', {}, [_('Policy Action')]),
+						E('div', { class: 'rq-applim-action-row' }, actionBtns)
+					]),
 					E('div', { class: 'rq-cat-field' }, [
 						E('label', {}, [_('Rule Name (Optional — auto-generated if empty)')]),
 						nameInp
 					]),
 					E('div', { class: 'rq-cat-tabs' }, modeBtns),
 					targetSection,
-					E('div', { class: 'rq-applim-rate-grid' }, [
-						E('div', { class: 'rq-cat-field' }, [
-							E('label', {}, [_('Upload Limit (Mbps) · 0 = Unlimited')]),
-							ulInp,
-							E('div', { class: 'rq-applim-pills' }, ulPresets)
-						]),
-						E('div', { class: 'rq-cat-field' }, [
-							E('label', {}, [_('Download Limit (Mbps) · 0 = Unlimited')]),
-							dlInp,
-							E('div', { class: 'rq-applim-pills' }, dlPresets)
-						])
-					]),
-					E('div', { class: 'rq-applim-hint' }, [
-						_('Enforced directly by the RTL9617C L3TE POL2 hardware token bucket at 0% steady-state CPU. Active connections are seamlessly re-bound without dropping TCP/QUIC sessions.')
-					]),
+					actionSection,
 					errBox,
 					E('div', { class: 'rq-cat-footer' }, [
 						E('span'),
@@ -530,7 +598,13 @@ return view.extend({
 			}
 
 			renderModalBody();
-			ui.showModal(isEdit ? _('Edit App / Domain Hardware Rate Limit') : _('Add App / Domain Hardware Rate Limit'), [modalBody]);
+			var initBlk = (draft.action === 'block');
+			ui.showModal(
+				isEdit
+					? (initBlk ? _('Edit App / Domain Block Rule') : _('Edit App / Domain Hardware Rate Limit'))
+					: (initBlk ? _('Block App / Domain (Blacklist)') : _('Add App / Domain Hardware Rate Limit')),
+				[modalBody]
+			);
 		}
 
 		function renderLive() {
@@ -540,29 +614,44 @@ return view.extend({
 			var fe = d.fe_summary || {};
 			var rules = d.rules || [];
 			var activeLimitedCnt = 0;
-			var totalDrops = 0;
+			var activeBlockedCnt = 0;
+			var totalHwDrops = 0;
+			var totalBlockedPkts = Number(d.blocked_pkts_total || dpi.blocked_pkts || 0);
+			var totalBlockedBytes = Number(d.blocked_bytes_total || dpi.blocked_bytes || 0);
 			rules.forEach(function(r) {
-				if (r.enabled && (r.ul_kbps > 0 || r.dl_kbps > 0))
-					activeLimitedCnt++;
-				totalDrops += Number(r.drop_pkts || 0);
+				if (r.enabled) {
+					if (r.action === 'block')
+						activeBlockedCnt++;
+					else if (r.ul_kbps > 0 || r.dl_kbps > 0)
+						activeLimitedCnt++;
+				}
+				if (r.action !== 'block')
+					totalHwDrops += Number(r.drop_pkts || 0);
 			});
 
 			var qosPausedBanner = (d.qos_enabled === false) ? E('div', { class: 'rq-cat-result is-error', style: 'margin-bottom:14px' }, [
 				E('strong', {}, [_('Master QoS Service is Disabled: ')]),
-				_('App & domain hardware rate limits are paused while Master Smart SQM v2 is off. Enable it in Live SQM Cockpit or Per-Device Rate Limiting.')
+				_('App & domain hardware rate limits and block rules are paused while Master Smart SQM v2 is off. Enable it in Live SQM Cockpit or Per-Device Rate Limiting.')
+			]) : null;
+
+			var kmodBlockWarnBanner = (activeBlockedCnt > 0 && dpi.available && !d.block_supported) ? E('div', { class: 'rq-cat-result is-error', style: 'margin-bottom:14px' }, [
+				E('strong', {}, [_('Kernel DPI Module Upgrade Needed: ')]),
+				_('Active block rules require kmod-rtl9617c-dpi v2.2.0+. Please upgrade the package or firmware so DPI blocking takes effect.')
 			]) : null;
 
 			/* KPI Row */
 			var engineTone = !mib.available ? 'danger' : (mib.enabled ? 'good' : 'warn');
 			var engineBadge = !mib.available ? _('Kernel POL2 Offline') : (mib.enabled ? _('POL2 ASIC Ready') : _('Standby'));
-			var k1 = qos.card(_('Active App & Domain Limits'), qos.badge(engineBadge, engineTone), [
+			var k1 = qos.card(_('Active App Limits & Blacklist'), qos.badge(engineBadge, engineTone), [
 				E('div', { class: 'rq-kpi' }, [
-					_('%d active (%d total)').format(activeLimitedCnt, rules.length)
+					_('%d limited · %d blocked (%d total)').format(activeLimitedCnt, activeBlockedCnt, rules.length)
 				]),
 				E('p', { class: 'rq-note' }, [
-					_('DPI rules loaded: %d domains · %d port/byte sigs · QUIC SNI: %s').format(
+					_('DPI rules: %d domains (%d blocked) · %d sigs (%d blocked) · QUIC SNI: %s').format(
 						dpi.dom_rules || 0,
+						dpi.blocked_dom_rules || 0,
 						dpi.sig_rules || 0,
+						dpi.blocked_sig_rules || 0,
 						dpi.audit_quic ? _('On') : _('Off')
 					)
 				])
@@ -574,35 +663,37 @@ return view.extend({
 				E('div', { class: 'rq-kpi' }, [_('%d / %d slots used').format(slotsUsed, slotsMax)]),
 				qos.meterBar(slotsUsed, slotsMax),
 				E('p', { class: 'rq-note' }, [
-					_('Each custom domain or multi-app combo rule gets 1 dedicated bidirectional POL2 pool (UL + DL). Category & BT/Elephant rules use separate built-in slots.')
+					_('Each custom rate-limit rule gets 1 dedicated bidirectional POL2 pool (UL + DL). Block rules, categories, and BT/Elephant do not consume these 14 slots.')
 				])
 			]);
 
-			var clearBtn = (canWrite && mib.available) ? E('button', {
+			var clearBtn = (canWrite && (mib.available || dpi.available)) ? E('button', {
 				type: 'button',
 				class: 'btn cbi-button rq-btn-sm',
 				click: function() {
 					callApplimitClearMib().then(function() {
-						ui.addNotification(null, E('p', {}, [_('Cleared POL2 hardware traffic and drop counters.')]), 'info');
+						ui.addNotification(null, E('p', {}, [_('Cleared POL2 hardware traffic, drop, and DPI block counters.')]), 'info');
 						if (triggerRefresh) triggerRefresh();
 					});
 				}
 			}, [_('Clear Counters')]) : null;
 
-			var k3 = qos.card(_('Throttled Traffic & ASIC Drops'), clearBtn || qos.badge(_('0% Steady CPU'), 'good'), [
+			var k3 = qos.card(_('Throttled Traffic & Blocked Drops'), clearBtn || qos.badge(_('0% Steady CPU'), 'good'), [
 				E('div', { class: 'rq-kpi' }, [
 					'↑ ' + qos.formatBps(state.rates.totalUl) + ' / ↓ ' + qos.formatBps(state.rates.totalDl)
 				]),
 				E('p', { class: 'rq-note' }, [
-					_('Hardware rate-limit drops: %d pkts · Offloaded POL2 flows: %d / %d').format(
-						totalDrops || mib.total_drop_pkts || 0,
+					_('POL2 rate drops: %d pkts · DPI blocked: %d pkts (%s) · Offloaded POL2 flows: %d / %d').format(
+						totalHwDrops || mib.total_drop_pkts || 0,
+						totalBlockedPkts,
+						qos.formatBytes(totalBlockedBytes),
 						fe.pol2_bound || 0,
 						fe.total || 0
 					)
 				])
 			]);
 
-			/* Quick Scenario Presets + Add Button */
+			/* Quick Scenario Presets + Add / Block Buttons */
 			var presetBtns = QUICK_PRESETS.map(function(p) {
 				return E('button', {
 					type: 'button',
@@ -611,22 +702,30 @@ return view.extend({
 				}, [p.icon + ' ' + _(p.btnLabel)]);
 			});
 
-			var addBtn = canWrite ? E('button', {
-				type: 'button',
-				class: 'btn cbi-button cbi-button-apply rq-btn-sm',
-				click: function() { openRuleModal({ match_type: 'domain', ul_kbps: 2000, dl_kbps: 0 }, false); }
-			}, [_('+ Add App / Domain Limit')]) : null;
+			var headerActs = canWrite ? E('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, [
+				E('button', {
+					type: 'button',
+					class: 'btn cbi-button cbi-button-remove rq-btn-sm',
+					click: function() { openRuleModal({ action: 'block', match_type: 'apps', app_ids: [], domains: '', ul_kbps: 0, dl_kbps: 0 }, false); }
+				}, ['🚫 ' + _('+ Block App / Domain')]),
+				E('button', {
+					type: 'button',
+					class: 'btn cbi-button cbi-button-apply rq-btn-sm',
+					click: function() { openRuleModal({ action: 'limit', match_type: 'domain', ul_kbps: 2000, dl_kbps: 0 }, false); }
+				}, [_('+ Add App / Domain Limit')])
+			]) : null;
 
-			var presetCard = canWrite ? qos.card(_('Quick Rate-Limit Presets'), addBtn, [
+			var presetCard = canWrite ? qos.card(_('Quick Rate-Limit & Block Presets'), headerActs, [
 				E('div', { class: 'rq-applim-presets' }, presetBtns),
 				E('p', { class: 'rq-note', style: 'margin:8px 0 0' }, [
-					_('Click any preset to pre-fill apps/domains & speed cap (editable before applying), or click "+ Add App / Domain Limit" for any custom domain or multi-app combo.')
+					_('Click any preset to pre-fill apps/domains, click "+ Block App / Domain" to blacklist any app or domain immediately, or click "+ Add App / Domain Limit" for custom speed caps.')
 				])
 			]) : null;
 
 			/* Rules Table */
 			var rows = rules.map(function(r) {
-				var grpRate = r.grp > 0 ? (state.rates.byGrp[String(r.grp)] || { ul: 0, dl: 0 }) : { ul: 0, dl: 0 };
+				var isBlk = (r.action === 'block');
+				var grpRate = (!isBlk && r.grp > 0) ? (state.rates.byGrp[String(r.grp)] || { ul: 0, dl: 0 }) : { ul: 0, dl: 0 };
 				var ulText = fmtKbpsCompact(r.ul_kbps);
 				var dlText = fmtKbpsCompact(r.dl_kbps);
 				var chips = [];
@@ -671,46 +770,79 @@ return view.extend({
 					}
 				});
 
-				var hwSlotEl = (r.enabled && r.grp > 0)
-					? E('div', { class: 'rq-mono' }, [
-						E('strong', {}, ['POL2 #' + r.grp]),
-						E('div', { class: 'rq-note', style: 'margin:2px 0 0;font-size:11px' }, [
-							'UL ' + r.pol2_ul + ' / DL ' + r.pol2_dl
+				var hwSlotEl;
+				if (isBlk) {
+					hwSlotEl = r.enabled
+						? E('div', { class: 'rq-mono' }, [
+							E('span', { class: 'rq-block-tag' }, ['🚫 ' + _('DPI Block')]),
+							E('div', { class: 'rq-note', style: 'margin:2px 0 0;font-size:11px' }, [
+								r.grp > 0 ? _('Group #%d blocked').format(r.grp) : _('No POL2 slot used')
+							])
 						])
-					])
-					: E('span', { class: 'rq-note', style: 'margin:0' }, [r.enabled ? _('Waiting Apply') : _('Disabled')]);
+						: E('span', { class: 'rq-note', style: 'margin:0' }, [_('Disabled')]);
+				} else {
+					hwSlotEl = (r.enabled && r.grp > 0)
+						? E('div', { class: 'rq-mono' }, [
+							E('strong', {}, ['POL2 #' + r.grp]),
+							E('div', { class: 'rq-note', style: 'margin:2px 0 0;font-size:11px' }, [
+								'UL ' + r.pol2_ul + ' / DL ' + r.pol2_dl
+							])
+						])
+						: E('span', { class: 'rq-note', style: 'margin:0' }, [r.enabled ? _('Waiting Apply') : _('Disabled')]);
+				}
 
 				var dropTot = Number(r.drop_pkts || 0);
-				var dropNote = dropTot > 0
-					? E('div', { class: 'rq-applim-drop' }, [
-						_('HW dropped: %d pkts (↑%d / ↓%d)').format(dropTot, r.ul_drop || 0, r.dl_drop || 0)
-					])
-					: null;
+				var trafficCell;
+				if (isBlk) {
+					var bPkts = Number(r.blocked_pkts || 0);
+					var bBytes = Number(r.blocked_bytes || 0);
+					trafficCell = E('td', { class: 'rq-mono' }, [
+						bPkts > 0
+							? E('div', { class: 'rq-applim-drop' }, [_('DPI blocked: %d pkts (%s)').format(bPkts, qos.formatBytes(bBytes))])
+							: E('span', { class: 'rq-note', style: 'margin:0' }, [_('0 pkts blocked')])
+					]);
+				} else {
+					var dropNote = dropTot > 0
+						? E('div', { class: 'rq-applim-drop' }, [
+							_('HW dropped: %d pkts (↑%d / ↓%d)').format(dropTot, r.ul_drop || 0, r.dl_drop || 0)
+						])
+						: null;
+					trafficCell = E('td', { class: 'rq-mono' }, [
+						E('div', {}, ['↑ ' + qos.formatBytes(r.ul_bytes || 0) + ' / ↓ ' + qos.formatBytes(r.dl_bytes || 0)]),
+						dropNote
+					]);
+				}
 
 				return E('tr', { style: r.enabled ? '' : 'opacity:0.58' }, [
 					E('td', { style: 'text-align:center' }, [toggleCb]),
 					E('td', { class: 'rq-wrap' }, [
 						E('div', { style: 'display:flex;align-items:center;gap:6px;flex-wrap:wrap' }, [
 							E('strong', {}, [r.name || r.id]),
+							isBlk ? E('span', { class: 'rq-block-tag' }, ['🚫 ' + _('Blocked')]) : null,
 							E('span', { class: 'rq-dev-src' + (r.match_type === 'domain' ? ' is-dhcp' : (r.match_type === 'apps' ? ' is-alias' : '')) }, [matchTypeLabel(r.match_type)])
 						]),
 						E('div', { class: 'rq-cat-chips', style: 'margin-top:4px' }, chips)
 					]),
 					E('td', {}, [hwSlotEl]),
 					E('td', { class: 'rq-mono' }, [
-						ulText ? E('span', { class: 'rq-limit-tag' }, ['↑ ' + ulText]) : E('span', { class: 'rq-note', style: 'margin:0' }, [_('Unlimited')])
+						isBlk
+							? E('span', { class: 'rq-block-tag' }, [_('Blocked')])
+							: (ulText ? E('span', { class: 'rq-limit-tag' }, ['↑ ' + ulText]) : E('span', { class: 'rq-note', style: 'margin:0' }, [_('Unlimited')]))
 					]),
 					E('td', { class: 'rq-mono' }, [
-						dlText ? E('span', { class: 'rq-limit-tag' }, ['↓ ' + dlText]) : E('span', { class: 'rq-note', style: 'margin:0' }, [_('Unlimited')])
+						isBlk
+							? E('span', { class: 'rq-block-tag' }, [_('Blocked')])
+							: (dlText ? E('span', { class: 'rq-limit-tag' }, ['↓ ' + dlText]) : E('span', { class: 'rq-note', style: 'margin:0' }, [_('Unlimited')]))
 					]),
 					E('td', { class: 'rq-mono' }, [
-						E('div', { style: grpRate.ul > 0 ? 'color:var(--rq-accent);font-weight:600' : 'color:var(--rq-muted)' }, ['↑ ' + qos.formatBps(grpRate.ul)]),
-						E('div', { style: grpRate.dl > 0 ? 'color:var(--rq-good);font-weight:600' : 'color:var(--rq-muted)' }, ['↓ ' + qos.formatBps(grpRate.dl)])
+						isBlk
+							? E('span', { class: 'rq-note', style: 'margin:0' }, ['—'])
+							: E('div', {}, [
+								E('div', { style: grpRate.ul > 0 ? 'color:var(--rq-accent);font-weight:600' : 'color:var(--rq-muted)' }, ['↑ ' + qos.formatBps(grpRate.ul)]),
+								E('div', { style: grpRate.dl > 0 ? 'color:var(--rq-good);font-weight:600' : 'color:var(--rq-muted)' }, ['↓ ' + qos.formatBps(grpRate.dl)])
+							])
 					]),
-					E('td', { class: 'rq-mono' }, [
-						E('div', {}, ['↑ ' + qos.formatBytes(r.ul_bytes || 0) + ' / ↓ ' + qos.formatBytes(r.dl_bytes || 0)]),
-						dropNote
-					]),
+					trafficCell,
 					canWrite ? E('td', {}, [
 						E('div', { style: 'display:flex;gap:6px;flex-wrap:wrap' }, [
 							E('button', {
@@ -722,14 +854,21 @@ return view.extend({
 								type: 'button',
 								class: 'btn cbi-button cbi-button-remove rq-btn-sm',
 								click: function() {
-									if (!window.confirm(_('Delete app/domain rate limit "%s"?').format(r.name || r.id)))
+									var confirmMsg = isBlk
+										? _('Remove block rule "%s" and restore traffic?').format(r.name || r.id)
+										: _('Delete app/domain rate limit "%s"?').format(r.name || r.id);
+									if (!window.confirm(confirmMsg))
 										return;
 									callApplimitDelete(r.id).then(function(res) {
 										if (!res || !res.ok) {
 											ui.addNotification(null, E('p', {}, [_('Delete failed: %s').format((res && res.error) || '')]), 'error');
 											return;
 										}
-										ui.addNotification(null, E('p', {}, [_('Removed rate limit "%s" from ASIC.').format(r.name || r.id)]), 'info');
+										ui.addNotification(null, E('p', {}, [
+											isBlk
+												? _('Removed block rule "%s" and restored access.').format(r.name || r.id)
+												: _('Removed rate limit "%s" from ASIC.').format(r.name || r.id)
+										]), 'info');
 										if (triggerRefresh) triggerRefresh();
 									}).catch(function(err) {
 										ui.addNotification(null, E('p', {}, [err.message || String(err)]), 'error');
@@ -744,13 +883,13 @@ return view.extend({
 			if (!rows.length) {
 				rows.push(E('tr', {}, [
 					E('td', { colspan: canWrite ? 8 : 7, class: 'rq-note' }, [
-						_('No app or domain hardware rate limits configured yet. Pick a quick preset above (e.g., "iQiyi / Youku / Tencent Video UL 2M") or click "+ Add App / Domain Limit" to throttle any domain or app at 0% CPU.')
+						_('No app or domain rate-limit or block rules configured yet. Click "+ Block App / Domain" to blacklist an app, or pick a quick preset above.')
 					])
 				]));
 			}
 
-			var tableCard = qos.card(_('App & Domain Hardware Rate-Limit Rules (L3TE POL2)'),
-				qos.badge(_('%d rules').format(rules.length), activeLimitedCnt > 0 ? 'good' : ''),
+			var tableCard = qos.card(_('App & Domain Rate-Limit & Blacklist Rules'),
+				qos.badge(_('%d rules').format(rules.length), (activeLimitedCnt > 0 || activeBlockedCnt > 0) ? 'good' : ''),
 				[
 					E('div', { class: 'rq-table-wrap' }, [
 						E('table', { class: 'rq-table' }, [
@@ -758,9 +897,9 @@ return view.extend({
 								E('tr', {}, [
 									E('th', { style: 'width:48px;text-align:center' }, [_('On')]),
 									E('th', {}, [_('Rule & Matched Apps / Domains')]),
-									E('th', {}, [_('Hardware Pool')]),
-									E('th', {}, [_('Upload Limit')]),
-									E('th', {}, [_('Download Limit')]),
+									E('th', {}, [_('Engine / Pool')]),
+									E('th', {}, [_('Upload Policy')]),
+									E('th', {}, [_('Download Policy')]),
 									E('th', {}, [_('Live Speed')]),
 									E('th', {}, [_('Total Traffic & Drops')]),
 									canWrite ? E('th', {}, [_('Action')]) : null
@@ -773,10 +912,11 @@ return view.extend({
 
 			dom.content(liveMount, [
 				qosPausedBanner,
-				qos.guideCard(_('How to Use (App & Domain Hardware Rate Limiting)'), [
-					_('1. Click a Quick Preset (e.g., "iQiyi / Youku / Tencent Video UL 2M") or "+ Add App / Domain Limit" to throttle any single domain, domain list, single app, or multi-app combo flowing through the ONU.'),
-					_('2. All domains and apps inside one rule share a single RTL9617C L3TE POL2 hardware token bucket (e.g. combining iQiyi + Youku + Tencent Video caps their combined upload to exactly 2 Mbps at 0% steady-state CPU).'),
-					_('3. Domain matching works via kernel first-packet TLS SNI, QUIC v1/v2 SNI, and HTTP Host inspection (DoH-proof, auto-matches subdomains), and stacks orthogonally with Per-Device Rate Limiting (POL1) and 8-VoQ priorities (Q0–Q7).')
+				kmodBlockWarnBanner,
+				qos.guideCard(_('How to Use (App & Domain Rate Limiting & Blacklist)'), [
+					_('1. Hardware Rate Limit: Click a Quick Preset or "+ Add App / Domain Limit" to cap upload/download speed of any domain, single app, or multi-app combo directly in L3TE POL2 ASIC at 0% CPU.'),
+					_('2. App / Domain Blacklist (Block): Click "+ Block App / Domain" (or switch Policy Action to Blacklist in the editor) to immediately block any app, custom domain, entire app category, or BT/P2P at the first packet via kernel DPI (DoH-proof, supports TLS & QUIC v1/v2 SNI, zero POL2 slots consumed).'),
+					_('3. Instant Effect & Reversibility: Enabling a block rule immediately flushes matching offloaded sessions to cut off active connections; toggling it off or deleting it restores access within seconds.')
 				]),
 				E('div', { class: 'rq-grid' }, [k1, k2, k3]),
 				presetCard,
@@ -787,8 +927,8 @@ return view.extend({
 		renderLive();
 
 		var pageEl = qos.setupLivePage(
-			_('App & Domain Hardware Rate Limiting'),
-			_('Rate-limit any domain, single app, or multi-app combo (e.g. iQiyi / Youku / Tencent Video upload cap) directly in the RTL9617C L3TE POL2 ASIC at 0% steady-state CPU.'),
+			_('App & Domain Rate Limiting & Blacklist'),
+			_('Rate-limit any domain or app combo in the RTL9617C L3TE POL2 ASIC at 0% CPU, or blacklist/block unwanted apps, domains, categories, and BT/P2P directly in kernel first-packet DPI.'),
 			liveMount,
 			function(next) {
 				if (next && next.ok) {
@@ -815,7 +955,7 @@ return view.extend({
 		);
 		/* Ensure latest common.css cache-buster even if browser held an older common.js */
 		var cssLink = document.getElementById('rtl9617c-qos-v2-css');
-		var wantHref = L.resource('rtl9617c-qos-v2/common.css') + '?v=20261129b';
+		var wantHref = L.resource('rtl9617c-qos-v2/common.css') + '?v=20261206a';
 		if (cssLink && cssLink.getAttribute('href') !== wantHref)
 			cssLink.setAttribute('href', wantHref);
 		return pageEl;

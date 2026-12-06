@@ -121,6 +121,8 @@ static int status_show(struct seq_file *m, void *v)
 {
 	const struct dpi_ruleset *rs;
 	u32 n_doms = 0, n_sigs = 0, n_ex = 0;
+	u32 n_bdoms = 0, n_bsigs = 0, bgrp_mask = 0;
+	u32 g;
 
 	rcu_read_lock();
 	rs = rcu_dereference(dpi_active_rs);
@@ -128,6 +130,9 @@ static int status_show(struct seq_file *m, void *v)
 		n_doms = rs->n_doms;
 		n_sigs = rs->n_sigs;
 		n_ex = rs->n_exempts;
+		n_bdoms = rs->n_blocked_doms;
+		n_bsigs = rs->n_blocked_sigs;
+		bgrp_mask = rs->block_grp_mask;
 	}
 	rcu_read_unlock();
 
@@ -163,6 +168,22 @@ static int status_show(struct seq_file *m, void *v)
 	seq_printf(m, "pps_guard_hits=%lld\n", atomic64_read(&dpi_st.pps_guard_hits));
 	seq_printf(m, "manual_overrides=%lld\n", atomic64_read(&dpi_st.manual_overrides));
 	seq_printf(m, "audit_events=%lld\n", atomic64_read(&dpi_st.audit_events));
+	seq_printf(m, "block_supported=1\n");
+	seq_printf(m, "blocked_dom_rules=%u\n", n_bdoms);
+	seq_printf(m, "blocked_sig_rules=%u\n", n_bsigs);
+	seq_printf(m, "block_grp_mask=%u\n", bgrp_mask);
+	seq_printf(m, "blocked_flows=%lld\n", atomic64_read(&dpi_st.blocked_flows));
+	seq_printf(m, "blocked_pkts=%lld\n", atomic64_read(&dpi_st.blocked_pkts));
+	seq_printf(m, "blocked_bytes=%lld\n", atomic64_read(&dpi_st.blocked_bytes));
+	for (g = 1; g <= DPI_AUDIT_GRP_MAX; g++) {
+		s64 bp = atomic64_read(&dpi_st.blocked_grp_pkts[g]);
+		s64 bb = atomic64_read(&dpi_st.blocked_grp_bytes[g]);
+
+		if (bp > 0 || bb > 0) {
+			seq_printf(m, "bgrp_pkts_%u=%lld\n", g, bp);
+			seq_printf(m, "bgrp_bytes_%u=%lld\n", g, bb);
+		}
+	}
 	return 0;
 }
 
@@ -189,13 +210,15 @@ static int apps_show(struct seq_file *m, void *v)
 		struct dpi_app_stat *a = &dpi_apps[i];
 		s64 hits = atomic64_read(&a->hits);
 		s64 bytes = atomic64_read(&a->bytes);
+		s64 bpkts = atomic64_read(&a->blocked_pkts);
+		s64 bbytes = atomic64_read(&a->blocked_bytes);
 
-		if (hits == 0 && bytes == 0)
+		if (hits == 0 && bytes == 0 && bpkts == 0)
 			continue;
-		seq_printf(m, "%u\t%s\t%s\t%d\t%s\t%lld\t%lld\t%u\n",
+		seq_printf(m, "%u\t%s\t%s\t%d\t%s\t%lld\t%lld\t%u\t%lld\t%lld\n",
 			   a->slot, a->app_id, a->app_name,
-			   a->cos <= 7 ? (int)a->cos : -1, dpi_source_name(a->source),
-			   hits, bytes, a->audit_grp);
+			   dpi_cos_to_user(a->cos), dpi_source_name(a->source),
+			   hits, bytes, a->audit_grp, bpkts, bbytes);
 	}
 	spin_unlock_bh(&dpi_apps_lock);
 	return 0;
@@ -238,7 +261,7 @@ static int flows_show(struct seq_file *m, void *v)
 					   fe->key.proto,
 					   &fe->key.ip.v4.src, ntohs(fe->key.sport),
 					   &fe->key.ip.v4.dst, ntohs(fe->key.dport),
-					   fe->cos <= 7 ? (int)fe->cos : -1, dpi_source_name(fe->source),
+					   dpi_cos_to_user(fe->cos), dpi_source_name(fe->source),
 					   aid, aname,
 					   fe->host[0] ? fe->host : "-",
 					   fe->pkts, fe->bytes, fe->peak_pps,
@@ -248,7 +271,7 @@ static int flows_show(struct seq_file *m, void *v)
 					   fe->key.proto,
 					   &fe->key.ip.v6.src, ntohs(fe->key.sport),
 					   &fe->key.ip.v6.dst, ntohs(fe->key.dport),
-					   fe->cos <= 7 ? (int)fe->cos : -1, dpi_source_name(fe->source),
+					   dpi_cos_to_user(fe->cos), dpi_source_name(fe->source),
 					   aid, aname,
 					   fe->host[0] ? fe->host : "-",
 					   fe->pkts, fe->bytes, fe->peak_pps,
@@ -297,6 +320,10 @@ static ssize_t config_write(struct file *file, const char __user *ubuf,
 			continue;
 		if (strcmp(line, "reset_stats") == 0) {
 			dpi_reset_stats_all();
+			continue;
+		}
+		if (strcmp(line, "reset_block_stats") == 0) {
+			dpi_reset_block_stats();
 			continue;
 		}
 		if (strcmp(line, "clear_flows") == 0) {
@@ -405,21 +432,35 @@ static int rules_handle_line(char *line)
 	if (!staged_rs)
 		return -EINVAL;
 
-	/* dom <cos> <app_id> <app_name_no_spaces> <domain> [audit_grp:0..31] */
-	if (strcmp(cmd, "dom") == 0) {
-		char *scos = strsep(&line, " \t");
+	/* bgrp <grp:1..31> (block an entire audit/dynamic group, e.g. category 1..10, BT 25, Elephant 26) */
+	if (strcmp(cmd, "bgrp") == 0) {
+		char *sgrp = strsep(&line, " \t");
+		unsigned int grp = 0;
+
+		if (!sgrp || kstrtouint(sgrp, 10, &grp) || grp == 0 || grp > DPI_AUDIT_GRP_MAX)
+			return -EINVAL;
+		staged_rs->block_grp_mask |= BIT(grp);
+		return 0;
+	}
+
+	/* dom <cos> <app_id> <app_name_no_spaces> <domain> [audit_grp:0..31]
+	 * bdom <app_id> <app_name_no_spaces> <domain> [audit_grp:0..31]
+	 */
+	if (strcmp(cmd, "dom") == 0 || strcmp(cmd, "bdom") == 0) {
+		bool is_blk = (cmd[0] == 'b');
+		char *scos = is_blk ? NULL : strsep(&line, " \t");
 		char *aid = strsep(&line, " \t");
 		char *aname = strsep(&line, " \t");
 		char *dom = strsep(&line, " \t");
 		char *sgrp = strsep(&line, " \t");
-		unsigned int cos, grp = 0;
+		unsigned int cos = is_blk ? DPI_COS_BLOCK : 0, grp = 0;
 		size_t dlen, i;
 		struct dpi_dom_rule *r;
 		u16 slot;
 
-		if (!scos || !aid || !aname || !dom)
+		if ((!is_blk && !scos) || !aid || !aname || !dom)
 			return -EINVAL;
-		if (kstrtouint(scos, 10, &cos) || (cos > 7 && cos != 255))
+		if (!is_blk && (kstrtouint(scos, 10, &cos) || (cos > 7 && cos != DPI_COS_AUDIT)))
 			return -EINVAL;
 		if (sgrp && *sgrp && (kstrtouint(sgrp, 10, &grp) || grp > DPI_AUDIT_GRP_MAX))
 			grp = 0;
@@ -440,31 +481,46 @@ static int rules_handle_line(char *line)
 		r->dom_len = (u8)dlen;
 		r->cos = (u8)cos;
 		r->audit_grp = (u8)grp;
+		r->blocked = is_blk ? 1 : 0;
 		r->app_slot = slot;
 		r->hash = dpi_domain_hash(r->domain, dlen);
 		hlist_add_head(&r->hnode,
 			       &staged_rs->dom_ht[r->hash & (DPI_DOM_HASH_BUCKETS - 1)]);
 		staged_rs->n_doms++;
+		if (is_blk)
+			staged_rs->n_blocked_doms++;
 		return 0;
 	}
 
-	/* sig <cos> <app_id> <app_name> <proto:0|6|17> <pmin> <pmax> <min_len> <max_len> <bytes> <lit_hex> [audit_grp:0..31] */
-	if (strcmp(cmd, "sig") == 0) {
+	/* sig <cos> <app_id> <app_name> <proto:0|6|17> <pmin> <pmax> <min_len> <max_len> <bytes> <lit_hex> [audit_grp:0..31]
+	 * bsig <app_id> <app_name> <proto:0|6|17> <pmin> <pmax> <min_len> <max_len> <bytes> <lit_hex> [audit_grp:0..31]
+	 */
+	if (strcmp(cmd, "sig") == 0 || strcmp(cmd, "bsig") == 0) {
+		bool is_blk = (cmd[0] == 'b');
 		char *f[10];
 		char *sgrp;
-		unsigned int cos, proto, pmin, pmax, minl, maxl, grp = 0;
+		unsigned int cos = is_blk ? DPI_COS_BLOCK : 0, proto, pmin, pmax, minl, maxl, grp = 0;
 		struct dpi_sig_rule *sr;
 		int i, nb, nl;
 
-		for (i = 0; i < 10; i++) {
-			f[i] = strsep(&line, " \t");
-			if (!f[i])
-				return -EINVAL;
+		if (is_blk) {
+			f[0] = NULL;
+			for (i = 1; i < 10; i++) {
+				f[i] = strsep(&line, " \t");
+				if (!f[i])
+					return -EINVAL;
+			}
+		} else {
+			for (i = 0; i < 10; i++) {
+				f[i] = strsep(&line, " \t");
+				if (!f[i])
+					return -EINVAL;
+			}
 		}
 		sgrp = strsep(&line, " \t");
 		if (sgrp && *sgrp && (kstrtouint(sgrp, 10, &grp) || grp > DPI_AUDIT_GRP_MAX))
 			grp = 0;
-		if (kstrtouint(f[0], 10, &cos) || (cos > 7 && cos != 255) ||
+		if ((!is_blk && (kstrtouint(f[0], 10, &cos) || (cos > 7 && cos != DPI_COS_AUDIT))) ||
 		    kstrtouint(f[3], 10, &proto) ||
 		    kstrtouint(f[4], 10, &pmin) || pmin > 65535 ||
 		    kstrtouint(f[5], 10, &pmax) || pmax > 65535 ||
@@ -485,6 +541,7 @@ static int rules_handle_line(char *line)
 
 		sr->cos = (u8)cos;
 		sr->audit_grp = (u8)grp;
+		sr->blocked = is_blk ? 1 : 0;
 		sr->proto = (u8)proto;
 		sr->port_min = (u16)pmin;
 		sr->port_max = (u16)pmax;
@@ -496,6 +553,8 @@ static int rules_handle_line(char *line)
 						   (nb || nl) ? DPI_SRC_OAF_BYTES : DPI_SRC_PORT_SIG,
 						   (u8)grp);
 		staged_rs->n_sigs++;
+		if (is_blk)
+			staged_rs->n_blocked_sigs++;
 		return 0;
 	}
 
@@ -766,7 +825,7 @@ static int audit_log_seq_show(struct seq_file *m, void *v)
 			   e->seq, e->ts_sec, e->proto,
 			   &e->ip.v4.src, ntohs(e->sport),
 			   &e->ip.v4.dst, ntohs(e->dport),
-			   mac_buf, e->cos <= 7 ? (int)e->cos : -1, dpi_source_name(e->source),
+			   mac_buf, dpi_cos_to_user(e->cos), dpi_source_name(e->source),
 			   e->audit_grp,
 			   e->app_id[0] ? e->app_id : "-",
 			   e->app_name[0] ? e->app_name : "-",
@@ -777,7 +836,7 @@ static int audit_log_seq_show(struct seq_file *m, void *v)
 			   e->seq, e->ts_sec, e->proto,
 			   &e->ip.v6.src, ntohs(e->sport),
 			   &e->ip.v6.dst, ntohs(e->dport),
-			   mac_buf, e->cos <= 7 ? (int)e->cos : -1, dpi_source_name(e->source),
+			   mac_buf, dpi_cos_to_user(e->cos), dpi_source_name(e->source),
 			   e->audit_grp,
 			   e->app_id[0] ? e->app_id : "-",
 			   e->app_name[0] ? e->app_name : "-",

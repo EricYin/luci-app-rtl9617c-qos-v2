@@ -45,7 +45,7 @@ var callAuditSaveConfigRpc = decl('audit_save_config', ['enabled', 'quic_sni', '
 var callAuditSetDeviceNameRpc = decl('audit_set_device_name', ['mac', 'name']);
 var callAuditSetGroupRateRpc = decl('audit_set_group_rate', ['grp', 'label', 'ul_kbps', 'dl_kbps']);
 var callApplimitStatusRpc = decl('applimit_status');
-var callApplimitSaveRpc = decl('applimit_save', ['id', 'enabled', 'name', 'match_type', 'app_ids', 'domains', 'category', 'dynamic_type', 'ul_kbps', 'dl_kbps']);
+var callApplimitSaveRpc = decl('applimit_save', ['id', 'enabled', 'name', 'match_type', 'app_ids', 'domains', 'category', 'dynamic_type', 'ul_kbps', 'dl_kbps', 'action']);
 var callApplimitToggleRpc = decl('applimit_toggle', ['id', 'enabled']);
 var callApplimitDeleteRpc = decl('applimit_delete', ['id']);
 var callApplimitClearMibRpc = decl('applimit_clear_mib');
@@ -64,7 +64,7 @@ function ensureCss() {
 	document.head.appendChild(E('link', {
 		id: id,
 		rel: 'stylesheet',
-		href: L.resource('rtl9617c-qos-v2/common.css') + '?v=20261129b'
+		href: L.resource('rtl9617c-qos-v2/common.css') + '?v=20261206a'
 	}));
 }
 
@@ -74,8 +74,18 @@ function badge(text, tone) {
 
 function queueTag(cos) {
 	var c = Number(cos);
-	if (!isFinite(c) || c < 0 || c > 7)
-		return E('span', { class: 'rq-badge' }, ['—']);
+	if (c === -2) {
+		return E('span', {
+			class: 'rq-q-tag q-block',
+			title: _('Blocked by App / Domain Blacklist (dropped by kernel DPI)')
+		}, [_('Blocked')]);
+	}
+	if (!isFinite(c) || c < 0 || c > 7) {
+		return E('span', {
+			class: 'rq-q-tag q-audit',
+			title: _('Audit only (tracked for hardware POL2 traffic & logs without overriding VoQ priority)')
+		}, [_('Audit')]);
+	}
 	return E('span', { class: 'rq-q-tag q' + c }, ['Q' + c]);
 }
 

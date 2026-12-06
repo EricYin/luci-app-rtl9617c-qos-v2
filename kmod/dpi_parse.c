@@ -88,10 +88,14 @@ static const struct dpi_dom_rule *dpi_lookup_domain_exact(const struct dpi_rules
 	return NULL;
 }
 
-/* Match exact host and parent suffixes (e.g. a.b.douyinvod.com -> douyinvod.com). */
+/* Match exact host and parent suffixes (e.g. a.b.douyinvod.com -> douyinvod.com).
+ * When block rules are active, keep walking parent suffixes so a blocked parent
+ * domain always overrides a more-specific non-blocked catalog/OAF subdomain.
+ */
 const struct dpi_dom_rule *dpi_lookup_domain_suffix(const struct dpi_ruleset *rs,
 						    const char *host, size_t len)
 {
+	const struct dpi_dom_rule *best = NULL;
 	const char *p = host;
 	size_t rem = len;
 	int depth = 0;
@@ -103,8 +107,12 @@ const struct dpi_dom_rule *dpi_lookup_domain_suffix(const struct dpi_ruleset *rs
 		const struct dpi_dom_rule *r = dpi_lookup_domain_exact(rs, p, rem);
 		const char *dot;
 
-		if (r)
-			return r;
+		if (r) {
+			if (r->blocked || !rs->n_blocked_doms)
+				return r;
+			if (!best)
+				best = r;
+		}
 		dot = memchr(p, '.', rem);
 		if (!dot)
 			break;
@@ -112,7 +120,7 @@ const struct dpi_dom_rule *dpi_lookup_domain_suffix(const struct dpi_ruleset *rs
 		p = dot + 1;
 		depth++;
 	}
-	return NULL;
+	return best;
 }
 
 /* Copy and lowercase hostname, rejecting non-DNS characters. */
@@ -654,7 +662,8 @@ void dpi_inspect_payload(const struct dpi_ruleset *rs,
 			res->host_source = DPI_SRC_TLS_SNI;
 			if (dr) {
 				res->matched = true;
-				res->cos = (dr->cos <= 7) ? dr->cos : 255;
+				res->blocked = (dr->blocked != 0);
+				res->cos = dr->blocked ? DPI_COS_BLOCK : ((dr->cos <= 7) ? dr->cos : DPI_COS_AUDIT);
 				res->source = DPI_SRC_TLS_SNI;
 				res->audit_grp = dr->audit_grp;
 				res->app_slot = dr->app_slot;
@@ -668,7 +677,8 @@ void dpi_inspect_payload(const struct dpi_ruleset *rs,
 				res->host_source = DPI_SRC_HTTP_HOST;
 				if (dr) {
 					res->matched = true;
-					res->cos = (dr->cos <= 7) ? dr->cos : 255;
+					res->blocked = (dr->blocked != 0);
+					res->cos = dr->blocked ? DPI_COS_BLOCK : ((dr->cos <= 7) ? dr->cos : DPI_COS_AUDIT);
 					res->source = DPI_SRC_HTTP_HOST;
 					res->audit_grp = dr->audit_grp;
 					res->app_slot = dr->app_slot;
@@ -687,7 +697,8 @@ void dpi_inspect_payload(const struct dpi_ruleset *rs,
 			res->host_source = DPI_SRC_QUIC_SNI;
 			if (dr) {
 				res->matched = true;
-				res->cos = (dr->cos <= 7) ? dr->cos : 255;
+				res->blocked = (dr->blocked != 0);
+				res->cos = dr->blocked ? DPI_COS_BLOCK : ((dr->cos <= 7) ? dr->cos : DPI_COS_AUDIT);
 				res->source = DPI_SRC_QUIC_SNI;
 				res->audit_grp = dr->audit_grp;
 				res->app_slot = dr->app_slot;
@@ -728,7 +739,8 @@ void dpi_inspect_payload(const struct dpi_ruleset *rs,
 			continue;
 
 		res->matched = true;
-		res->cos = (sr->cos <= 7) ? sr->cos : 255;
+		res->blocked = (sr->blocked != 0);
+		res->cos = sr->blocked ? DPI_COS_BLOCK : ((sr->cos <= 7) ? sr->cos : DPI_COS_AUDIT);
 		res->source = (sr->n_bytes || sr->lit_len) ? DPI_SRC_OAF_BYTES : DPI_SRC_PORT_SIG;
 		res->audit_grp = sr->audit_grp;
 		res->app_slot = sr->app_slot;

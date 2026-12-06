@@ -1814,7 +1814,7 @@ return view.extend({
 						}, [auditSourceLabel(e.source)])
 					]),
 					E('td', {}, [
-						e.cos >= 0 ? qos.queueTag(e.cos) : E('span', { class: 'rq-note', style: 'margin:0' }, ['—'])
+						qos.queueTag(e.cos)
 					])
 				]);
 			});

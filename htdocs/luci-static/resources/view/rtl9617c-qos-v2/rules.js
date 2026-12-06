@@ -1059,7 +1059,7 @@ function openRuleDrilldownModal(spec, hints) {
 					E('td', {}, [
 						E('span', { class: 'rq-drill-tag is-good' }, [qos.sourceLabel(a.source)])
 					]),
-					E('td', {}, [a.cos >= 0 ? qos.queueTag(a.cos) : E('span', { class: 'rq-note', style: 'margin:0' }, ['—'])]),
+					E('td', {}, [qos.queueTag(a.cos)]),
 					E('td', { class: 'rq-mono' }, [hitText.join(' · ')]),
 					E('td', { class: 'rq-mono' }, [a.bytes > 0 ? qos.formatBytes(a.bytes) : '—']),
 					E('td', { class: 'rq-wrap' }, [

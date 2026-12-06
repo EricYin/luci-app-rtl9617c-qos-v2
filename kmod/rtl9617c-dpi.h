@@ -68,6 +68,18 @@ enum dpi_source_kind {
 #define DPI_AUDIT_GRP_MANUAL	28U
 #define DPI_AUDIT_GRP_OTHER	31U
 
+#define DPI_COS_AUDIT		255U
+#define DPI_COS_BLOCK		254U
+
+static inline int dpi_cos_to_user(u8 cos)
+{
+	if (cos <= 7)
+		return (int)cos;
+	if (cos == DPI_COS_BLOCK)
+		return -2;
+	return -1;
+}
+
 #define DPI_AUDIT_RING_SIZE	4096U
 #define DPI_AUDIT_RING_MASK	(DPI_AUDIT_RING_SIZE - 1U)
 #define DPI_DNS_DEDUP_SLOTS	256U
@@ -102,6 +114,11 @@ struct dpi_stats {
 	atomic64_t pps_guard_hits;
 	atomic64_t manual_overrides;
 	atomic64_t audit_events;
+	atomic64_t blocked_flows;
+	atomic64_t blocked_pkts;
+	atomic64_t blocked_bytes;
+	atomic64_t blocked_grp_pkts[DPI_AUDIT_GRP_MAX + 1];
+	atomic64_t blocked_grp_bytes[DPI_AUDIT_GRP_MAX + 1];
 };
 
 struct dpi_app_stat {
@@ -109,10 +126,13 @@ struct dpi_app_stat {
 	u8 cos;
 	u8 source;
 	u8 audit_grp;
+	u8 blocked;
 	char app_id[DPI_APP_ID_LEN];
 	char app_name[DPI_APP_NAME_LEN];
 	atomic64_t hits;
 	atomic64_t bytes;
+	atomic64_t blocked_pkts;
+	atomic64_t blocked_bytes;
 };
 
 struct dpi_dom_rule {
@@ -121,6 +141,7 @@ struct dpi_dom_rule {
 	u16 app_slot;
 	u8 cos;
 	u8 audit_grp;
+	u8 blocked;
 	u8 dom_len;
 	char domain[DPI_HOST_LEN];
 };
@@ -134,6 +155,7 @@ struct dpi_sig_rule {
 	u16 app_slot;
 	u8 cos;
 	u8 audit_grp;
+	u8 blocked;
 	u8 proto;	/* 0 = any, IPPROTO_TCP, IPPROTO_UDP */
 	u16 port_min;
 	u16 port_max;
@@ -163,6 +185,9 @@ struct dpi_ruleset {
 	u32 n_sigs;
 	struct dpi_exempt_rule *exempts;
 	u32 n_exempts;
+	u32 block_grp_mask;
+	u32 n_blocked_doms;
+	u32 n_blocked_sigs;
 };
 
 struct dpi_tuple_key {
@@ -209,10 +234,12 @@ struct dpi_flow_entry {
 #define DPI_FFLAG_MANUAL	BIT(2)
 #define DPI_FFLAG_EXEMPT	BIT(3)
 #define DPI_FFLAG_COS_VALID	BIT(4)
+#define DPI_FFLAG_BLOCKED	BIT(5)
 
 struct dpi_match_result {
 	bool matched;
 	bool is_bt;
+	bool blocked;
 	u8 cos;
 	u8 source;
 	u8 host_source;	/* source of extracted host even if no QoS rule matched */
@@ -273,6 +300,8 @@ const char *dpi_source_name(u8 src);
 u16 dpi_find_or_add_app(const char *app_id, const char *app_name, u8 cos,
 			u8 src, u8 audit_grp);
 void dpi_record_app_hit(u16 app_slot, u64 bytes);
+void dpi_record_block(u16 app_slot, u8 audit_grp, u64 bytes, bool new_flow);
+void dpi_reset_block_stats(void);
 void dpi_reset_stats_all(void);
 void dpi_clear_all_flows(void);
 void dpi_rebind_flows_ruleset(const struct dpi_ruleset *rs);
