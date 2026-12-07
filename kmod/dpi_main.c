@@ -194,10 +194,23 @@ void dpi_audit_emit(const struct dpi_tuple_key *key, const u8 *lan_mac,
 		    u16 app_slot, const char *host, u64 bytes)
 {
 	struct dpi_audit_event *ev;
+	char local_aid[DPI_APP_ID_LEN] = "";
+	char local_aname[DPI_APP_NAME_LEN] = "";
+	u8 local_app_grp = 0;
 	u64 seq;
 
 	if (!READ_ONCE(dpi_cfg.audit_enabled) || !dpi_audit_ring || !key)
 		return;
+
+	if (app_slot > 0 && app_slot < DPI_MAX_APPS) {
+		spin_lock_bh(&dpi_apps_lock);
+		if (app_slot <= dpi_app_count) {
+			strscpy(local_aid, dpi_apps[app_slot].app_id, sizeof(local_aid));
+			strscpy(local_aname, dpi_apps[app_slot].app_name, sizeof(local_aname));
+			local_app_grp = dpi_apps[app_slot].audit_grp;
+		}
+		spin_unlock_bh(&dpi_apps_lock);
+	}
 
 	spin_lock_bh(&dpi_audit_lock);
 	seq = ++dpi_audit_next_seq;
@@ -209,7 +222,7 @@ void dpi_audit_emit(const struct dpi_tuple_key *key, const u8 *lan_mac,
 	ev->proto = key->proto;
 	ev->cos = cos;
 	ev->source = source;
-	ev->audit_grp = audit_grp;
+	ev->audit_grp = audit_grp ? audit_grp : local_app_grp;
 	ev->has_mac = has_mac ? 1 : 0;
 	if (has_mac && lan_mac)
 		ether_addr_copy(ev->lan_mac, lan_mac);
@@ -217,12 +230,10 @@ void dpi_audit_emit(const struct dpi_tuple_key *key, const u8 *lan_mac,
 	ev->dport = key->dport;
 	memcpy(&ev->ip, &key->ip, sizeof(ev->ip));
 	ev->bytes = bytes;
-	if (app_slot > 0 && app_slot < DPI_MAX_APPS) {
-		strscpy(ev->app_id, dpi_apps[app_slot].app_id, sizeof(ev->app_id));
-		strscpy(ev->app_name, dpi_apps[app_slot].app_name, sizeof(ev->app_name));
-		if (!ev->audit_grp)
-			ev->audit_grp = dpi_apps[app_slot].audit_grp;
-	}
+	if (local_aid[0])
+		strscpy(ev->app_id, local_aid, sizeof(ev->app_id));
+	if (local_aname[0])
+		strscpy(ev->app_name, local_aname, sizeof(ev->app_name));
 	if (host && *host)
 		strscpy(ev->host, host, sizeof(ev->host));
 	if (dpi_audit_count < DPI_AUDIT_RING_SIZE)
@@ -424,18 +435,47 @@ static void dpi_flow_evict_one_locked(u32 start_bkt)
 {
 	u32 i;
 	struct dpi_flow_entry *oldest = NULL;
+	struct dpi_flow_entry *oldest_blocked = NULL;
 
+	/* Fast path: scan 16 buckets preferring non-blocked entries */
 	for (i = 0; i < 16; i++) {
 		u32 bkt = (start_bkt + i) & (DPI_FLOW_HASH_BUCKETS - 1);
 		struct dpi_flow_entry *fe;
 
 		hlist_for_each_entry(fe, &dpi_flow_ht[bkt], hnode) {
-			if (fe->flags & DPI_FFLAG_BLOCKED)
+			if (fe->flags & DPI_FFLAG_BLOCKED) {
+				if (!oldest_blocked ||
+				    time_before(fe->last_jiffies, oldest_blocked->last_jiffies))
+					oldest_blocked = fe;
 				continue;
+			}
 			if (!oldest || time_before(fe->last_jiffies, oldest->last_jiffies))
 				oldest = fe;
 		}
 	}
+
+	/* Fallback: scan remaining buckets if first 16 had no non-blocked entry */
+	if (!oldest) {
+		for (i = 16; i < DPI_FLOW_HASH_BUCKETS; i++) {
+			u32 bkt = (start_bkt + i) & (DPI_FLOW_HASH_BUCKETS - 1);
+			struct dpi_flow_entry *fe;
+
+			hlist_for_each_entry(fe, &dpi_flow_ht[bkt], hnode) {
+				if (fe->flags & DPI_FFLAG_BLOCKED) {
+					if (!oldest_blocked ||
+					    time_before(fe->last_jiffies, oldest_blocked->last_jiffies))
+						oldest_blocked = fe;
+					continue;
+				}
+				if (!oldest || time_before(fe->last_jiffies, oldest->last_jiffies))
+					oldest = fe;
+			}
+		}
+	}
+
+	if (!oldest)
+		oldest = oldest_blocked;
+
 	if (oldest) {
 		hlist_del(&oldest->hnode);
 		kfree(oldest);
@@ -452,8 +492,11 @@ struct dpi_flow_entry *dpi_flow_upsert_locked(const struct dpi_tuple_key *key, u
 	if (fe)
 		return fe;
 
-	if (dpi_flow_count >= DPI_MAX_FLOWS)
+	if (dpi_flow_count >= DPI_MAX_FLOWS) {
 		dpi_flow_evict_one_locked(bkt);
+		if (dpi_flow_count >= DPI_MAX_FLOWS)
+			return NULL;
+	}
 
 	fe = kzalloc(sizeof(*fe), GFP_ATOMIC);
 	if (!fe)
@@ -608,7 +651,9 @@ static int dpi_fe_audit_lookup(const struct rtl_fe_audit_tuple *t)
 	struct dpi_tuple_key key;
 	struct dpi_flow_entry *fe;
 	u32 khash;
+	u16 lookup_app_slot = 0;
 	int grp = 0;
+	int fallback_grp = 0;
 
 	if (!t || !READ_ONCE(dpi_cfg.audit_enabled))
 		return -1;
@@ -658,19 +703,32 @@ static int dpi_fe_audit_lookup(const struct rtl_fe_audit_tuple *t)
 		}
 		if (fe->audit_grp > 0 && fe->audit_grp <= DPI_AUDIT_GRP_MAX)
 			grp = fe->audit_grp;
-		else if (fe->app_slot > 0 && fe->app_slot < DPI_MAX_APPS &&
-			 dpi_apps[fe->app_slot].audit_grp > 0)
-			grp = dpi_apps[fe->app_slot].audit_grp;
-		else if (fe->flags & DPI_FFLAG_BT)
-			grp = DPI_AUDIT_GRP_BT;
-		else if (fe->source == DPI_SRC_ELEPHANT)
-			grp = DPI_AUDIT_GRP_ELEPHANT;
-		else if (fe->source == DPI_SRC_PPS_GUARD)
-			grp = DPI_AUDIT_GRP_PPS;
-		else if (fe->flags & DPI_FFLAG_MANUAL)
-			grp = DPI_AUDIT_GRP_MANUAL;
+		else if (fe->app_slot > 0 && fe->app_slot < DPI_MAX_APPS)
+			lookup_app_slot = fe->app_slot;
+
+		if (!grp) {
+			if (fe->flags & DPI_FFLAG_BT)
+				fallback_grp = DPI_AUDIT_GRP_BT;
+			else if (fe->source == DPI_SRC_ELEPHANT)
+				fallback_grp = DPI_AUDIT_GRP_ELEPHANT;
+			else if (fe->source == DPI_SRC_PPS_GUARD)
+				fallback_grp = DPI_AUDIT_GRP_PPS;
+			else if (fe->flags & DPI_FFLAG_MANUAL)
+				fallback_grp = DPI_AUDIT_GRP_MANUAL;
+		}
 	}
 	spin_unlock_bh(&dpi_flow_lock);
+
+	if (!grp && lookup_app_slot > 0 && lookup_app_slot < DPI_MAX_APPS) {
+		spin_lock_bh(&dpi_apps_lock);
+		if (lookup_app_slot <= dpi_app_count &&
+		    dpi_apps[lookup_app_slot].audit_grp > 0 &&
+		    dpi_apps[lookup_app_slot].audit_grp <= DPI_AUDIT_GRP_MAX)
+			grp = dpi_apps[lookup_app_slot].audit_grp;
+		spin_unlock_bh(&dpi_apps_lock);
+	}
+	if (!grp)
+		grp = fallback_grp;
 
 	return grp > 0 ? grp : DPI_AUDIT_GRP_OTHER;
 }
@@ -714,12 +772,16 @@ static unsigned int dpi_dns_local_in_hook(void *priv, struct sk_buff *skb,
 	if (!READ_ONCE(dpi_cfg.audit_enabled) || !READ_ONCE(dpi_cfg.audit_dns))
 		return NF_ACCEPT;
 
+	local_bh_disable();
 	scratch = this_cpu_ptr(dpi_scratch_buf);
 	if (!dpi_extract_l4_payload(skb, &proto, &sport, &dport, scratch, &pay_len) ||
-	    proto != IPPROTO_UDP || dport != 53 || pay_len < 17)
+	    proto != IPPROTO_UDP || dport != 53 || pay_len < 17) {
+		local_bh_enable();
 		return NF_ACCEPT;
+	}
 
 	qlen = dpi_extract_dns_qname(scratch, pay_len, qname, sizeof(qname));
+	local_bh_enable();
 	if (qlen == 0)
 		return NF_ACCEPT;
 
@@ -802,6 +864,57 @@ static unsigned int dpi_forward_hook(void *priv, struct sk_buff *skb,
 #endif
 	/* Fast path: manual override or already finalized flows -> zero DPI work */
 	if (unlikely(mark & DPI_MARK_MANUAL)) {
+		bool manual_has_blocks;
+
+		rcu_read_lock();
+		rs = rcu_dereference(dpi_active_rs);
+		manual_has_blocks = rs && (rs->n_blocked_doms || rs->n_blocked_sigs || rs->block_grp_mask);
+		rcu_read_unlock();
+
+		if (unlikely(manual_has_blocks) &&
+		    (ot->src.l3num == NFPROTO_IPV4 || ot->src.l3num == NFPROTO_IPV6)) {
+			bool already_blocked = false;
+			u16 b_app = 0;
+			u8 b_grp = 0;
+
+			memset(&key, 0, sizeof(key));
+			key.proto = ot->dst.protonum;
+			key.sport = ot->src.u.all;
+			key.dport = ot->dst.u.all;
+			if (ot->src.l3num == NFPROTO_IPV4) {
+				key.family = AF_INET;
+				key.ip.v4.src = ot->src.u3.ip;
+				key.ip.v4.dst = ot->dst.u3.ip;
+			} else {
+				key.family = AF_INET6;
+				key.ip.v6.src = ot->src.u3.in6;
+				key.ip.v6.dst = ot->dst.u3.in6;
+			}
+			khash = dpi_tuple_hash(&key);
+
+			spin_lock_bh(&dpi_flow_lock);
+			{
+				struct dpi_flow_entry *bfe = dpi_flow_lookup_locked(&key, khash);
+
+				if (bfe && (bfe->flags & DPI_FFLAG_BLOCKED)) {
+					bfe->pkts++;
+					bfe->bytes += skb->len;
+					bfe->last_jiffies = jiffies;
+					b_app = bfe->app_slot;
+					b_grp = bfe->audit_grp;
+					already_blocked = true;
+				}
+			}
+			spin_unlock_bh(&dpi_flow_lock);
+
+			if (already_blocked) {
+				if (mark & DPI_MARK_DONE)
+					dpi_ct_mark_update(ct, 0, DPI_MARK_DONE);
+				dpi_record_block(b_app, b_grp, skb->len, false);
+				return NF_DROP;
+			}
+		}
+
 		if (qos_enabled && (mark & DPI_MARK_COS_VALID))
 			skb->priority = (mark & DPI_MARK_COS_MASK) >> DPI_MARK_COS_SHIFT;
 		if (!(mark & DPI_MARK_DONE))
@@ -895,6 +1008,7 @@ static unsigned int dpi_forward_hook(void *priv, struct sk_buff *skb,
 		bool want_quic = READ_ONCE(dpi_cfg.audit_quic) || has_blocks;
 
 		atomic64_inc(&dpi_st.pkts_inspected);
+		local_bh_disable();
 		scratch = this_cpu_ptr(dpi_scratch_buf);
 		quic_buf = this_cpu_ptr(dpi_quic_buf);
 
@@ -916,6 +1030,7 @@ static unsigned int dpi_forward_hook(void *priv, struct sk_buff *skb,
 					    want_bt, READ_ONCE(dpi_cfg.bt_cos),
 					    want_quic, &res);
 		}
+		local_bh_enable();
 		rcu_read_unlock();
 	}
 

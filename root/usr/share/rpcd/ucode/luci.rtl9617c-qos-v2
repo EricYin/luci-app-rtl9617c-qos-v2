@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 'use strict';
 
-import { access, chmod, error as fs_error, glob, mkdir, open, popen, readfile, rename, stat, unlink, writefile } from 'fs';
+import { access, chmod, error as fs_error, glob, mkdir, open, popen, readfile, readlink, rename, stat, unlink, writefile } from 'fs';
 import { cursor } from 'uci';
 import * as qos from 'rtl9617c.qos_v2';
 
+const MY_PID = readlink('/proc/self') || ('' + time());
 let last_debugfs_error = null;
 
 function uptime_ms() {
@@ -42,7 +43,7 @@ function write_whole_file(path, content, mode) {
 		if (!access(dir, 'd'))
 			mkdir(dir, 0755);
 	}
-	let tmp = path + '.tmp';
+	let tmp = `${path}.tmp.${MY_PID}`;
 	if (writefile(tmp, content) == null)
 		return false;
 	chmod(tmp, mode || 0644);
@@ -458,6 +459,298 @@ function is_proc_running(comm) {
 			return true;
 	}
 	return false;
+}
+
+function is_cmdline_running(prog_name) {
+	let suffix = '/' + prog_name;
+	let slen = length(suffix);
+	for (let p in glob('/proc/[0-9]*/cmdline')) {
+		let raw = readfile(p);
+		if (raw == null || index(raw, prog_name) < 0)
+			continue;
+		let args = split(raw, '\0');
+		for (let i = 0; i < length(args) && i < 2; i++) {
+			let a = args[i];
+			if (a == prog_name || (length(a) >= slen && substr(a, -slen) == suffix))
+				return true;
+		}
+	}
+	return false;
+}
+
+const DBG_UINT_RE = /^(0|[1-9][0-9]{0,9}|0x[0-9a-fA-F]{1,8})$/;
+const DBG_BIT_RE = /^[01]$/;
+const DBG_MAC_RE = /^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$/;
+const DBG_IPV4_RE = /^([0-9]{1,3}\.){3}[0-9]{1,3}$/;
+const DBG_PORT_RE = /^[0-9]{1,5}(-[0-9]{1,5})?$/;
+
+function tokenize_debugfs_cmd(raw, max_len) {
+	if (type(raw) != 'string')
+		return null;
+	let lim = max_len || 256;
+	if (length(raw) == 0 || length(raw) > lim || index(raw, '\x00') >= 0)
+		return null;
+	let norm = replace(raw, /\t/g, ' ');
+	if (match(norm, /[[:cntrl:]]/))
+		return null;
+	let s = trim(norm);
+	if (s == '' || !match(s, /^[a-zA-Z0-9_.:/= -]+$/))
+		return null;
+	let toks = split(s, / +/);
+	if (!length(toks) || length(toks) > 24)
+		return null;
+	return { cmd: join(' ', toks), toks };
+}
+
+function is_dbg_uint(t) {
+	return t != null && match(t, DBG_UINT_RE) != null;
+}
+
+function is_dbg_bit(t) {
+	return t != null && match(t, DBG_BIT_RE) != null;
+}
+
+function is_dbg_ipv4(t) {
+	if (t == null || !match(t, DBG_IPV4_RE))
+		return false;
+	for (let oct in split(t, '.')) {
+		if (+oct > 255)
+			return false;
+	}
+	return true;
+}
+
+function validate_pie_cmd(raw) {
+	let p = tokenize_debugfs_cmd(raw, 190);
+	if (!p) return null;
+	let t = p.toks, n = length(t), v = t[0];
+	if (v == 'reset') return n == 1 ? p.cmd : null;
+	if (v == 'enable' || v == 'ecn') return (n == 2 && is_dbg_bit(t[1])) ? p.cmd : null;
+	if (v == 'port') return (n == 4 && is_dbg_bit(t[1]) && is_dbg_uint(t[2]) && is_dbg_bit(t[3])) ? p.cmd : null;
+	if (v == 'map') return (n == 5 && is_dbg_uint(t[1]) && is_dbg_uint(t[2]) && is_dbg_uint(t[3]) && is_dbg_bit(t[4])) ? p.cmd : null;
+	if (v == 'target') {
+		if (n < 4 || n > 7) return null;
+		if (t[1] != 'all' && !is_dbg_uint(t[1])) return null;
+		if (t[2] != 'all' && !is_dbg_uint(t[2])) return null;
+		for (let i = 3; i < n; i++) {
+			if (!is_dbg_uint(t[i])) return null;
+		}
+		return p.cmd;
+	}
+	if (v == 'rate') {
+		if (n < 3 || n > 4) return null;
+		if (t[1] != 'all' && !is_dbg_uint(t[1])) return null;
+		for (let i = 2; i < n; i++) {
+			if (!is_dbg_uint(t[i])) return null;
+		}
+		return p.cmd;
+	}
+	if (v == 'pool') {
+		if (n != 9) return null;
+		for (let i = 1; i < 9; i++) {
+			if (!is_dbg_uint(t[i])) return null;
+		}
+		return p.cmd;
+	}
+	if (v == 'aqm') {
+		if (n < 3 || n > 4) return null;
+		for (let i = 1; i < n; i++) {
+			if (!is_dbg_uint(t[i])) return null;
+		}
+		return p.cmd;
+	}
+	return null;
+}
+
+function validate_cls_cmd(raw) {
+	let p = tokenize_debugfs_cmd(raw, 256);
+	if (!p) return null;
+	let t = p.toks, n = length(t), v = t[0];
+	if (v == 'flush') {
+		if (n == 1) return p.cmd;
+		if (n == 2 && match(t[1], /^(wan|lan|all|0|1)$/)) return p.cmd;
+		return null;
+	}
+	if (v == 'del')
+		return (n == 3 && match(t[1], /^(wan|lan|0|1)$/) && is_dbg_uint(t[2])) ? p.cmd : null;
+	if (v != 'add' || n < 2)
+		return null;
+	for (let i = 1; i < n; i++) {
+		let eq = index(t[i], '=');
+		if (eq <= 0 || eq == length(t[i]) - 1)
+			return null;
+		let k = substr(t[i], 0, eq);
+		let val = substr(t[i], eq + 1);
+		if (k == 'profile') {
+			if (!match(val, /^(wan|lan|0|1)$/)) return null;
+		} else if (k == 'type') {
+			if (!match(val, /^(full|v4|v6|auto)$/)) return null;
+		} else if (k == 'src' || k == 'dst') {
+			if (qos.normalize_ip(val) == null) return null;
+		} else if (k == 'proto') {
+			if (!match(val, /^(tcp|udp|icmp|icmpv6|gre|esp)$/) && !is_dbg_uint(val)) return null;
+		} else if (k == 'sport' || k == 'dport') {
+			if (!match(val, DBG_PORT_RE)) return null;
+		} else if (k == 'mac_sa' || k == 'dmac' || k == 'smac') {
+			if (!match(val, DBG_MAC_RE)) return null;
+		} else if (k == 'action') {
+			if (!match(val, /^(drop|redirect|pbr|trap|qos|permit|mirror)$/)) return null;
+		} else if (k == 'ldpid') {
+			if (!match(val, /^(pe0|pe1|cpu0)$/) && !is_dbg_uint(val)) return null;
+		} else if (k == 'override' || k == 'frag' || k == 'ttl1' || k == 'mc' || k == 'deepq' || k == 'continue' || k == 'mirror') {
+			if (!is_dbg_bit(val)) return null;
+		} else if (k == 'slot' || k == 'id' || k == 'pri' || k == 'rslt' || k == 'dscp' || k == 'ecn' ||
+			   k == 'vid' || k == 'lspid' || k == 'tcp_flags' || k == 'set_cos' || k == 'set_dscp' ||
+			   k == 'pol1' || k == 'pol2' || k == 'pol3') {
+			if (!is_dbg_uint(val)) return null;
+		} else {
+			return null;
+		}
+	}
+	return p.cmd;
+}
+
+function validate_storm_cmd(raw) {
+	let p = tokenize_debugfs_cmd(raw, 158);
+	if (!p) return null;
+	let t = p.toks, n = length(t), v = t[0];
+	if (v == 'reset') return n == 1 ? p.cmd : null;
+	if (v == 'l2') {
+		if (n < 4 || !is_dbg_uint(t[2]) || !match(t[3], /^(uuc|dlf|umc|bc|bcast)$/))
+			return null;
+		if (t[1] == 'clear') return n == 4 ? p.cmd : null;
+		if (t[1] == 'set') {
+			if (n < 5 || n > 7 || !is_dbg_uint(t[4])) return null;
+			if (n >= 6 && t[5] != 'pps' && t[5] != 'bps') return null;
+			if (n == 7 && !is_dbg_uint(t[6])) return null;
+			return p.cmd;
+		}
+		return null;
+	}
+	if (v == 'l3' || v == 'agr') {
+		if (n < 3 || !is_dbg_uint(t[2])) return null;
+		if (t[1] == 'clear') return n == 3 ? p.cmd : null;
+		if (t[1] == 'set') {
+			if (n < 4 || n > 6 || !is_dbg_uint(t[3])) return null;
+			if (n >= 5 && t[4] != 'pps' && t[4] != 'bps') return null;
+			if (n == 6 && !is_dbg_uint(t[5])) return null;
+			return p.cmd;
+		}
+		return null;
+	}
+	return null;
+}
+
+function validate_specpkt_cmd(raw) {
+	let p = tokenize_debugfs_cmd(raw, 158);
+	if (!p) return null;
+	let t = p.toks, n = length(t), v = t[0];
+	if (v == 'l2') {
+		if (n < 5 || n > 7 || t[1] != 'set' || !is_dbg_uint(t[2]) || !is_dbg_uint(t[3]))
+			return null;
+		if (!match(t[4], /^(fwd|trap|drop|limit)$/))
+			return null;
+		for (let i = 5; i < n; i++) {
+			if (!is_dbg_uint(t[i])) return null;
+		}
+		return p.cmd;
+	}
+	if (v == 'l3') {
+		if (n < 5 || n > 10 || t[1] != 'set' || !is_dbg_uint(t[2]) || !is_dbg_uint(t[3]))
+			return null;
+		if (!match(t[4], /^(off|fwd|trap|drop|limit)$/))
+			return null;
+		for (let i = 5; i < n; i++) {
+			if (!is_dbg_uint(t[i])) return null;
+		}
+		return p.cmd;
+	}
+	if (v == 'arp' || v == 'arp_filter') {
+		if (n == 2 && (t[1] == 'off' || t[1] == '0'))
+			return p.cmd;
+		if (n == 4 && (t[1] == 'on' || t[1] == '1') && is_dbg_ipv4(t[2]) && is_dbg_ipv4(t[3]))
+			return p.cmd;
+		return null;
+	}
+	return null;
+}
+
+function validate_l2_cls_cmd(raw) {
+	let p = tokenize_debugfs_cmd(raw, 254);
+	if (!p) return null;
+	let t = p.toks, n = length(t), v = t[0];
+	if (v == 'clear') return n == 1 ? p.cmd : null;
+	if (v == 'del') return (n == 2 && is_dbg_uint(t[1])) ? p.cmd : null;
+	if (v != 'add' || n < 3 || !is_dbg_uint(t[1]))
+		return null;
+	for (let i = 2; i < n; i++) {
+		let eq = index(t[i], '=');
+		if (eq <= 0 || eq == length(t[i]) - 1)
+			return null;
+		let k = substr(t[i], 0, eq);
+		let val = substr(t[i], eq + 1);
+		if (k == 'mac_da' || k == 'mac_sa') {
+			if (!match(val, DBG_MAC_RE)) return null;
+		} else if (k == 'ip_sa' || k == 'ip_da') {
+			let nip = qos.normalize_ip(val);
+			if (nip == null || nip.family != 'ip') return null;
+		} else if (k == 'action') {
+			if (!match(val, /^(drop|trap|permit)$/)) return null;
+		} else if (k == 'vid' || k == 'ethtype' || k == 'spcl' || k == 'proto' ||
+			   k == 'sport' || k == 'dport' || k == 'cos' || k == 'pol' || k == 'grp') {
+			if (!is_dbg_uint(val)) return null;
+		} else {
+			return null;
+		}
+	}
+	return p.cmd;
+}
+
+function validate_tunnel_cmd(raw) {
+	let p = tokenize_debugfs_cmd(raw, 128);
+	if (!p) return null;
+	let t = p.toks, n = length(t), v = t[0];
+	if (v == 'vxlan-dport' || v == 'vxlan-sport-range')
+		return (n == 3 && is_dbg_uint(t[1]) && is_dbg_uint(t[2])) ? p.cmd : null;
+	if (v == 'ecn-check')
+		return (n == 2 && is_dbg_bit(t[1])) ? p.cmd : null;
+	if (v == '6rd-remap') {
+		if (n < 2 || n > 4 || !is_dbg_bit(t[1])) return null;
+		for (let i = 2; i < n; i++) {
+			if (!is_dbg_uint(t[i])) return null;
+		}
+		return p.cmd;
+	}
+	if (v == 'mapt-cfg') {
+		if (n < 2 || n > 4 || !match(t[1], /^(32|40|48|56|64|96)$/)) return null;
+		if (n >= 3 && !is_dbg_uint(t[2])) return null;
+		if (n == 4 && !is_dbg_bit(t[3])) return null;
+		return p.cmd;
+	}
+	return null;
+}
+
+function validate_mirror_cmd(raw) {
+	let p = tokenize_debugfs_cmd(raw, 126);
+	if (!p) return null;
+	let t = p.toks, n = length(t), v = t[0];
+	if (v == 'mode')
+		return (n == 2 && (t[1] == 'global' || t[1] == 'selective')) ? p.cmd : null;
+	if (v == 'flow')
+		return (n == 3 && is_dbg_uint(t[1]) && is_dbg_bit(t[2])) ? p.cmd : null;
+	if (v == 'mire') {
+		if (n < 3 || !match(t[1], /^[0-3]$/)) return null;
+		if (t[2] == 'off') return n == 3 ? p.cmd : null;
+		if (t[2] == 'ingress' || t[2] == 'egress') {
+			if (n < 5 || n > 6 || !is_dbg_uint(t[3]) || !is_dbg_uint(t[4])) return null;
+			if (n == 6 && !is_dbg_bit(t[5])) return null;
+			return p.cmd;
+		}
+		return null;
+	}
+	if (v == 'mire-ctrl')
+		return (n == 4 && is_dbg_bit(t[1]) && is_dbg_bit(t[2]) && is_dbg_bit(t[3])) ? p.cmd : null;
+	return null;
 }
 
 function read_crypto_status() {
@@ -924,10 +1217,16 @@ const methods = {
 		call: function() {
 			let cfg_p = qos.dpi_proc_file('config');
 			let dpi_ok = write_debugfs_cmd(cfg_p, 'reset_stats');
-			let nft = access('/usr/sbin/nft', 'x') ? '/usr/sbin/nft' : null;
-			if (nft)
-				system([nft, 'reset', 'counters', 'table', 'inet', 'fw4']);
-			return { ok: true, dpi_reset: dpi_ok };
+			let nft = access('/usr/sbin/nft', 'x') ? '/usr/sbin/nft' : (access('/sbin/nft', 'x') ? '/sbin/nft' : null);
+			let nft_ok = false;
+			if (nft) {
+				let p = popen([nft, 'reset', 'rules', 'chain', 'inet', 'fw4', 'rtl9617c_qos_v2_mangle'], 'r');
+				if (p) {
+					p.read('all');
+					nft_ok = (p.close() == 0);
+				}
+			}
+			return { ok: true, dpi_reset: dpi_ok, nft_reset: nft_ok };
 		}
 	},
 
@@ -1391,7 +1690,7 @@ const methods = {
 			let usb_active = (cfg.enabled && cfg.storage_mode == 'usb' && eff_usb != '');
 			storage.active_mode = usb_active ? 'usb' : 'ram';
 			storage.active_usb_path = eff_usb;
-			storage.logger_running = is_proc_running('rtl9617c-audit-') || (usb_active && trim(read_cmd_output('pgrep -f rtl9617c-audit-logger')) != '');
+			storage.logger_running = is_proc_running('rtl9617c-audit-') || is_cmdline_running('rtl9617c-audit-logger');
 			storage.usb_stats = eff_usb != '' ? inspect_usb_audit_dir(eff_usb) : null;
 
 			/* Build friendly names for POL2 audit group slots (1..31) */
@@ -1695,6 +1994,8 @@ const methods = {
 
 			let ctx = cursor();
 			ctx.load('rtl9617c_qos_v2');
+			let prev_en = (ctx.get('rtl9617c_qos_v2', 'audit', 'enabled') ?? '1') != '0';
+			let prev_mode = ctx.get('rtl9617c_qos_v2', 'audit', 'storage_mode') || 'auto';
 			if (ctx.get('rtl9617c_qos_v2', 'audit') == null)
 				ctx.set('rtl9617c_qos_v2', 'audit', 'audit');
 			ctx.set('rtl9617c_qos_v2', 'audit', 'enabled', en ? '1' : '0');
@@ -1705,9 +2006,11 @@ const methods = {
 			ctx.set('rtl9617c_qos_v2', 'audit', 'retain_days', '' + retain);
 			ctx.commit('rtl9617c_qos_v2');
 
-			let rc = system(['/usr/libexec/rtl9617c-qos-v2-apply', 'audit-only']);
-			/* Refresh procd service so audit_logger starts/stops cleanly if USB mode toggled */
-			system(['/etc/init.d/rtl9617c-qos-v2', 'reload']);
+			let logger_was_active = prev_en && prev_mode == 'usb';
+			let logger_now_active = en && mode == 'usb';
+			let rc = (logger_was_active || logger_now_active)
+				? system(['/etc/init.d/rtl9617c-qos-v2', 'reload'])
+				: system(['/usr/libexec/rtl9617c-qos-v2-apply', 'audit-only']);
 			return {
 				ok: rc == 0,
 				code: rc,
@@ -2059,8 +2362,8 @@ const methods = {
 	pie_cmd: {
 		args: { cmd: '' },
 		call: function(req) {
-			let s = trim('' + (req.args.cmd ?? ''));
-			if (s == '' || match(s, /[\r\n]/) || !match(s, /^(enable|reset|port|map|target|rate|pool|aqm|ecn)(\s+.*)?$/))
+			let s = validate_pie_cmd(req.args.cmd);
+			if (s == null)
 				return { ok: false, error: 'invalid PIE command' };
 			let path = qos.te_file('pie');
 			if (!access(path, 'w'))
@@ -2089,8 +2392,8 @@ const methods = {
 	cls_cmd: {
 		args: { cmd: '' },
 		call: function(req) {
-			let s = trim('' + (req.args.cmd ?? ''));
-			if (s == '' || match(s, /[\r\n]/) || !match(s, /^(add|del|flush)(\s+.*)?$/))
+			let s = validate_cls_cmd(req.args.cmd);
+			if (s == null)
 				return { ok: false, error: 'invalid L3 CLS command (expected add/del/flush)' };
 			let path = fe_debugfs_file('cls');
 			if (!access(path, 'w'))
@@ -2104,8 +2407,8 @@ const methods = {
 	storm_cmd: {
 		args: { cmd: '' },
 		call: function(req) {
-			let s = trim('' + (req.args.cmd ?? ''));
-			if (s == '' || match(s, /[\r\n]/) || !match(s, /^(l2|l3|agr|reset)(\s+.*)?$/))
+			let s = validate_storm_cmd(req.args.cmd);
+			if (s == null)
 				return { ok: false, error: 'invalid storm control command' };
 			let path = qos.te_file('storm');
 			if (!access(path, 'w'))
@@ -2119,8 +2422,8 @@ const methods = {
 	specpkt_cmd: {
 		args: { cmd: '' },
 		call: function(req) {
-			let s = trim('' + (req.args.cmd ?? ''));
-			if (s == '' || match(s, /[\r\n]/) || !match(s, /^(l2|l3|arp)(\s+.*)?$/))
+			let s = validate_specpkt_cmd(req.args.cmd);
+			if (s == null)
 				return { ok: false, error: 'invalid specpkt command' };
 			let path = qos.te_file('specpkt');
 			if (!access(path, 'w'))
@@ -2134,8 +2437,8 @@ const methods = {
 	l2_cls_cmd: {
 		args: { cmd: '' },
 		call: function(req) {
-			let s = trim('' + (req.args.cmd ?? ''));
-			if (s == '' || match(s, /[\r\n]/) || !match(s, /^(add|del|clear)(\s+.*)?$/))
+			let s = validate_l2_cls_cmd(req.args.cmd);
+			if (s == null)
 				return { ok: false, error: 'invalid l2_cls command' };
 			let path = qos.te_file('l2_cls');
 			if (!access(path, 'w'))
@@ -2149,8 +2452,8 @@ const methods = {
 	tunnel_cmd: {
 		args: { cmd: '' },
 		call: function(req) {
-			let s = trim('' + (req.args.cmd ?? ''));
-			if (s == '' || match(s, /[\r\n]/) || !match(s, /^(vxlan-dport|vxlan-sport-range|ecn-check|6rd-remap|mapt-cfg)(\s+.*)?$/))
+			let s = validate_tunnel_cmd(req.args.cmd);
+			if (s == null)
 				return { ok: false, error: 'invalid tunnel config command' };
 			let path = fe_debugfs_file('tunnel');
 			if (!access(path, 'w'))
@@ -2164,8 +2467,8 @@ const methods = {
 	mirror_cmd: {
 		args: { cmd: '' },
 		call: function(req) {
-			let s = trim('' + (req.args.cmd ?? ''));
-			if (s == '' || match(s, /[\r\n]/) || !match(s, /^(mode|flow|mire|mire-ctrl)(\s+.*)?$/))
+			let s = validate_mirror_cmd(req.args.cmd);
+			if (s == null)
 				return { ok: false, error: 'invalid mirror command' };
 			let path = fe_debugfs_file('mirror');
 			if (!access(path, 'w'))

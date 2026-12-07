@@ -7,12 +7,48 @@
  */
 'use strict';
 
-import { access, open, popen, readfile, rename, writefile } from 'fs';
+import { access, chmod, lstat, mkdir, open, popen, readfile, readlink, rename, unlink } from 'fs';
 import { cursor } from 'uci';
 import * as qos from 'rtl9617c.qos_v2';
 
-const STATE_PATH = qos.AUTORATE_STATE_PATH;
+const RUN_DIR = getenv('RTL9617C_RUN_DIR') || '/var/run/rtl9617c-qos-v2';
+const STATE_PATH = getenv('RTL9617C_RUN_DIR') ? (RUN_DIR + '/autorate.json') : qos.AUTORATE_STATE_PATH;
+const MY_PID = readlink('/proc/self') || ('' + time());
+const HOST_RE = /^[a-zA-Z0-9][a-zA-Z0-9.:-]{0,252}$/;
 const PE_SYSFS_ROOT = '/sys/kernel/rtl9617c_pe';
+let pending_tmp = null;
+
+function on_term_signal(sig) {
+	if (pending_tmp) {
+		unlink(pending_tmp);
+		pending_tmp = null;
+	}
+	exit(128 + (+sig || 15));
+}
+
+signal('SIGINT', on_term_signal);
+signal('SIGTERM', on_term_signal);
+signal('SIGHUP', on_term_signal);
+
+function ensure_run_dir() {
+	let st = lstat(RUN_DIR);
+	if (st == null) {
+		mkdir(RUN_DIR, 0700);
+		chmod(RUN_DIR, 0700);
+		st = lstat(RUN_DIR);
+	}
+	if (st == null || st.type != 'directory')
+		return false;
+	chmod(RUN_DIR, 0700);
+	return true;
+}
+
+function valid_host(h) {
+	if (h == null)
+		return false;
+	let s = '' + h;
+	return index(s, '\x00') < 0 && !match(s, /[[:cntrl:]]/) && match(s, HOST_RE) != null;
+}
 
 function load_cfg() {
 	let ctx = cursor();
@@ -21,7 +57,7 @@ function load_cfg() {
 	let refl_raw = trim('' + (ar.reflectors || '223.5.5.5 119.29.29.29 114.114.114.114'));
 	let reflectors = [];
 	for (let tok in split(refl_raw, /[\s,;]+/)) {
-		if (match(tok, /^[a-zA-Z0-9.:-]+$/))
+		if (valid_host(tok))
 			push(reflectors, tok);
 	}
 	if (!length(reflectors))
@@ -46,7 +82,9 @@ function load_cfg() {
 }
 
 function ping_once_ms(host) {
-	let p = popen(`ping -c 1 -W 1 ${host} 2>/dev/null`, 'r');
+	if (!valid_host(host))
+		return null;
+	let p = popen(['ping', '-c', '1', '-W', '1', '--', '' + host], 'r');
 	if (!p)
 		return null;
 	let out = p.read('all') || '';
@@ -73,7 +111,7 @@ function find_pe_fq_rate_path() {
 }
 
 function read_qdisc_show(tc, dev) {
-	let p = popen(`${tc} qdisc show dev ${dev} 2>/dev/null`, 'r');
+	let p = popen([tc, 'qdisc', 'show', 'dev', dev], 'r');
 	if (!p)
 		return '';
 	let out = p.read('all') || '';
@@ -131,9 +169,25 @@ function apply_rate_kbps(cfg, rate_kbps) {
 }
 
 function write_state(obj) {
-	let tmp = STATE_PATH + '.tmp';
-	if (writefile(tmp, sprintf('%J\n', obj)) != null)
-		rename(tmp, STATE_PATH);
+	if (!ensure_run_dir())
+		return;
+	let tmp = `${RUN_DIR}/autorate.${MY_PID}.tmp`;
+	pending_tmp = tmp;
+	let fd = open(tmp, 'w', 0600);
+	if (!fd) {
+		pending_tmp = null;
+		return;
+	}
+	let n = fd.write(sprintf('%J\n', obj));
+	fd.close();
+	if (n != null && n >= 0) {
+		chmod(tmp, 0600);
+		if (!rename(tmp, STATE_PATH))
+			unlink(tmp);
+	} else {
+		unlink(tmp);
+	}
+	pending_tmp = null;
 }
 
 let cfg = load_cfg();

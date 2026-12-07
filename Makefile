@@ -32,7 +32,7 @@ define Package/luci-app-rtl9617c-qos-v2
   TITLE:=RTL9617C Smart Hardware SQM v2 & Live Cockpit UI
   PKGARCH:=all
   CONFLICTS:=luci-app-rtl9617c-qos
-  DEPENDS:=@TARGET_rtl9617c +kmod-rtl9617c-dpi +luci-base +tc +kmod-sched-flower +kmod-sched-act-police +kmod-sched-mqprio +rpcd-mod-ucode +ucode-mod-fs +ucode-mod-uci
+  DEPENDS:=@TARGET_rtl9617c +kmod-rtl9617c-dpi +luci-base +tc +kmod-sched-core +kmod-sched-flower +kmod-sched-act-police +kmod-sched-mqprio +rpcd-mod-ucode +ucode-mod-fs +ucode-mod-uci
   URL:=https://github.com/crysister/luci-app-rtl9617c-qos-v2
 endef
 
@@ -79,6 +79,15 @@ define Package/luci-app-rtl9617c-qos-v2/install
 	cp -pR $(PKG_BUILD_DIR)/htdocs/* $(1)/www/
 	$(INSTALL_DIR) $(1)/
 	cp -pR $(PKG_BUILD_DIR)/root/* $(1)/
+	$(INSTALL_DIR) $(1)/usr/libexec
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/root/usr/libexec/rtl9617c-qos-v2-apply $(1)/usr/libexec/rtl9617c-qos-v2-apply
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/root/usr/libexec/rtl9617c-qos-v2-autorate $(1)/usr/libexec/rtl9617c-qos-v2-autorate
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/root/usr/libexec/rtl9617c-qos-v2-fw4-include $(1)/usr/libexec/rtl9617c-qos-v2-fw4-include
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/root/usr/libexec/rtl9617c-audit-logger $(1)/usr/libexec/rtl9617c-audit-logger
+	chmod 0755 $(1)/usr/share/rpcd/ucode/luci.rtl9617c-qos-v2 \
+		   $(1)/etc/init.d/rtl9617c-qos-v2 \
+		   $(1)/etc/hotplug.d/iface/90-rtl9617c-qos-v2 \
+		   $(1)/etc/hotplug.d/firewall/90-rtl9617c-qos-v2
 endef
 
 define Package/luci-i18n-rtl9617c-qos-v2-zh-cn/install

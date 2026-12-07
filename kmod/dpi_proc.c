@@ -247,13 +247,21 @@ static int flows_show(struct seq_file *m, void *v)
 		struct dpi_flow_entry *fe;
 
 		hlist_for_each_entry(fe, &dpi_flow_ht[bkt], hnode) {
-			const char *aid = "-";
-			const char *aname = "-";
+			char aid_buf[DPI_APP_ID_LEN] = "-";
+			char aname_buf[DPI_APP_NAME_LEN] = "-";
+			const char *aid = aid_buf;
+			const char *aname = aname_buf;
 			unsigned int age_s = jiffies_to_msecs(now - fe->last_jiffies) / 1000;
 
 			if (fe->app_slot > 0 && fe->app_slot < DPI_MAX_APPS) {
-				aid = dpi_apps[fe->app_slot].app_id;
-				aname = dpi_apps[fe->app_slot].app_name;
+				spin_lock(&dpi_apps_lock);
+				if (fe->app_slot <= dpi_app_count) {
+					if (dpi_apps[fe->app_slot].app_id[0])
+						strscpy(aid_buf, dpi_apps[fe->app_slot].app_id, sizeof(aid_buf));
+					if (dpi_apps[fe->app_slot].app_name[0])
+						strscpy(aname_buf, dpi_apps[fe->app_slot].app_name, sizeof(aname_buf));
+				}
+				spin_unlock(&dpi_apps_lock);
 			}
 
 			if (fe->key.family == AF_INET) {
@@ -853,32 +861,47 @@ static const struct seq_operations audit_log_seq_ops = {
 	.show = audit_log_seq_show,
 };
 
+#define DPI_AUDIT_MAX_READERS	8
+
+static atomic_t audit_log_readers = ATOMIC_INIT(0);
+
 static int audit_log_open(struct inode *inode, struct file *file)
 {
-	struct audit_log_snap *snap;
+	struct audit_log_snap *snap = NULL;
 	struct seq_file *m;
-	u32 cnt, i;
+	u32 alloc_cnt, cnt, i;
 	u64 head;
 	int ret;
 
-	snap = vmalloc(struct_size(snap, items, DPI_AUDIT_RING_SIZE));
-	if (!snap)
-		return -ENOMEM;
-
-	spin_lock_bh(&dpi_audit_lock);
-	cnt = min_t(u32, dpi_audit_count, DPI_AUDIT_RING_SIZE);
-	head = dpi_audit_next_seq;
-	snap->count = cnt;
-	for (i = 0; i < cnt; i++) {
-		u64 idx = (head - 1 - i) & DPI_AUDIT_RING_MASK;
-
-		snap->items[i] = dpi_audit_ring[idx];
+	if (atomic_inc_return(&audit_log_readers) > DPI_AUDIT_MAX_READERS) {
+		atomic_dec(&audit_log_readers);
+		return -EBUSY;
 	}
-	spin_unlock_bh(&dpi_audit_lock);
+
+	alloc_cnt = min_t(u32, READ_ONCE(dpi_audit_count), DPI_AUDIT_RING_SIZE);
+	if (alloc_cnt > 0 && dpi_audit_ring) {
+		snap = vmalloc(struct_size(snap, items, alloc_cnt));
+		if (!snap) {
+			atomic_dec(&audit_log_readers);
+			return -ENOMEM;
+		}
+
+		spin_lock_bh(&dpi_audit_lock);
+		cnt = min_t(u32, dpi_audit_count, alloc_cnt);
+		head = dpi_audit_next_seq;
+		snap->count = cnt;
+		for (i = 0; i < cnt; i++) {
+			u64 idx = (head - 1 - i) & DPI_AUDIT_RING_MASK;
+
+			snap->items[i] = dpi_audit_ring[idx];
+		}
+		spin_unlock_bh(&dpi_audit_lock);
+	}
 
 	ret = seq_open(file, &audit_log_seq_ops);
 	if (ret) {
 		vfree(snap);
+		atomic_dec(&audit_log_readers);
 		return ret;
 	}
 	m = file->private_data;
@@ -894,6 +917,7 @@ static int audit_log_release(struct inode *inode, struct file *file)
 		vfree(m->private);
 		m->private = NULL;
 	}
+	atomic_dec(&audit_log_readers);
 	return seq_release(inode, file);
 }
 
@@ -910,11 +934,11 @@ int dpi_proc_init(void)
 	if (!dpi_proc_dir)
 		return -ENOMEM;
 
-	if (!proc_create("status", 0444, dpi_proc_dir, &status_fops) ||
-	    !proc_create("apps", 0444, dpi_proc_dir, &apps_fops) ||
-	    !proc_create("flows", 0444, dpi_proc_dir, &flows_fops) ||
-	    !proc_create("audit_log", 0444, dpi_proc_dir, &audit_log_fops) ||
-	    !proc_create("config", 0644, dpi_proc_dir, &config_fops) ||
+	if (!proc_create("status", 0400, dpi_proc_dir, &status_fops) ||
+	    !proc_create("apps", 0400, dpi_proc_dir, &apps_fops) ||
+	    !proc_create("flows", 0400, dpi_proc_dir, &flows_fops) ||
+	    !proc_create("audit_log", 0400, dpi_proc_dir, &audit_log_fops) ||
+	    !proc_create("config", 0600, dpi_proc_dir, &config_fops) ||
 	    !proc_create("rules", 0200, dpi_proc_dir, &rules_fops) ||
 	    !proc_create("reclassify", 0200, dpi_proc_dir, &reclassify_fops)) {
 		remove_proc_subtree("rtl9617c_dpi", NULL);
@@ -926,15 +950,15 @@ int dpi_proc_init(void)
 
 void dpi_proc_exit(void)
 {
+	if (dpi_proc_dir) {
+		remove_proc_subtree("rtl9617c_dpi", NULL);
+		dpi_proc_dir = NULL;
+	}
+
 	mutex_lock(&dpi_rules_lock);
 	if (staged_rs) {
 		dpi_ruleset_free(staged_rs);
 		staged_rs = NULL;
 	}
 	mutex_unlock(&dpi_rules_lock);
-
-	if (dpi_proc_dir) {
-		remove_proc_subtree("rtl9617c_dpi", NULL);
-		dpi_proc_dir = NULL;
-	}
 }

@@ -3,4170 +3,2937 @@ msgstr "Content-Type: text/plain; charset=UTF-8\n"
 
 msgid "Smart Hardware SQM v2"
 msgstr ""
-
 msgid "Live SQM Cockpit"
 msgstr ""
-
 msgid "Live Connections"
 msgstr ""
-
 msgid "DPI & Priority Rules"
 msgstr ""
-
 msgid "Per-Device Rate Limiting"
 msgstr ""
-
 msgid "Port Shaping & Autorate"
 msgstr ""
-
 msgid "WRED & Hardware Policers"
 msgstr ""
-
 msgid "Hardware Offload"
 msgstr ""
-
 msgid "VPN Hardware Offload"
 msgstr ""
-
 msgid "Hardware DoS Protection"
 msgstr ""
-
 msgid "Hardware Traffic Mirroring"
 msgstr ""
-
 msgid "Mobile Games"
 msgstr ""
-
 msgid "Honor of Kings, Peacekeeper Elite, Genshin Impact, TFT Mobile, etc."
 msgstr ""
-
 msgid "PC Games"
 msgstr ""
-
 msgid "League of Legends, Steam, WeGame, DNF, World of Warcraft, etc."
 msgstr ""
-
 msgid "Meetings & Voice"
 msgstr ""
-
 msgid "Tencent Meeting, WeChat/QQ/DingTalk/WeCom voice & video calls"
 msgstr ""
-
 msgid "Remote Desktop"
 msgstr ""
-
 msgid "Sunlogin, TeamViewer, Microsoft Remote Desktop"
 msgstr ""
-
 msgid "Online Education"
 msgstr ""
-
 msgid "Online classroom and live course platforms"
 msgstr ""
-
 msgid "Messaging"
 msgstr ""
-
 msgid "WeChat, QQ, TIM, DingTalk messaging"
 msgstr ""
-
 msgid "Video & Live"
 msgstr ""
-
 msgid "Video streaming and live broadcast platforms"
 msgstr ""
-
 msgid "Finance & Banking"
 msgstr ""
-
 msgid "Stock quotes, trading, and banking payments"
 msgstr ""
-
 msgid "Downloads & Cloud (Low)"
 msgstr ""
-
 msgid "Xunlei, app stores, bulk downloads, and cloud drives (deprioritized)"
 msgstr ""
-
 msgid "Custom Apps"
 msgstr ""
-
 msgid "User-defined or batch-imported app signatures"
 msgstr ""
-
 msgid "TLS SNI"
 msgstr ""
-
 msgid "HTTP Host"
 msgstr ""
-
 msgid "OAF Bytes"
 msgstr ""
-
 msgid "Anti-BT DPI"
 msgstr ""
-
 msgid "Port Sig"
 msgstr ""
-
 msgid "Elephant"
 msgstr ""
-
 msgid "PPS Guard"
 msgstr ""
-
 msgid "Manual Pin"
 msgstr ""
-
 msgid "Exempt"
 msgstr ""
-
 msgid "Rule"
 msgstr ""
-
 msgid "Default"
 msgstr ""
-
 msgid "%d active flows (%d%%)"
 msgstr ""
-
 msgid "Unlimited (stats only)"
 msgstr ""
-
 msgid "User Guide"
 msgstr ""
-
 msgid "Guide"
 msgstr ""
-
 msgid "Please enter a MAC address"
 msgstr ""
-
 msgid "MAC address must be in xx:xx:xx:xx:xx:xx format"
 msgstr ""
-
 msgid "All-zero or broadcast MAC address is not allowed"
 msgstr ""
-
 msgid "Multicast MAC address is not allowed"
 msgstr ""
-
 msgid "Loading…"
 msgstr ""
-
 msgid "Updated at %s"
 msgstr ""
-
 msgid "Read failed: %s"
 msgstr ""
-
 msgid "Resume refresh"
 msgstr ""
-
 msgid "Pause refresh"
 msgstr ""
-
 msgid "Applying QoS v2 rules returned error code: %s"
 msgstr ""
-
 msgid "Apply failed: %s"
 msgstr ""
-
 msgid "Apply Rules Now"
 msgstr ""
-
 msgid "RTL9617C Smart Hardware SQM v2 · First-Packet DPI + Full ASIC Offload"
 msgstr ""
-
 msgid "Running · %s"
 msgstr ""
-
 msgid "Clock-gated (power save)"
 msgstr ""
-
 msgid "Stopped"
 msgstr ""
-
 msgid "PE Clock %s / AXI %s"
 msgstr ""
-
 msgid "PE%d HW Offload · %s"
 msgstr ""
-
 msgid "Standby"
 msgstr ""
-
 msgid "Not enabled"
 msgstr ""
-
 msgid "PE switch failed: %s"
 msgstr ""
-
 msgid "Disable PE Offload"
 msgstr ""
-
 msgid "Enable PE Offload"
 msgstr ""
-
 msgid "PE Coprocessor Offload Feature"
 msgstr ""
-
 msgid "Core"
 msgstr ""
-
 msgid "Live Status"
 msgstr ""
-
 msgid "Toggle"
 msgstr ""
-
 msgid "PE FQ-CoDel Uplink Shaper (kbps, 0=unlimited):"
 msgstr ""
-
 msgid "Apply Shaping Parameters"
 msgstr ""
-
 msgid "PE Coprocessor Hardware Offload"
 msgstr ""
-
 msgid "Open PE Dashboard ↗"
 msgstr ""
-
 msgid "Hardware 8-VoQ weight preset \"%s\" applied with zero reboot."
 msgstr ""
-
 msgid "Failed to apply queue preset: %s"
 msgstr ""
-
 msgid "Scenario \"%s\" applied to DPI, nftables, WRED, and 8-VoQ scheduler."
 msgstr ""
-
 msgid "Failed to apply scenario: %s"
 msgstr ""
-
 msgid "Kernel Module Offline"
 msgstr ""
-
 msgid "Active · Delay Gate"
 msgstr ""
-
 msgid "Active · Passive"
 msgstr ""
-
 msgid "Paused"
 msgstr ""
-
 msgid "First-Packet L7 DPI"
 msgstr ""
-
 msgid "%d classified"
 msgstr ""
-
-msgid "SNI %d · HTTP %d · OAF %d · Anti-BT %d"
-msgstr ""
-
 msgid "Elephant %d · PPS Guard %d · Manual %d · Rules %d/%d"
 msgstr ""
-
 msgid "L3FE Hardware Offload"
 msgstr ""
-
 msgid "0% Steady CPU"
 msgstr ""
-
 msgid "Idle"
 msgstr ""
-
 msgid "%d HW flows"
 msgstr ""
-
 msgid "Explicit CoS %d · High(Q5-7) %d · Normal(Q2-4) %d · Bulk(Q0-1) %d"
 msgstr ""
-
 msgid "Hardware WRED / ECN"
 msgstr ""
-
 msgid "WRED + ECN"
 msgstr ""
-
 msgid "WRED Active"
 msgstr ""
-
 msgid "Disabled"
 msgstr ""
-
 msgid "%d WRED drops"
 msgstr ""
-
 msgid "Tail drops %d · ECN CE marks %d · Policer drops %d"
 msgstr ""
-
 msgid "Host MAC buckets: %d/%d · Flow/Group slots: %d/%d, %d/%d"
 msgstr ""
-
 msgid "%s · %s"
 msgstr ""
-
 msgid "RTT Autorate Shaper"
 msgstr ""
-
 msgid "Not Enabled"
 msgstr ""
-
 msgid "RTT %sms · Baseline %sms · Δ +%sms (%s)"
 msgstr ""
-
 msgid "Enable RTT Autorate in Port Shaping & Autorate to dynamically adapt uplink rate against ISP bufferbloat."
 msgstr ""
-
 msgid "Strict Priority Top Bands"
 msgstr ""
-
 msgid "Preset Default SP"
 msgstr ""
-
 msgid "0 SP (All WRR)"
 msgstr ""
-
 msgid "1 SP (Q7)"
 msgstr ""
-
 msgid "2 SP (Q7-Q6)"
 msgstr ""
-
 msgid "3 SP (Q7-Q5)"
 msgstr ""
-
 msgid "8 SP (All Strict)"
 msgstr ""
-
 msgid "Smart Default"
 msgstr ""
-
 msgid "Esports Ultra-Low"
 msgstr ""
-
 msgid "Media Priority"
 msgstr ""
-
 msgid "Fair All-Queue"
 msgstr ""
-
 msgid "8-VoQ Hardware Queue Telemetry & Hot Weight Tuning"
 msgstr ""
-
 msgid "Preset: %s"
 msgstr ""
-
 msgid "Hot-Apply 8-VoQ Weights:"
 msgstr ""
-
 msgid "Inspect Live Connections ↗"
 msgstr ""
-
 msgid "Pure TCP ACK"
 msgstr ""
-
 msgid "Web Multi-Queue Hash"
 msgstr ""
-
 msgid "Small Interactive"
 msgstr ""
-
 msgid "WAN DSCP Scrubbed"
 msgstr ""
-
 msgid "Live App & Classification Hit Pills"
 msgstr ""
-
 msgid "%d active signatures"
 msgstr ""
-
 msgid "No L7 DPI or nftables classification hits yet. Open a game, video, or website to watch real-time per-app hits appear here."
 msgstr ""
-
 msgid "Esports Gaming & Anti-Bloat"
 msgstr ""
-
 msgid "3-SP · DPI + Anti-BT + Elephant + ACK"
 msgstr ""
-
 msgid "Prioritizes mobile/PC/console games, voice, and pure ACKs into Q6 while demoting BT/P2P & large downloads to Q0/Q1 with WRED active."
 msgstr ""
-
 msgid "Remote Work & Meetings"
 msgstr ""
-
 msgid "2-SP · Voice + Remote + Web Hash"
 msgstr ""
-
 msgid "Guarantees smooth video meetings, RDP/SSH, and balanced multi-tab browsing across Q4/Q3/Q2 while keeping bulk downloads in Q0."
 msgstr ""
-
 msgid "Lightweight Small-Packet"
 msgstr ""
-
 msgid "Zero DPI · Pure ACK + Small UDP"
 msgstr ""
-
 msgid "Minimal rule footprint: prioritizes small interactive packets and pure TCP ACKs without first-packet DPI delay."
 msgstr ""
-
 msgid "Reset to Clean Defaults"
 msgstr ""
-
 msgid "Disable QoS Rules & DPI"
 msgstr ""
-
 msgid "Clears custom SQM rules, disables DPI delayed offload gate, and restores standard wire-speed hardware forwarding."
 msgstr ""
-
 msgid "One-Click SQM v2 Scenarios"
 msgstr ""
-
 msgid "Zero Reboot"
 msgstr ""
-
 msgid "Reset Now"
 msgstr ""
-
 msgid "Apply Scenario"
 msgstr ""
-
 msgid "PE Coprocessor 64-Flow FQ-CoDel (PON Uplink Anti-Bufferbloat)"
 msgstr ""
-
 msgid "Live Smart Hardware SQM Cockpit"
 msgstr ""
-
 msgid "Real-time 8-VoQ ASIC telemetry, First-Packet L7 DPI (TLS SNI / OAF / Anti-BT), Elephant & PPS Guard protection, and RTT Autorate status with zero steady-state CPU overhead."
 msgstr ""
-
 msgid "DPI & nftables hit counters reset."
 msgstr ""
-
 msgid "Reset Counters"
 msgstr ""
-
 msgid "Cleared manual queue pin for %s:%d"
 msgstr ""
-
 msgid "Pinned %s:%d → %s:%d to Q%s and synchronized L3FE offload."
 msgstr ""
-
 msgid "Reclassify failed: %s"
 msgstr ""
-
 msgid "Console Game UDP Boost (UDP != 80,443 → Q6) activated for %s."
 msgstr ""
-
 msgid "Console boost failed: %s"
 msgstr ""
-
 msgid "Quick Per-Device Hardware Rate Limit (ASIC MAC Bucket)"
 msgstr ""
-
 msgid "Programs one of the 32 hardware Host Policing MAC buckets directly into RTL9617C L3TE (0% CPU, persists across reboot). Set 0 for unlimited (stats only)."
 msgstr ""
-
 msgid "Device MAC"
 msgstr ""
-
 msgid "Remark / Hostname"
 msgstr ""
-
 msgid "Download Limit (kbps)"
 msgstr ""
-
 msgid "Upload Limit (kbps)"
 msgstr ""
-
 msgid "Removed hardware MAC rate limit for %s."
 msgstr ""
-
 msgid "Remove Limit"
 msgstr ""
-
 msgid "Cancel"
 msgstr ""
-
 msgid "Hardware MAC limit applied to %s."
 msgstr ""
-
 msgid "Failed: %s"
 msgstr ""
-
 msgid "Apply Hardware Limit"
 msgstr ""
-
 msgid "Multi-token filter: IP, port, SNI, app, MAC, Q6, hw, bt…"
 msgstr ""
-
 msgid "All Connections"
 msgstr ""
-
 msgid "DPI / SNI Matched"
 msgstr ""
-
 msgid "HW Offloaded Only"
 msgstr ""
-
 msgid "BT / P2P Detected"
 msgstr ""
-
 msgid "Manually Pinned"
 msgstr ""
-
 msgid "Sort: Live Rate"
 msgstr ""
-
 msgid "Sort: Total Bytes"
 msgstr ""
-
 msgid "Sort: Live PPS"
 msgstr ""
-
 msgid "Sort: Queue Priority"
 msgstr ""
-
 msgid "%d / %d flows"
 msgstr ""
-
 msgid "Pin"
 msgstr ""
-
 msgid "Pin to Q6 (Game/Low-Latency)"
 msgstr ""
-
 msgid "Pin to Q2 (Default)"
 msgstr ""
-
 msgid "Demote to Q0 (Bulk/P2P)"
 msgstr ""
-
 msgid "Clear manual pin"
 msgstr ""
-
 msgid "One-Click Console Game UDP Boost (!=80,443 → Q6)"
 msgstr ""
-
 msgid "Game"
 msgstr ""
-
 msgid "Hardware MAC Rate Limit (Host Policing)"
 msgstr ""
-
 msgid "Limit"
 msgstr ""
-
 msgid "LAN Client"
 msgstr ""
-
 msgid "Remote Endpoint / App & SNI"
 msgstr ""
-
 msgid "Queue / Engine / State"
 msgstr ""
-
 msgid "Live Rate / Total"
 msgstr ""
-
 msgid "Instant Actions"
 msgstr ""
-
 msgid "No matching active connections."
 msgstr ""
-
 msgid "Active Conntrack & Hardware Flow Inspector"
 msgstr ""
-
 msgid "Tip: Clicking Q6 / Q2 / Q0 writes the upper ct->mark bits in kmod-rtl9617c-dpi and seamlessly re-installs the flow into L3FE hardware with the new queue. Hardware-offloaded flows show cumulative conntrack counters synced periodically; live rate reflects conntrack byte deltas."
 msgstr ""
-
 msgid "Live Connection & L7 DPI Inspector"
 msgstr ""
-
 msgid "Real-time conntrack + TLS SNI / HTTP Host / OpenAppFilter inspection with one-click queue pinning, console UDP game boost, and ASIC MAC rate limiting."
 msgstr ""
-
 msgid "ICMP Flood (massive ping request flooding)"
 msgstr ""
-
 msgid "TCP FIN Flood (forged connection teardown packets)"
 msgstr ""
-
 msgid "TCP SYN Flood (half-open connection table exhaustion)"
 msgstr ""
-
 msgid "TCP SYN with Payload (non-standard handshake attack)"
 msgstr ""
-
 msgid "UDP Bomb (malformed UDP length mismatching IP length)"
 msgstr ""
-
 msgid "Ping of Death (oversized fragmented ping > 65535 bytes)"
 msgstr ""
-
 msgid "ICMP Fragment Attack (forged fragmented ICMP packet)"
 msgstr ""
-
 msgid "TCP Fragment Offset Error (malformed evasion fragment)"
 msgstr ""
-
 msgid "TCP Short Header (corrupted header < 20 bytes)"
 msgstr ""
-
 msgid "Low-Port SYN Block (Warning: breaks WAN 80/443 SYN+ACK replies; off by default)"
 msgstr ""
-
 msgid "TCP NULL Stealth Scan (illegal probe with all flags zero)"
 msgstr ""
-
 msgid "TCP Xmas Scan (malicious probe with FIN+URG+PSH set)"
 msgstr ""
-
 msgid "TCP SYN+FIN Scan (illegal packet with both SYN and FIN set)"
 msgstr ""
-
 msgid "Blat Same-Port Spoofing (source port equals destination port)"
 msgstr ""
-
 msgid "LAND Loopback Attack (source IP equals destination IP)"
 msgstr ""
-
 msgid "MAC Loopback Packet (source MAC equals destination MAC)"
 msgstr ""
-
 msgid "Instant drop"
 msgstr ""
-
 msgid "Trap to CPU"
 msgstr ""
-
 msgid "HW Drop"
 msgstr ""
-
 msgid "Hardware DoS protection table is not available yet."
 msgstr ""
-
 msgid "How to Use (Hardware-Level Automatic DoS Protection)"
 msgstr ""
-
 msgid "1. During port scans, SYN/ICMP floods, or malformed packet attacks, software firewalls on traditional routers can max out the CPU and drop connectivity. With this master switch enabled, the RTL9617C ASIC inspects and drops all 16 attack types at the physical port front-end with 0% CPU usage."
 msgstr ""
-
 msgid "2. Recommended setup: check \"Enable Hardware Automatic DoS Blocking\" below and click \"Save & Apply\". Safe default flood thresholds (ICMP 1000 / SYN 2000 / FIN 2000) and zero-CPU hardware drop on physical ports (excluding CPU ports) are configured automatically."
 msgstr ""
-
 msgid "3. If false positives occur during speed tests, LAN scanning, or NAT traversal, exempt individual checks under \"Exempted (Disabled) Attack Types\" or raise the flood rate thresholds."
 msgstr ""
-
 msgid "Hardware DoS Engine & Active Ports"
 msgstr ""
-
 msgid "Zero-CPU HW Drop Active"
 msgstr ""
-
 msgid "Inactive"
 msgstr ""
-
 msgid "Physical Ports Armed (Drop)"
 msgstr ""
-
 msgid "Unarmed"
 msgstr ""
-
 msgid "L3 port mask: %s · L2 port mask: %s · Flood window registers: L3=%d / L2=%d."
 msgstr ""
-
 msgid "16 Attack Protection Rules Status"
 msgstr ""
-
 msgid "%d / %d enabled"
 msgstr ""
-
 msgid "All disabled"
 msgstr ""
-
 msgid "L3 %d / %d · L2 %d / %d"
 msgstr ""
-
 msgid "Enables 15 safe flood & malformed packet checks (hardware drop) by default, keeping syn1024 off to avoid breaking HTTP/HTTPS replies. Exempt individual rules below as needed."
 msgstr ""
-
 msgid "Hardware Protection Details for 16 Network Attacks & Malformed Packets"
 msgstr ""
-
 msgid "Protection Active"
 msgstr ""
-
 msgid "#"
 msgstr ""
-
 msgid "Attack / Malformed Packet Type"
 msgstr ""
-
 msgid "Hardware Signature ID"
 msgstr ""
-
 msgid "Threshold"
 msgstr ""
-
 msgid "L3 Routing Protection"
 msgstr ""
-
 msgid "L2 Bridging Protection"
 msgstr ""
-
 msgid "Hardware DoS Protection Settings"
 msgstr ""
-
 msgid "Enable Hardware Automatic DoS Blocking"
 msgstr ""
-
 msgid "When enabled, the RTL9617C forwarding ASIC automatically blocks the 16 attack and malformed packet types listed above (ICMP/SYN/FIN floods, Ping of Death, UDP bomb, stealth port scans, etc.) directly in hardware with zero CPU overhead."
 msgstr ""
-
 msgid "ICMP Flood Trigger Threshold (1 ~ 65535)"
 msgstr ""
-
 msgid "Hardware packet-rate threshold for Ping (ICMP) flood blocking (leave blank for default 1000 to avoid dropping normal pings)."
 msgstr ""
-
 msgid "Default 1000"
 msgstr ""
-
 msgid "TCP SYN Flood Trigger Threshold (1 ~ 65535)"
 msgstr ""
-
 msgid "Hardware packet-rate threshold for TCP SYN half-open flood blocking (leave blank for default 2000 to avoid blocking normal connections)."
 msgstr ""
-
 msgid "Default 2000"
 msgstr ""
-
 msgid "TCP FIN Flood Trigger Threshold (1 ~ 65535)"
 msgstr ""
-
 msgid "Hardware packet-rate threshold for TCP FIN flood blocking (leave blank for default 2000 to avoid blocking normal disconnects)."
 msgstr ""
-
 msgid "Exempted (Disabled) Attack Types"
 msgstr ""
-
 msgid "15 safe protection rules are enabled by default (excluding syn1024, which blocks 80/443 replies). Select any rule here to disable it individually if false positives occur."
 msgstr ""
-
 msgid "Force-Enable Low-Port SYN Block (syn1024)"
 msgstr ""
-
 msgid "Warning: This hardware rule matches all TCP packets with source port < 1024 and SYN flag set, which drops normal SYN+ACK replies from WAN HTTP/HTTPS/DNS (80/443/53) servers and breaks web browsing! Keep disabled unless in a special LAN-only environment."
 msgstr ""
-
-msgid "Manage RTL9617C chip-level automatic blocking for 16 attack & malformed packet types, flood thresholds, and per-type exemptions."
-msgstr ""
-
 msgid "Unnamed Device"
 msgstr ""
-
 msgid "Cleared cumulative traffic counters for device %s."
 msgstr ""
-
 msgid "Clear failed: %s"
 msgstr ""
-
 msgid "Clear Traffic"
 msgstr ""
-
 msgid "Policer %d"
 msgstr ""
-
 msgid "Stats only"
 msgstr ""
-
 msgid "UL #%d (%s) / DL #%d (%s)"
 msgstr ""
-
 msgid "No active per-device rate limiting or traffic monitoring rules yet. Click \"Add\" under \"Per-Device Rate Limiting Rules\" below, choose a LAN device, and click \"Save & Apply\"."
 msgstr ""
-
 msgid "Cleared cumulative traffic counters for all devices."
 msgstr ""
-
 msgid "Clear All Traffic"
 msgstr ""
-
 msgid "How to Use (Per-Device Rate Limiting & Traffic Monitoring)"
 msgstr ""
-
 msgid "1. Click \"Add\" under \"Per-Device Rate Limiting Rules\" below and select your phone, PC, or TV from the \"Device MAC Address\" dropdown."
 msgstr ""
-
 msgid "2. Speed unit conversion: 1000 kbps ≈ 1 Mbps (e.g. 50000 for 50 Mbps, 100000 for 100 Mbps, 1000000 for 1000 Mbps)."
 msgstr ""
-
 msgid "3. To monitor real-time speed and total traffic for a device without throttling it, set both \"Upload Limit\" and \"Download Limit\" to 0 (0 = unlimited, stats only)."
 msgstr ""
-
 msgid "4. After editing rules, click \"Save & Apply\" (or \"Apply Rules Now\" at the top right). The ASIC takes over rate limiting and accounting immediately with zero CPU usage."
 msgstr ""
-
 msgid "Monitored Devices"
 msgstr ""
-
 msgid "Hardware Engine Ready"
 msgstr ""
-
 msgid "Driver Not Ready"
 msgstr ""
-
 msgid "%d / %d devices"
 msgstr ""
-
 msgid "Supports up to 32 LAN devices with independent rate limits or traffic counters (each device gets dedicated hardware upload and download accounting channels)."
 msgstr ""
-
 msgid "Hardware Rate Limiters Used"
 msgstr ""
-
 msgid "32 total (UL + DL)"
 msgstr ""
-
 msgid "%d / %d used"
 msgstr ""
-
 msgid "Each non-zero upload or download limit consumes 1 hardware limiter; setting 0 (stats only, unlimited) does not consume a hardware limiter."
 msgstr ""
-
 msgid "Matched Hardware-Offloaded Flows"
 msgstr ""
-
 msgid "ASIC Line-Rate Forwarding"
 msgstr ""
-
 msgid "Currently %d active hardware-offloaded flows (changing dynamically as connections open/age), of which %d are bound to per-device rate limiting/accounting channels (IPv4 & IPv6 bidirectional)."
 msgstr ""
-
 msgid "Active Device Rate Limits & Live Traffic"
 msgstr ""
-
 msgid "Device Name / IP"
 msgstr ""
-
 msgid "MAC Address"
 msgstr ""
-
 msgid "Upload Limit"
 msgstr ""
-
 msgid "Download Limit"
 msgstr ""
-
 msgid "Hardware Channels"
 msgstr ""
-
 msgid "Live Upload Speed"
 msgstr ""
-
 msgid "Live Download Speed"
 msgstr ""
-
 msgid "Total Upload / Download"
 msgstr ""
-
 msgid "Action"
 msgstr ""
-
 msgid "Master Service Switch"
 msgstr ""
-
 msgid "Enable Hardware QoS & Rate Limiting Service"
 msgstr ""
-
 msgid "Global master switch: disabling pauses and removes all per-device rate limits, app priority rules, and port shaping rules from hardware."
 msgstr ""
-
 msgid "Per-Device Rate Limiting Rules (Add, Edit, Delete)"
 msgstr ""
-
 msgid "Add LAN devices to configure independent max upload and download speeds (in kbps; 100000 = 100 Mbps). Set 0 for unlimited speed with hardware traffic statistics only."
 msgstr ""
-
 msgid "Enable"
 msgstr ""
-
 msgid "Device Remark Name"
 msgstr ""
-
 msgid "e.g., Living Room TV / Study PC"
 msgstr ""
-
 msgid "Device MAC Address"
 msgstr ""
-
 msgid "This MAC address already exists in the list; please do not add duplicates"
 msgstr ""
-
 msgid "0 = Unlimited (stats only)"
 msgstr ""
-
 msgid "0 (Unlimited, upload stats only)"
 msgstr ""
-
 msgid "10000 (~10 Mbps)"
 msgstr ""
-
 msgid "30000 (~30 Mbps)"
 msgstr ""
-
 msgid "50000 (~50 Mbps)"
 msgstr ""
-
 msgid "100000 (~100 Mbps)"
 msgstr ""
-
 msgid "300000 (~300 Mbps)"
 msgstr ""
-
 msgid "500000 (~500 Mbps)"
 msgstr ""
-
 msgid "1000000 (~1000 Mbps)"
 msgstr ""
-
 msgid "0 (Unlimited, download stats only)"
 msgstr ""
-
 msgid "20000 (~20 Mbps)"
 msgstr ""
-
 msgid "200000 (~200 Mbps)"
 msgstr ""
-
 msgid "Per-Device Upload / Download Rate Limiting & Traffic Stats"
 msgstr ""
-
 msgid "Configure independent upload/download rate limits and live traffic statistics by MAC address for LAN phones, PCs, NAS, or TVs. All policing and accounting runs directly in the RTL9617C ASIC with zero CPU usage."
 msgstr ""
-
 msgid "LAN1 Port (2.5G · Port #6)"
 msgstr ""
-
-msgid "LAN2 Port (GbE · Port #1)"
-msgstr ""
-
-msgid "LAN3 Port (GbE · Port #2)"
-msgstr ""
-
-msgid "LAN4 Port (GbE · Port #3)"
-msgstr ""
-
 msgid "Hardware Port #%s"
 msgstr ""
-
 msgid "Not specified"
 msgstr ""
-
-msgid "How to Use (Hardware Traffic Mirroring & Capture)"
-msgstr ""
-
-msgid "1. When hardware flowtable offload is enabled, established forwarded packets are switched directly in silicon between ports without reaching the router CPU, so running tcpdump on the router cannot see offloaded traffic."
-msgstr ""
-
-msgid "2. To capture packets for troubleshooting, enable \"Hardware Flow Traffic Mirroring\" here: the ASIC mirrors matching offloaded packets in real time to a chosen physical LAN port (LAN1–LAN4), where a connected PC running Wireshark can capture them."
-msgstr ""
-
 msgid "3. To prevent loopback storms, mirroring to router CPU ports is blocked by the driver. Disable mirroring after troubleshooting to avoid consuming extra port bandwidth."
 msgstr ""
-
 msgid "Hardware Mirroring Status"
 msgstr ""
-
 msgid "Mirroring Active"
 msgstr ""
-
-msgid "Mirror Copy Active"
-msgstr ""
-
 msgid "Not enabled (Recommended for Normal Use)"
 msgstr ""
-
-msgid "All packets entering the hardware flowtable are currently being mirrored to the target port."
-msgstr ""
-
 msgid "Hardware-forwarded traffic is not mirrored; zero extra port or CPU overhead."
 msgstr ""
-
 msgid "Mirror Target & Snapshot Length"
 msgstr ""
-
 msgid "Active"
 msgstr ""
-
 msgid "Pending"
 msgstr ""
-
 msgid "Mirror output inactive"
 msgstr ""
-
 msgid "Snapshot length can be adjusted from 64 to 4095 bytes: 128 captures protocol headers only, while 2048 retains full standard Ethernet frames."
 msgstr ""
-
 msgid "Hardware Traffic Mirroring Settings"
 msgstr ""
-
 msgid "Enable Hardware Flow Traffic Mirroring"
 msgstr ""
-
-msgid "When enabled, the ASIC copies all hardware-offloaded flow packets to the target capture port selected below. Keep disabled during normal operation."
-msgstr ""
-
 msgid "Mirror Output Target Port"
 msgstr ""
-
-msgid "LAN1 Port (2.5G · Hardware Port 6)"
-msgstr ""
-
-msgid "LAN2 Port (GbE · Hardware Port 1)"
-msgstr ""
-
-msgid "LAN3 Port (GbE · Hardware Port 2)"
-msgstr ""
-
-msgid "LAN4 Port (GbE · Hardware Port 3)"
-msgstr ""
-
 msgid "Max Mirrored Packet Snapshot Length (Bytes)"
 msgstr ""
-
 msgid "Range 64 ~ 4095 bytes. Use 128 for headers only, or 2048 for full Ethernet frames."
 msgstr ""
-
 msgid "Configure RTL9617C ASIC-level hardware flow traffic mirroring to copy offloaded traffic to a physical LAN port for Wireshark packet capture."
 msgstr ""
-
 msgid "Param On · NIC Inactive"
 msgstr ""
-
 msgid "Active on NIC"
 msgstr ""
-
 msgid "Module params: CSUM %s · TSO %s · TSO6 %s"
 msgstr ""
-
 msgid "On"
 msgstr ""
-
 msgid "Off"
 msgstr ""
-
 msgid "NIC live (%s): TX-CSUM %s · SG %s · TSO %s · TSO6 %s · GSO %s"
 msgstr ""
-
 msgid "LPI Active"
 msgstr ""
-
 msgid "No EEE-capable Gigabit ports (LAN2–LAN4) detected yet."
 msgstr ""
-
 msgid "What Is This? (Hardware Acceleration & Silicon Offload)"
 msgstr ""
-
 msgid "1. Centrally manage low-level RTL9617C NIC and forwarding ASIC offload features, kept separate from QoS shaping and queueing."
 msgstr ""
-
 msgid "2. \"Host TX Offload (DMA LSO)\" accelerates heavy local router uploads (such as Samba, web server, proxy, or iperf3 server on the router) by offloading checksumming and TCP segmentation to DMA LSO hardware; the status card verifies live ethtool NIC flags."
 msgstr ""
-
 msgid "3. \"Zero-Copy RX (page_pool)\" eliminates full-packet CPU memcpy on receive to lower CPU usage for non-offloaded flows (proxy/VPN/Wi-Fi bridging); \"Multi-Core RX Steering\" pins NI IRQs and distributes PON & LAN receive across CPU cores with RPS+RFS."
 msgstr ""
-
 msgid "4. \"VPN Hardware Offload (L2TP / PPTP)\" uses the L3PE dual-header ASIC to offload plaintext L2TPv2 and PPTP; \"IPTV Hardware Multicast Replication\" and \"GbE 802.3az EEE Power Saving\" can be enabled on demand."
 msgstr ""
-
 msgid "Host TX Offload (DMA LSO)"
 msgstr ""
-
 msgid "Hardware Offload Active"
 msgstr ""
-
 msgid "Awaiting NIC Sync"
 msgstr ""
-
 msgid "Not enabled (software)"
 msgstr ""
-
 msgid "Zero-Copy RX (page_pool RX)"
 msgstr ""
-
 msgid "Enabled"
 msgstr ""
-
 msgid "Zero-Copy + 128B Fast Copybreak"
 msgstr ""
-
 msgid "Legacy Copy Mode"
 msgstr ""
-
 msgid "Zero-copy pkts: %s · Small-pkt copybreak: %s · Alloc fallback: %s"
 msgstr ""
-
 msgid "Waiting for NIC counters (driver uses page_pool + napi_build_skb)."
 msgstr ""
-
 msgid "Multi-Core RX Steering (IRQ / RPS / RFS)"
 msgstr ""
-
 msgid "Multi-Core + RFS"
 msgstr ""
-
 msgid "Default Scheduling"
 msgstr ""
-
 msgid "NI IRQ: CPU%s · RFS %s"
 msgstr ""
-
 msgid "LAN RPS: 0x%s · PON RPS: 0x%s · Queue flow entries: %s"
 msgstr ""
-
 msgid "VPN Hardware Tunnel Offload (L2TP / PPTP)"
 msgstr ""
-
 msgid "Active slots %d/16"
 msgstr ""
-
 msgid "Disabled (software forwarding)"
 msgstr ""
-
 msgid "Go to"
 msgstr ""
-
 msgid "Network → VPN Hardware Offload"
 msgstr ""
-
 msgid "to view L2TP / PPTP hardware slots, dialer diagnostics, and crypto engine status."
 msgstr ""
-
 msgid "GbE 802.3az EEE Power Saving"
 msgstr ""
-
 msgid "Low-Power Active"
 msgstr ""
-
 msgid "Off by Default"
 msgstr ""
-
 msgid "%d / %d ports enabled"
 msgstr ""
-
 msgid "Unsupported"
 msgstr ""
-
 msgid "IPTV Hardware Multicast Replication"
 msgstr ""
-
 msgid "MDB Auto-Synced to Hardware"
 msgstr ""
-
 msgid "Bridge Software Forwarding"
 msgstr ""
-
 msgid "Requires IGMP Snooping enabled in:"
 msgstr ""
-
 msgid "ONU → IPTV & Multicast"
 msgstr ""
-
-msgid "Experimental Low-Level Hardware Offload"
-msgstr ""
-
 msgid "NAT66 %s · Dual-Header %s"
 msgstr ""
-
-msgid "Standard broadband routing and PPPoE forwarding are already hardware-offloaded at line rate. Leave experimental options off unless needed."
-msgstr ""
-
 msgid "Hardware Offload & Silicon Acceleration Settings"
 msgstr ""
-
 msgid "NIC TX/RX & Multicast Offload"
 msgstr ""
-
 msgid "Experimental Low-Level Features (Dev/Test Only)"
 msgstr ""
-
 msgid "Enable Hardware TX Checksum Offload (TX CSUM)"
 msgstr ""
-
 msgid "Offloads outbound TCP/UDP checksum calculation to the RTL9617C DMA LSO engine, reducing CPU usage during high-speed router-originated transmissions."
 msgstr ""
-
 msgid "Enable IPv4 TCP Segmentation Offload (DMA LSO / TSO)"
 msgstr ""
-
 msgid "Allows the kernel to pass large TCP segments to the NIC DMA engine for hardware segmentation into Ethernet frames (with built-in safe fallback for oversized GRO packets)."
 msgstr ""
-
 msgid "Also Enable IPv6 TCP Segmentation Offload (TSO6)"
 msgstr ""
-
 msgid "Enables hardware TCP segmentation offload for IPv6 TCP traffic as well when TSO is enabled."
 msgstr ""
-
 msgid "Enable Zero-Copy NIC Receive (page_pool + napi_build_skb)"
 msgstr ""
-
 msgid "Enabled by default. Builds skbs directly from page_pool buffers for packets > 128 bytes to eliminate full-packet CPU memcpy (hot-toggleable at runtime for A/B testing)."
 msgstr ""
-
 msgid "Enable GbE LAN 802.3az EEE Power Saving (LAN2–LAN4)"
 msgstr ""
-
 msgid "Allows Gigabit ports LAN2–LAN4 to enter Low-Power Idle (LPI) when idle to reduce heat; disable if an older NIC exhibits wake-up jitter."
 msgstr ""
-
 msgid "Enable IPTV Hardware Multicast Replication"
 msgstr ""
-
 msgid "Automatically programs IGMP Snooping bridge multicast subscriptions (MDB) into the ASIC MCE and ARB MC FIB hardware tables."
 msgstr ""
-
 msgid "Enable IPv6 Hardware NAT66 Offload"
 msgstr ""
-
 msgid "Hot-switches the forwarding engine to 384-bit action mode to offload IPv6 SNAT / MASQUERADE / DNAT connections (takes effect without reboot). Not needed for standard public IPv6 routing."
 msgstr ""
-
-msgid "Enable DS-Lite / 6rd Hardware Dual-Header Tunnel Offload (Experimental)"
-msgstr ""
-
-msgid "Allows the L3PE dual-header ASIC to parse DS-Lite and 6rd tunnel flows; full flow installation currently depends on proprietary AAL. Keep off for normal use."
-msgstr ""
-
 msgid "PE Coprocessor Summary & Multicast Offload"
 msgstr ""
-
 msgid "Hardware Acceleration & Silicon Offload"
 msgstr ""
-
 msgid "Manage NIC DMA LSO TX offload, VPN hardware offload entry, IPTV hardware multicast replication, and experimental ASIC acceleration switches."
 msgstr ""
-
 msgid "RTT Autorate Dynamic Shaper Telemetry"
 msgstr ""
-
 msgid "Disabled / Standby"
 msgstr ""
-
 msgid "Autorate Not Running"
 msgstr ""
-
 msgid "Reflector %s · Current RTT %sms · Baseline %sms · Δ +%sms · Range [%s .. %s]"
 msgstr ""
-
-msgid "Monitors reflector ping ΔRTT and automatically adapts PE FQ-CoDel (preferred) or WAN TBF shaping rate to eliminate ISP variable-rate bufferbloat."
-msgstr ""
-
-msgid "TBF %s (burst %s)"
-msgstr ""
-
 msgid "8-VoQ Strict Priority"
 msgstr ""
-
 msgid "8-VoQ ETS (%d SP + WRR)"
 msgstr ""
-
 msgid "Unlimited"
 msgstr ""
-
 msgid "HW Police %s"
 msgstr ""
-
 msgid "%d Mbps"
 msgstr ""
-
 msgid "No Link"
 msgstr ""
-
 msgid "Live NI Hardware Port Queueing & Shaping"
 msgstr ""
-
 msgid "%d ports"
 msgstr ""
-
 msgid "Interface"
 msgstr ""
-
 msgid "Link Speed"
 msgstr ""
-
 msgid "Egress 8-VoQ / Shaper"
 msgstr ""
-
 msgid "Ingress Policer"
 msgstr ""
-
 msgid "PE Coprocessor 64-Flow FQ-CoDel Uplink Shaper"
 msgstr ""
-
 msgid "RTT Autorate Dynamic Shaping Daemon"
 msgstr ""
-
 msgid "Enable RTT Autorate Daemon"
 msgstr ""
-
 msgid "Runs lightweight procd-managed latency probes (<0.3% CPU) and scales uplink shaping rate down during latency spikes and back up when clean."
 msgstr ""
-
 msgid "Shaping Backend"
 msgstr ""
-
 msgid "Auto (Prefer PE FQ-CoDel, fallback to tc TBF)"
 msgstr ""
-
 msgid "PE Coprocessor FQ-CoDel Only"
 msgstr ""
-
 msgid "NI Port tc TBF Only"
 msgstr ""
-
 msgid "Fallback WAN Device"
 msgstr ""
-
 msgid "Ping Reflectors (space-separated)"
 msgstr ""
-
 msgid "Probe Interval (ms)"
 msgstr ""
-
 msgid "Minimum Rate Floor (kbps)"
 msgstr ""
-
 msgid "Starting Base Rate (kbps)"
 msgstr ""
-
 msgid "Maximum Rate Ceiling (kbps)"
 msgstr ""
-
 msgid "Clean ΔRTT Threshold (ms, ramp up)"
 msgstr ""
-
 msgid "Congestion ΔRTT Threshold (ms, step down)"
 msgstr ""
-
 msgid "Hardware Port 8-VoQ Scheduler & Rate Shaping"
 msgstr ""
-
 msgid "NI Port"
 msgstr ""
-
-msgid "Egress Mode"
-msgstr ""
-
 msgid "8-VoQ Hybrid (SP + WRR)"
 msgstr ""
-
-msgid "Port TBF Shaper"
-msgstr ""
-
 msgid "Strict Top Queues (0..8)"
 msgstr ""
-
-msgid "TBF Rate (kbps)"
-msgstr ""
-
 msgid "Ingress HW Police"
 msgstr ""
-
 msgid "Ingress CIR (kbps)"
 msgstr ""
-
 msgid "Port 8-VoQ Shaping & RTT Autorate"
 msgstr ""
-
-msgid "Configure hardware 8-VoQ ETS/SP/TBF port schedulers, ingress policers, and dynamic RTT autorate uplink shaping."
-msgstr ""
-
 msgid "Q7 · Control / DNS / ICMP"
 msgstr ""
-
 msgid "Q6 · Games / Voice / ACK"
 msgstr ""
-
 msgid "Q5 · Interactive / Remote"
 msgstr ""
-
 msgid "Q4 · Video / Web Fast"
 msgstr ""
-
 msgid "Q3 · Web Balanced"
 msgstr ""
-
 msgid "Q2 · Default / Normal"
 msgstr ""
-
 msgid "Q1 · Elephant / CDN Bulk"
 msgstr ""
-
 msgid "Q0 · BT / P2P / Scavenger"
 msgstr ""
-
 msgid "Example Boost App"
 msgstr ""
-
 msgid "Example Download App"
 msgstr ""
-
 msgid "# Format: Category | Name | Domains (;/space) | TCP | UDP"
 msgstr ""
-
 msgid "# Categories: mobile_game / pc_game / voice_meeting / remote_desk / education / im_chat / video_live / finance / download_bulk / custom"
 msgstr ""
-
 msgid "voice_meeting | Example Meeting | meet.example.com;rtc.example.com | 8801 | 8801-8810"
 msgstr ""
-
 msgid "download_bulk | Example Download | dl.example.net;cdn.example.net | |"
 msgstr ""
-
 msgid "# One domain per line (supports DOMAIN-SUFFIX, *.wildcard, +.prefix)"
 msgstr ""
-
 msgid "Empty response"
 msgstr ""
-
 msgid "Failed to parse JSON: please check syntax"
 msgstr ""
-
 msgid "Import payload is empty"
 msgstr ""
-
 msgid "Loading catalog…"
 msgstr ""
-
 msgid "Failed to load catalog: %s"
 msgstr ""
-
 msgid "Close"
 msgstr ""
-
 msgid "+%d domains"
 msgstr ""
-
 msgid "%s · ID: %s"
 msgstr ""
-
 msgid "Apply"
 msgstr ""
-
 msgid "Edit"
 msgstr ""
-
 msgid "Remove \"%s\" (%s) from catalog?"
 msgstr ""
-
 msgid "Delete failed: %s"
 msgstr ""
-
 msgid "unknown"
 msgstr ""
-
 msgid "Delete error: %s"
 msgstr ""
-
 msgid "Delete"
 msgstr ""
-
 msgid "No matching app signatures."
 msgstr ""
-
 msgid "Show all %d (showing %d)"
 msgstr ""
-
 msgid "App / Category (%d)"
 msgstr ""
-
 msgid "App / Category"
 msgstr ""
-
 msgid "Signatures"
 msgstr ""
-
 msgid "All Categories (%d)"
 msgstr ""
-
 msgid "Search name, ID, domain, or port…"
 msgstr ""
-
 msgid "Apply Category"
 msgstr ""
-
 msgid "+ Add App"
 msgstr ""
-
 msgid "Apply failed"
 msgstr ""
-
 msgid "Applied \"%s\" → Q%d and synced to kernel DPI + dnsmasq/nftables."
 msgstr ""
-
 msgid "Apply to Queue"
 msgstr ""
-
 msgid "Apply Category to QoS Queue: %s"
 msgstr ""
-
 msgid "Apply App to QoS Queue: %s"
 msgstr ""
-
 msgid "Target Hardware Queue"
 msgstr ""
-
 msgid "e.g., Genshin Impact / Office App"
 msgstr ""
-
 msgid "Optional, e.g., custom_app1"
 msgstr ""
-
 msgid "One domain per line or comma-separated; supports *.example.com and DOMAIN-SUFFIX"
 msgstr ""
-
 msgid "e.g., 31003, 50011-50016 (optional)"
 msgstr ""
-
 msgid "e.g., 8000-8100, 17005 (optional)"
 msgstr ""
-
 msgid "Save failed"
 msgstr ""
-
 msgid "Saved \"%s\" and synced DPI + hardware rules."
 msgstr ""
-
 msgid "Saved \"%s\" to custom catalog."
 msgstr ""
-
 msgid "Save error: %s"
 msgstr ""
-
 msgid "Save Changes"
 msgstr ""
-
 msgid "Save"
 msgstr ""
-
 msgid "Edit App: %s (%s)"
 msgstr ""
-
 msgid "Add App"
 msgstr ""
-
 msgid "App Name *"
 msgstr ""
-
 msgid "Category *"
 msgstr ""
-
 msgid "App ID (Optional)"
 msgstr ""
-
 msgid "Domains (TLS SNI + dnsmasq nftset)"
 msgstr ""
-
 msgid "TCP Ports"
 msgstr ""
-
 msgid "UDP Ports"
 msgstr ""
-
 msgid "Merge & Update"
 msgstr ""
-
 msgid "Replace All"
 msgstr ""
-
 msgid "Auto-Detect (JSON / Lines / Domains)"
 msgstr ""
-
 msgid "JSON Catalog"
 msgstr ""
-
 msgid "Text Lines (Cat|Name|Domains|TCP|UDP or CSV)"
 msgstr ""
-
 msgid "Plain Domain List"
 msgstr ""
-
 msgid "Create New App (enter name on right)"
 msgstr ""
-
 msgid "For new group, e.g., Intranet"
 msgstr ""
-
 msgid "Paste JSON, lines (Category|Name|Domains|TCP|UDP), or domains, or pick a file above…"
 msgstr ""
-
 msgid "File exceeds 512 KB limit."
 msgstr ""
-
 msgid "Default Category"
 msgstr ""
-
 msgid "Append to Existing App (Optional)"
 msgstr ""
-
 msgid "New App Name"
 msgstr ""
-
 msgid "Imported: %d added · %d updated · %d skipped (%d apps / %d domains)"
 msgstr ""
-
 msgid "Synced to kernel DPI, nftables, and dnsmasq."
 msgstr ""
-
 msgid "Notes: %s"
 msgstr ""
-
 msgid "Import failed: %s"
 msgstr ""
-
 msgid "Unknown error"
 msgstr ""
-
 msgid "Please paste content or select a file first."
 msgstr ""
-
 msgid "Replace the entire catalog with imported data? You can restore defaults anytime."
 msgstr ""
-
 msgid "Import & Save"
 msgstr ""
-
 msgid "Import Mode"
 msgstr ""
-
 msgid "Format"
 msgstr ""
-
 msgid "File or Sample"
 msgstr ""
-
 msgid "JSON"
 msgstr ""
-
 msgid "Lines"
 msgstr ""
-
 msgid "Domains"
 msgstr ""
-
 msgid "Content"
 msgstr ""
-
 msgid "Validated & deduplicated; saved to /etc/rtl9617c-qos-v2/app_signatures.json."
 msgstr ""
-
 msgid "Delete custom overrides and restore built-in catalog?"
 msgstr ""
-
 msgid "Restored built-in catalog (%d apps)."
 msgstr ""
-
 msgid "Restore failed: %s"
 msgstr ""
-
 msgid "Restore Defaults"
 msgstr ""
-
 msgid "Custom Catalog"
 msgstr ""
-
 msgid "Built-in Catalog"
 msgstr ""
-
 msgid "%d apps · %d domains"
 msgstr ""
-
 msgid "Export JSON"
 msgstr ""
-
 msgid "Signatures (%d)"
 msgstr ""
-
 msgid "Batch Import"
 msgstr ""
-
 msgid "Catalog or rules updated; closing will refresh the page."
 msgstr ""
-
 msgid "Add, edit, delete, apply to queues, batch import, or export JSON."
 msgstr ""
-
 msgid "Done & Refresh"
 msgstr ""
-
 msgid "App Signature Catalog"
 msgstr ""
-
 msgid "App Domain Set (Q%d)"
 msgstr ""
-
 msgid "%d IPv4 · %d IPv6 (12h cache) + Kernel TLS SNI"
 msgstr ""
-
 msgid "%d pkts"
 msgstr ""
-
 msgid "App: %s"
 msgstr ""
-
 msgid "%d domains · %d TCP · %d UDP"
 msgstr ""
-
 msgid "App ID: %s"
 msgstr ""
-
 msgid "Not selected"
 msgstr ""
-
 msgid "Category: %s"
 msgstr ""
-
 msgid "%d apps (TLS SNI + DNS nftset + ports)"
 msgstr ""
-
 msgid "Pending Apply"
 msgstr ""
-
 msgid "%d pkts (ports)"
 msgstr ""
-
-msgid "Counted in DPI / domain set"
-msgstr ""
-
 msgid "Console: %s"
 msgstr ""
-
 msgid "No app signature or custom rules applied yet. Click \"Apply Full Catalog\" above or add rules in the tables below."
 msgstr ""
-
 msgid "Active App & Classification Rules (Live Hits)"
 msgstr ""
-
 msgid "%d rules"
 msgstr ""
-
 msgid "Status"
 msgstr ""
-
 msgid "Queue"
 msgstr ""
-
 msgid "Match"
 msgstr ""
-
 msgid "Packets"
 msgstr ""
-
 msgid "Traffic"
 msgstr ""
-
 msgid "%d domains · %d byte sigs · %d apps"
 msgstr ""
-
 msgid "Active file: %s (custom)"
 msgstr ""
-
 msgid "Active file: built-in defaults (saving creates /etc/rtl9617c-qos-v2/custom_oaf.cfg)"
 msgstr ""
-
 msgid "Hot-reloaded with warnings: %s"
 msgstr ""
-
 msgid "Hot-reloaded into kmod-rtl9617c-dpi cleanly with zero connection drops."
 msgstr ""
-
 msgid "OpenAppFilter rules saved and hot-reloaded into kernel DPI engine."
 msgstr ""
-
 msgid "OAF save failed: %s"
 msgstr ""
-
 msgid "Restored default OpenAppFilter signatures."
 msgstr ""
-
 msgid "OpenAppFilter (feature.cfg) Live Signature Editor"
 msgstr ""
-
 msgid "Complements the visual App Signature Catalog above with native OAF byte-offset signatures (e.g. 00:33|01:66), URI literals, port ranges, and @Q0..@Q7 queue overrides. Hot-reloads atomically via RCU."
 msgstr ""
-
 msgid "Save & Hot-Reload DPI"
 msgstr ""
-
 msgid "Restore Default OAF Rules"
 msgstr ""
-
 msgid "Q%s: %d v4 / %d v6"
 msgstr ""
-
 msgid "Failed to apply catalog: %s"
 msgstr ""
-
 msgid "Applied %d catalog categories (%d apps) to kernel DPI & dnsmasq/nftables. Reloading…"
 msgstr ""
-
 msgid "Apply Full Catalog"
 msgstr ""
-
 msgid "%d rules · Custom"
 msgstr ""
-
 msgid "%d rules · Built-in"
 msgstr ""
-
 msgid "Custom Catalog · Not Applied"
 msgstr ""
-
 msgid "Not Applied"
 msgstr ""
-
 msgid "Dual-Engine Active (TLS SNI + DNS nftset + %d ports) · %s"
 msgstr ""
-
 msgid "Curated ZTE-compatible catalog (%d apps · %d ports). Applying rules feeds both kernel TLS SNI DPI (DoH-proof) and dnsmasq nftset."
 msgstr ""
-
 msgid "Catalog (%d)"
 msgstr ""
-
 msgid "First-Packet DPI & Tracked IPs"
 msgstr ""
-
 msgid "%d DPI rules · %d tracked IPs"
 msgstr ""
-
-msgid "SNI %d · HTTP %d · OAF %d · Anti-BT %d · Active nft rules: %d"
-msgstr ""
-
 msgid "Scenario Presets ↗"
 msgstr ""
-
 msgid "First-Packet L7 DPI & Dynamic Protection Engine"
 msgstr ""
-
 msgid "Enable Kernel First-Packet DPI"
 msgstr ""
-
 msgid "Inspects initial packets of new connections for TLS SNI, HTTP Host, OAF byte signatures, and BitTorrent/DHT/uTP, then hands steady-state traffic to L3FE hardware (0% CPU)."
 msgstr ""
-
 msgid "Delay Hardware Flow Offload Until Classified"
 msgstr ""
-
 msgid "Gates fw4 flow add @ft on upper ct->mark bit 0x80000000 so TLS ClientHello & initial L7 handshakes finish before ASIC offload. Preserves lower 24 bits for OpenClash/mwan3."
 msgstr ""
-
 msgid "Initial Inspection Window (Packets)"
 msgstr ""
-
 msgid "Strict BitTorrent / DHT / uTP Auto-Demotion"
 msgstr ""
-
 msgid "BT / P2P Target Queue"
 msgstr ""
-
 msgid "Elephant Flow Auto-Demotion"
 msgstr ""
-
 msgid "Automatically demotes unclassified bulk transfers exceeding the MiB threshold while exempting allowlisted/console hosts and interactive small flows."
 msgstr ""
-
 msgid "Elephant Threshold (MiB)"
 msgstr ""
-
 msgid "Elephant Flow Target Queue"
 msgstr ""
-
 msgid "Game Queue PPS Guard"
 msgstr ""
-
 msgid "Demotes misclassified UDP floods in Q6/Q7 that exceed the packet-rate limit so gaming jitter stays flat."
 msgstr ""
-
 msgid "PPS Guard Threshold (pkt/s)"
 msgstr ""
-
 msgid "Exempt IPs / CIDRs (space-separated)"
 msgstr ""
-
 msgid "Hosts exempt from Elephant Flow & PPS Guard demotion (e.g. 192.168.2.88 192.168.2.99/32)."
 msgstr ""
-
 msgid "Fast-Path Smart Protections (nftables + ASIC)"
 msgstr ""
-
 msgid "Master Smart SQM v2 Enable"
 msgstr ""
-
 msgid "Pure TCP ACK Acceleration"
 msgstr ""
-
 msgid "Prioritizes pure TCP ACK packets (<=80 bytes) into high-priority VoQ to prevent download stalls under uplink saturation."
 msgstr ""
-
 msgid "Pure ACK Queue"
 msgstr ""
-
 msgid "Web Multi-Queue Hash Balancing (Q4 / Q3 / Q2)"
 msgstr ""
-
 msgid "Spreads unclassified HTTP/HTTPS flows across Q4, Q3, and Q2 via 4-tuple jhash so one heavy web transfer never blocks other browser tabs."
 msgstr ""
-
 msgid "Global WAN DSCP Scrubbing"
 msgstr ""
-
 msgid "Resets untrusted inbound ISP DSCP markings to CS0 (0) before local classification rules run."
 msgstr ""
-
 msgid "Small Interactive Packet Priority"
 msgstr ""
-
 msgid "Small Packet Max Bytes"
 msgstr ""
-
 msgid "Default Baseline Queue (Unclassified Flows)"
 msgstr ""
-
 msgid "Console & Gaming Host Boost (UDP != 80,443)"
 msgstr ""
-
 msgid "Device Name"
 msgstr ""
-
 msgid "IPv4 / IPv6 (or suffix mask)"
 msgstr ""
-
 msgid "MAC (optional)"
 msgstr ""
-
 msgid "Exclude UDP Ports"
 msgstr ""
-
 msgid "App Signature Rules (%d)"
 msgstr ""
-
 msgid "Match by category or single app via kernel TLS SNI DPI, dnsmasq nftset, and ports (per-app overrides category)."
 msgstr ""
-
 msgid "Scope"
 msgstr ""
-
 msgid "App Category"
 msgstr ""
-
 msgid "Single App"
 msgstr ""
-
 msgid "Category"
 msgstr ""
-
 msgid "%s (%d · Q%d)"
 msgstr ""
-
 msgid "Application"
 msgstr ""
-
 msgid "[%s] %s (%d domains / %d ports)"
 msgstr ""
-
 msgid "Target Queue"
 msgstr ""
-
 msgid "Rewrite DSCP"
 msgstr ""
-
 msgid "Keep unchanged"
 msgstr ""
-
 msgid "ef (46 · Voice / Gaming)"
 msgstr ""
-
 msgid "cs6 (48 · Control)"
 msgstr ""
-
 msgid "cs5 (40 · Real-time Video)"
 msgstr ""
-
 msgid "af41 (34 · Video Meeting)"
 msgstr ""
-
 msgid "cs1 (8 · Background)"
 msgstr ""
-
 msgid "cs0 (0 · Clear / Default)"
 msgstr ""
-
 msgid "Custom Classification Rules (Supports IPv6 Suffix Mask & != Port Exclusion)"
 msgstr ""
-
 msgid "Rule Name"
 msgstr ""
-
 msgid "Proto"
 msgstr ""
-
 msgid "Source IP / Suffix Mask"
 msgstr ""
-
 msgid "Dst Port (supports !=)"
 msgstr ""
-
 msgid "Exempt Bulk"
 msgstr ""
-
 msgid "DPI Engine, App Catalog & Classification Rules"
 msgstr ""
-
 msgid "Manage & apply the 302-app signature catalog (TLS SNI + dnsmasq nftset + ports), live OpenAppFilter byte-offset rules, dynamic anti-bufferbloat protections, and custom IPv6-suffix rules."
 msgstr ""
-
 msgid "No active per-flow hardware policer channels (all 160 slots free)."
 msgstr ""
-
 msgid "No active multi-flow shared policer groups."
 msgstr ""
-
 msgid "How to Use (Hardware Policer Channels & Shared Groups)"
 msgstr ""
-
 msgid "1. Manage the RTL9617C forwarding ASIC's per-flow policer channels (0–159) and multi-flow shared policer groups (0–63) for precise hardware rate limiting and burst control."
 msgstr ""
-
 msgid "2. For per-device rate limiting, use Per-Device Rate Limiting (which has 96 dedicated reserved hardware channels); the 160 channels and 64 shared groups here are for fine-grained flow-level policing."
 msgstr ""
-
 msgid "3. Hardware DoS Protection and Hardware Traffic Mirroring are now separate pages:"
 msgstr ""
-
 msgid "Network → Hardware DoS Protection"
 msgstr ""
-
 msgid "Network → Hardware Traffic Mirroring"
 msgstr ""
-
 msgid "Per-Flow Hardware Policer Channels"
 msgstr ""
-
 msgid "160 channels total"
 msgstr ""
-
 msgid "Unavailable"
 msgstr ""
-
 msgid "Flows bound to per-flow hardware policers: %d (in addition, 96 dedicated channels are reserved for Per-Device Rate Limiting; currently %d used)."
 msgstr ""
-
 msgid "Multi-Flow Shared Policer Groups"
 msgstr ""
-
 msgid "64 groups ready"
 msgstr ""
-
 msgid "Standard Mode"
 msgstr ""
-
 msgid "%d / %d groups used"
 msgstr ""
-
 msgid "Hardware rate-limiting pools allowing multiple connections to share a single combined bandwidth cap."
 msgstr ""
-
-msgid "Hardware Queue WRED / ECN Global Status"
-msgstr ""
-
-msgid "Hardware Active"
-msgstr ""
-
 msgid "Port Not Enabled"
 msgstr ""
-
-msgid "WRED: %s · ECN: %s"
-msgstr ""
-
-msgid "l3_glb_ctrl: %s · Queues bound to curves: %d%s."
-msgstr ""
-
-msgid "WRED drop: %d · ECN mark: %d"
-msgstr ""
-
 msgid "Active Per-Flow Hardware Policers (0 ~ 159)"
 msgstr ""
-
 msgid "Slot"
 msgstr ""
-
 msgid "Committed Rate (CIR)"
 msgstr ""
-
 msgid "Peak Rate (PIR)"
 msgstr ""
-
 msgid "Burst Buffer (Bytes)"
 msgstr ""
-
 msgid "Active Multi-Flow Shared Policer Groups (0 ~ 63)"
 msgstr ""
-
 msgid "Group"
 msgstr ""
-
 msgid "Per-Flow Hardware Policer Presets (Slots 0 ~ 159)"
 msgstr ""
-
 msgid "Pre-configure the ASIC's 160 per-flow hardware policer channels (in kbps, 100000 = 100 Mbps; burst buffer range 1 ~ 4095)."
 msgstr ""
-
 msgid "Hardware Slot (0 ~ 159)"
 msgstr ""
-
 msgid "Committed Rate CIR (kbps)"
 msgstr ""
-
 msgid "Peak Rate PIR (kbps)"
 msgstr ""
-
 msgid "Committed Burst CBS (1~4095)"
 msgstr ""
-
 msgid "Peak Burst PBS (1~4095)"
 msgstr ""
-
 msgid "Multi-Flow Shared Policer Groups (Groups 0 ~ 63)"
 msgstr ""
-
 msgid "Configure the ASIC's 64 multi-flow shared bandwidth policer groups (in kbps, 100000 = 100 Mbps; burst buffer range 1 ~ 4095)."
 msgstr ""
-
 msgid "Shared Group ID (0 ~ 63)"
 msgstr ""
-
 msgid "Shared Committed Rate CIR (kbps)"
 msgstr ""
-
 msgid "Shared Peak Rate PIR (kbps)"
 msgstr ""
-
 msgid "Hardware Policer Channels & Shared Groups"
 msgstr ""
-
 msgid "Monitor and pre-configure RTL9617C's 160 per-flow hardware policer channels and 64 multi-flow shared policer groups."
 msgstr ""
-
 msgid "Control #%d"
 msgstr ""
-
 msgid "Content #%d"
 msgstr ""
-
 msgid "%d flow refs"
 msgstr ""
-
 msgid "Kernel Module"
 msgstr ""
-
 msgid "Loaded (ref %d)"
 msgstr ""
-
 msgid "Not loaded"
 msgstr ""
-
 msgid "Missing"
 msgstr ""
-
 msgid "Ready · Running"
 msgstr ""
-
 msgid "Installed · Standby"
 msgstr ""
-
 msgid "Installed"
 msgstr ""
-
 msgid "Userspace Tool"
 msgstr ""
-
 msgid "Connected (%s)"
 msgstr ""
-
 msgid "Disconnected"
 msgstr ""
-
 msgid "On-Chip HW Engine"
 msgstr ""
-
 msgid "Passed · Kernel Default"
 msgstr ""
-
 msgid "Passed · Fallback"
 msgstr ""
-
 msgid "What Is This? (RTL9617C VPN Hardware Offload & Crypto Engine)"
 msgstr ""
-
-msgid "1. With \"L2TPv2 / PPTP Hardware Offload\" enabled, plaintext PPP-encapsulated L2TPv2 (UDP 1701) and PPTP (GREv1) data planes are encapsulated/decapsulated directly by the RTL9617C L3PE dual-header tunnel ASIC, sharply reducing CPU usage."
-msgstr ""
-
 msgid "2. If a tunnel negotiates MPPE encryption, CCP compression, VJ compression, or IPsec encapsulation, the kernel safely falls back to software processing without affecting connectivity."
 msgstr ""
-
-msgid "3. The router includes l2tp_ppp and pptp kernel modules plus xl2tpd/pppd plugins; once you add and connect an L2TP or PPTP client interface under Network → Interfaces, ASIC slot allocations and flow references appear here automatically."
-msgstr ""
-
-msgid "4. The on-chip crypto engine 90500000.crypto (100 MHz) passes self-tests and registers at prio=150; because Cortex-A55 includes ARMv8 CE instructions (prio=300, >2.6 Gbps single-core AES-GCM), the kernel prefers the faster CPU crypto instructions by default."
-msgstr ""
-
 msgid "L2TP / PPTP ASIC Offload"
 msgstr ""
-
 msgid "Enabled · Engine Ready"
 msgstr ""
-
 msgid "Control %d/%d · Content %d/%d"
 msgstr ""
-
 msgid "L2TP slots: %d · PPTP slots: %d · EIF active flow refs: %d · Clear on free: %s"
 msgstr ""
-
 msgid "Kernel Modules & Dialer Tools"
 msgstr ""
-
 msgid "All Ready"
 msgstr ""
-
 msgid "Partially Missing"
 msgstr ""
-
 msgid "Modules %d/%d · Tools %d/%d"
 msgstr ""
-
 msgid "xl2tpd status: %s"
 msgstr ""
-
 msgid "Not installed"
 msgstr ""
-
 msgid "Running"
 msgstr ""
-
 msgid "Installed (on-demand)"
 msgstr ""
-
 msgid "Configured VPN Dialer Interfaces"
 msgstr ""
-
 msgid "%d online"
 msgstr ""
-
 msgid "All Disconnected"
 msgstr ""
-
 msgid "Not configured"
 msgstr ""
-
 msgid "%d / %d connected"
 msgstr ""
-
 msgid "0 interfaces"
 msgstr ""
-
 msgid "Network → Interfaces"
 msgstr ""
-
 msgid "to add an L2TP or PPTP interface; hardware offload activates automatically."
 msgstr ""
-
 msgid "On-Chip Crypto Engine (90500000.crypto)"
 msgstr ""
-
-msgid "Self-test passed (%d/%d)"
-msgstr ""
-
 msgid "Not ready"
 msgstr ""
-
 msgid "Priority 150 (fallback); IPsec/TLS defaults to faster CPU ARMv8 CE (priority 300)."
 msgstr ""
-
 msgid "Live L3PE Dual-Header Tunnel Hardware Slots"
 msgstr ""
-
 msgid "%d active hardware entries"
 msgstr ""
-
 msgid "Idle (no active tunnels)"
 msgstr ""
-
 msgid "Hardware Slot"
 msgstr ""
-
 msgid "Type / Refs"
 msgstr ""
-
 msgid "Owner"
 msgstr ""
-
 msgid "Hardware Register Readback / Params"
 msgstr ""
-
 msgid "No active L2TP / PPTP hardware offload slots. Once a plaintext L2TPv2 or PPTP tunnel connects and forwards traffic, allocated Control / Content / EIF slots appear here in real time."
 msgstr ""
-
 msgid "Configured L2TP / PPTP Interfaces"
 msgstr ""
-
 msgid "%d interfaces"
 msgstr ""
-
 msgid "Protocol"
 msgstr ""
-
 msgid "Peer Server"
 msgstr ""
-
 msgid "System Netdev"
 msgstr ""
-
 msgid "Connection Status"
 msgstr ""
-
 msgid "No L2TP or PPTP interfaces configured in /etc/config/network yet. Go to Network → Interfaces to add one with the L2TP or PPTP protocol."
 msgstr ""
-
 msgid "VPN Kernel Modules & Userspace Dialer Self-Check"
 msgstr ""
-
 msgid "Live Check"
 msgstr ""
-
 msgid "Component"
 msgstr ""
-
 msgid "Description / Path"
 msgstr ""
-
 msgid "Unable to read module and tool status."
 msgstr ""
-
 msgid "Crypto Algorithm Priority Comparison (On-Chip HW Engine vs CPU ARMv8 CE)"
 msgstr ""
-
 msgid "Algorithm"
 msgstr ""
-
 msgid "Driver"
 msgstr ""
-
 msgid "Execution Unit"
 msgstr ""
-
 msgid "Priority"
 msgstr ""
-
 msgid "Self-Test & Selection"
 msgstr ""
-
 msgid "Unable to read /proc/crypto algorithm list."
 msgstr ""
-
 msgid "VPN Hardware Offload Switch"
 msgstr ""
-
 msgid "Enable L2TPv2 / PPTP ASIC Tunnel Hardware Offload"
 msgstr ""
-
 msgid "Maps to kernel module parameter /sys/module/rtl9617c_ni/parameters/vpn_offload. Offloads plaintext L2TPv2 (UDP/1701) and PPTP (GREv1) flows on the RTL9617C L3PE dual-header ASIC; encrypted/compressed tunnels automatically fall back to software."
 msgstr ""
-
-msgid "PE Coprocessor Tunnel & Crypto Offload (Non-Exclusive)"
-msgstr ""
-
 msgid "VPN Hardware Offload & Crypto Engine"
 msgstr ""
-
 msgid "Centrally manage RTL9617C L2TPv2 / PPTP ASIC tunnel offload, dialer stack diagnostics, and on-chip crypto engine status."
 msgstr ""
-
 msgid "Control / DNS / ICMP"
 msgstr ""
-
 msgid "Games / Voice / ACK"
 msgstr ""
-
 msgid "Interactive / Remote"
 msgstr ""
-
 msgid "Video / Web Fast"
 msgstr ""
-
 msgid "Web Balanced"
 msgstr ""
-
 msgid "Default / Normal"
 msgstr ""
-
 msgid "Elephant / CDN Bulk"
 msgstr ""
-
 msgid "BT / P2P / Scavenger"
 msgstr ""
-
-msgid "Supports native OAF byte-offset signatures (e.g. 00:33|01:66), TLS SNI / HTTP Host suffixes, URI literals, port ranges, and @Q0..@Q7 queue overrides. Hot-reloads atomically via RCU."
-msgstr ""
-
-msgid "Application Priority Rules (TLS SNI + dnsmasq nftset)"
-msgstr ""
-
-msgid "DPI Engine, OAF Signatures & Classification Rules"
-msgstr ""
-
-msgid "Configure kernel first-packet L7 DPI, live OpenAppFilter byte-offset/SNI rules, dynamic anti-bufferbloat protections, and custom IPv6-suffix / port-exclusion rules."
-msgstr ""
-
 msgid "Missing target ID"
 msgstr ""
-
 msgid "Invalid app entry object"
 msgstr ""
-
 msgid "App name cannot be empty"
 msgstr ""
-
 msgid "No app ID specified for deletion"
 msgstr ""
-
 msgid "Import payload is too large (512 KB limit per import)"
 msgstr ""
-
 msgid "No apps array or valid app object found in JSON"
 msgstr ""
-
 msgid "JSON root must be an object or an array of apps"
 msgstr ""
-
 msgid "No valid app signatures parsed"
 msgstr ""
-
 msgid "Replace import produced an empty result; cancelled to avoid clearing the catalog"
 msgstr ""
-
-msgid "OAF Priority"
-msgstr ""
-
-msgid "OAF"
-msgstr ""
-
-msgid "Port Rule"
-msgstr ""
-
-msgid "DNS Set"
-msgstr ""
-
-msgid "SNI Domain"
-msgstr ""
-
-msgid "+%d more"
-msgstr ""
-
-msgid "Loading live hit details…"
-msgstr ""
-
-msgid "Matched Apps (%d)"
-msgstr ""
-
-msgid "Live Flows & Domains (%d)"
-msgstr ""
-
-msgid "DNS Cached IPs (%d)"
-msgstr ""
-
-msgid "nftables Sub-Rules (%d/%d hit)"
-msgstr ""
-
-msgid "nftables Sub-Rules (%d)"
-msgstr ""
-
-msgid "%d byte/port sigs"
-msgstr ""
-
-msgid "Matched first by custom_oaf.cfg rule sharing overlapping domains"
-msgstr ""
-
-msgid "Dynamic"
-msgstr ""
-
-msgid "%d DPI"
-msgstr ""
-
-msgid "%d port flows"
-msgstr ""
-
-msgid "No matched apps fit the current search filter."
-msgstr ""
-
-msgid "No DPI app hits recorded for this rule yet. Traffic matched via DNS cache or ports can be checked in the adjacent tabs."
-msgstr ""
-
-msgid "Engine"
-msgstr ""
-
-msgid "Hits"
-msgstr ""
-
-msgid "+%d"
-msgstr ""
-
-msgid "Hit"
-msgstr ""
-
-msgid "%d port"
-msgstr ""
-
-msgid "%d dom · %d port"
-msgstr ""
-
-msgid "No matching applications in this rule."
-msgstr ""
-
-msgid "Rules"
-msgstr ""
-
-msgid "Sample Domains"
-msgstr ""
-
-msgid "Recent %s"
-msgstr ""
-
-msgid "Inspect ↗"
-msgstr ""
-
-msgid "No matching connections fit the current search filter."
-msgstr ""
-
-msgid "No active or recent connections matched this rule right now. Generate traffic for this app/rule and click Refresh."
-msgstr ""
-
-msgid "Remote Endpoint / Matched App & SNI"
-msgstr ""
-
-msgid "Queue / Match Way"
-msgstr ""
-
-msgid "%d active"
-msgstr ""
-
-msgid "No DNS-learned IPs cached in this queue set yet (populated automatically when LAN clients resolve domains via dnsmasq)."
-msgstr ""
-
-msgid "Showing most recently refreshed %d IPv4 / %d IPv6 out of %d IPv4 / %d IPv6 cached entries."
-msgstr ""
-
-msgid "Learned IP Address"
-msgstr ""
-
-msgid "Family"
-msgstr ""
-
-msgid "Active Flows"
-msgstr ""
-
-msgid "Remaining TTL"
-msgstr ""
-
-msgid "No nftables sub-rules with non-zero hits yet. Uncheck \"Hits only\" to inspect all compiled rules."
-msgstr ""
-
-msgid "No nftables sub-rules bound directly to this item."
-msgstr ""
-
-msgid "nftables Match Expression"
-msgstr ""
-
-msgid "Filter apps, domains, IPs, ports, or LAN hosts…"
-msgstr ""
-
-msgid "Hit Only (%d)"
-msgstr ""
-
-msgid "All Covered (%d)"
-msgstr ""
-
-msgid "Hits only"
-msgstr ""
-
-msgid "Kernel DPI Hits"
-msgstr ""
-
-msgid "%d hits"
-msgstr ""
-
-msgid "nftables Sub-Rules"
-msgstr ""
-
-msgid "Matched Apps"
-msgstr ""
-
-msgid "Active rule instances"
-msgstr ""
-
-msgid "Per-app breakdown"
-msgstr ""
-
-msgid "Matched Connections"
-msgstr ""
-
-msgid "Active & recent DPI flows"
-msgstr ""
-
-msgid "nftables / DNS Cache"
-msgstr ""
-
-msgid "%s · %d v4 / %d v6"
-msgstr ""
-
-msgid "Updated %s"
-msgstr ""
-
-msgid "Auto 4s"
-msgstr ""
-
-msgid "Refreshing…"
-msgstr ""
-
-msgid "Refresh"
-msgstr ""
-
-msgid "Live hardware/kernel counters combine First-Packet DPI (/proc/rtl9617c_dpi), conntrack, and fw4 nftables."
-msgstr ""
-
-msgid "Open Connection Inspector ↗"
-msgstr ""
-
-msgid "Failed to load hit details"
-msgstr ""
-
-msgid "Failed to load hit details: %s"
-msgstr ""
-
-msgid "Live Rule Hit Details · %s"
-msgstr ""
-
-msgid "Details ▸"
-msgstr ""
-
-msgid "Click to inspect matched apps, domains, IPs, and active flows"
-msgstr ""
-
-msgid "%d pkts (DNS)"
-msgstr ""
-
-msgid "%d DPI (%d apps)"
-msgstr ""
-
-msgid "%d IPv4 · %d IPv6 cached"
-msgstr ""
-
-msgid "0 hits (click to inspect)"
-msgstr ""
-
-msgid "OpenAppFilter (feature.cfg)"
-msgstr ""
-
-msgid "%d apps · %d domains · %d byte/port sigs"
-msgstr ""
-
-msgid "Per-Rule @Q"
-msgstr ""
-
-msgid "0 DPI hits"
-msgstr ""
-
-msgid "Dynamic DPI Protection (BT / Elephant / PPS)"
-msgstr ""
-
-msgid "Anti-BT %d · Elephant %d · PPS Guard %d · Manual %d"
-msgstr ""
-
-msgid "Click any rule row or \"Details ▸\" to drill down into matched apps, TLS SNI domains, DNS-cached IPs, live connections, and per-rule nftables hit counters."
-msgstr ""
-
-msgid "Match & Hit Preview"
-msgstr ""
-
-msgid "Hits / Packets"
-msgstr ""
-
-msgid "BitTorrent / DHT / uTP"
-msgstr ""
-
-msgid "Manual Cockpit Pin"
-msgstr ""
-
-msgid "invalid queue cos"
-msgstr ""
-
-msgid "app_rule section not found"
-msgstr ""
-
-msgid "console_game section not found"
-msgstr ""
-
-msgid "classify section not found"
-msgstr ""
-
-msgid "QUIC SNI"
-msgstr ""
-
-msgid "Audit SNI"
-msgstr ""
-
-msgid "DNS Query"
-msgstr ""
-
-msgid "Group #%d"
-msgstr ""
-
-msgid "Unassigned"
-msgstr ""
-
-msgid "Exported %d behavior audit events to CSV."
-msgstr ""
-
-msgid "CSV export failed: %s"
-msgstr ""
-
-msgid "Kernel Offline"
-msgstr ""
-
-msgid "POL2 64-Slot Active"
-msgstr ""
-
-msgid "POL2 Hardware Total Traffic"
-msgstr ""
-
-msgid "Live: ↑ %s · ↓ %s"
-msgstr ""
-
-msgid "Cumulative: ↑ %s · ↓ %s · %d pkts"
-msgstr ""
-
-msgid "Audited ASIC Flows"
-msgstr ""
-
-msgid "%d / %d HW flows"
-msgstr ""
-
-msgid "Orthogonal to POL1 HostPol (%d host-limited flows). Works independently of QoS shaping."
-msgstr ""
-
-msgid "Behavior Audit Events"
-msgstr ""
-
-msgid "Capturing"
-msgstr ""
-
-msgid "%d / %d in ring"
-msgstr ""
-
-msgid "Total captured: %d · %d devices · %d unique domains"
-msgstr ""
-
-msgid "TLS SNI %d · QUIC %d · HTTP %d · DNS %d"
-msgstr ""
-
-msgid "USB Disk Active"
-msgstr ""
-
-msgid "RAM Only · USB Ready"
-msgstr ""
-
-msgid "RAM Only (No USB)"
-msgstr ""
-
-msgid "Adaptive Log Storage"
-msgstr ""
-
-msgid "USB JSONL + RAM"
-msgstr ""
-
-msgid "RAM Ring Only"
-msgstr ""
-
-msgid "Path: %s · %d daily files (%s)"
-msgstr ""
-
-msgid "USB controller detected (%d writable mounts). Enable USB persistence below or export CSV anytime."
-msgstr ""
-
-msgid "Hardware model has no USB port — locked to RAM ring (~600 KiB, zero internal flash wear)."
-msgstr ""
-
-msgid "POL2 Hardware Traffic Ranking (%d)"
-msgstr ""
-
-msgid "Behavior Audit Log (%d)"
-msgstr ""
-
-msgid "Per-Device Profiles (%d)"
-msgstr ""
-
-msgid "Click to view audit events in this group"
-msgstr ""
-
-msgid "POL2 #%d (UL %d / DL %d)"
-msgstr ""
-
-msgid "Logs ▸"
-msgstr ""
-
-msgid "Kernel L3TE POL2 hardware audit interface (/sys/kernel/debug/rtl9617c_te/audit) is not available on this kernel."
-msgstr ""
-
-msgid "No POL2 hardware traffic recorded yet. Active internet traffic offloaded to L3FE ASIC will increment per-category GB/TB counters automatically with 0% CPU overhead."
-msgstr ""
-
-msgid "Hardware state: group64=%s · policer=%s · pm=%s · pol2_cfg=%s · dummy_pol1=%s"
-msgstr ""
-
-msgid "Real-Time ASIC Hardware Traffic Ranking (L3TE POL2 64-Slot MIBs)"
-msgstr ""
-
-msgid "0% Steady CPU · 31 Groups"
-msgstr ""
-
-msgid "Counts 100% of hardware-offloaded upload & download bytes directly inside the RTL9617C L3TE ASIC across 31 bidirectional category/app buckets (slots 1..31), completely orthogonal to per-device HostPol speed limits. Click any row to inspect matching domains and devices."
-msgstr ""
-
-msgid "Category / App Group"
-msgstr ""
-
-msgid "Live UL"
-msgstr ""
-
-msgid "Live DL"
-msgstr ""
-
-msgid "Total UL"
-msgstr ""
-
-msgid "Total DL"
-msgstr ""
-
-msgid "Total Traffic"
-msgstr ""
-
-msgid "Share"
-msgstr ""
-
-msgid "Search domain / SNI, app, IP, MAC, or port…"
-msgstr ""
-
-msgid "All LAN Devices"
-msgstr ""
-
-msgid "All POL2 Groups"
-msgstr ""
-
-msgid "All Engines"
-msgstr ""
-
-msgid "TLS SNI (Matched App)"
-msgstr ""
-
-msgid "QUIC v1/v2 SNI"
-msgstr ""
-
-msgid "General TLS SNI"
-msgstr ""
-
-msgid "Full Ring Buffer"
-msgstr ""
-
-msgid "Last 5 Minutes"
-msgstr ""
-
-msgid "Last 1 Hour"
-msgstr ""
-
-msgid "Last 24 Hours"
-msgstr ""
-
-msgid "Reset Filters"
-msgstr ""
-
-msgid "Exporting…"
-msgstr ""
-
-msgid "Export CSV"
-msgstr ""
-
-msgid "Filter by this device"
-msgstr ""
-
-msgid "General Traffic"
-msgstr ""
-
-msgid "Loading audit events…"
-msgstr ""
-
-msgid "No behavior audit events match the active filters."
-msgstr ""
-
-msgid "No behavior audit events captured in the ring buffer yet. Browse any website or open an app to watch TLS SNI / QUIC / HTTP events appear immediately."
-msgstr ""
-
-msgid "Network Behavior Audit Log (TLS SNI / QUIC v1-v2 / HTTP / DNS)"
-msgstr ""
-
-msgid "%d matched / %d in ring"
-msgstr ""
-
-msgid "Filter"
-msgstr ""
-
-msgid "Time"
-msgstr ""
-
-msgid "LAN Device"
-msgstr ""
-
-msgid "App / POL2 Group"
-msgstr ""
-
-msgid "Domain (SNI/Host) & Remote Endpoint"
-msgstr ""
-
-msgid "QoS"
-msgstr ""
-
-msgid "Showing %d–%d of %d matching events (4096-entry kernel ring buffer, newest first)."
-msgstr ""
-
-msgid "← Previous"
-msgstr ""
-
-msgid "Next →"
-msgstr ""
-
-msgid "HostPol HW"
-msgstr ""
-
-msgid "Add to HostPol for HW bytes ↗"
-msgstr ""
-
-msgid "View Logs ▸"
-msgstr ""
-
-msgid "No LAN devices seen in the audit ring buffer yet."
-msgstr ""
-
-msgid "Per-Device Behavior Profiles"
-msgstr ""
-
-msgid "%d devices"
-msgstr ""
-
-msgid "Aggregates recent accessed apps and domains per LAN client MAC/IP, paired with per-device ASIC HostPol byte counters when configured."
-msgstr ""
-
-msgid "Events / Last Seen"
-msgstr ""
-
-msgid "Device HW Traffic"
-msgstr ""
-
-msgid "Top Apps"
-msgstr ""
-
-msgid "Top Domains / SNI"
-msgstr ""
-
-msgid "RAM Ring Buffer Only (4096 events · Zero Flash Wear)"
-msgstr ""
-
-msgid "Persist to USB External Disk (Daily Rotated JSONL)"
-msgstr ""
-
-msgid "No writable USB partition mounted"
-msgstr ""
-
-msgid "Log Storage Mode:"
-msgstr ""
-
-msgid "Retain days:"
-msgstr ""
-
-msgid "USB host controller detected on this board. USB mode writes daily rotated JSONL files under <usb>/rtl9617c-audit/ and never touches internal NAND/NOR flash."
-msgstr ""
-
-msgid "No USB Controller Detected"
-msgstr ""
-
-msgid "Hardware-Adaptive Mode: RAM Ring Buffer Only (4096 events)"
-msgstr ""
-
-msgid "This router hardware does not expose a USB host port. To protect internal flash longevity, audit logs stay strictly in RAM (~600 KiB) and can be exported to CSV from the Behavior Audit Log tab anytime."
-msgstr ""
-
-msgid "Failed to save audit settings: %s"
-msgstr ""
-
-msgid "unknown error"
-msgstr ""
-
-msgid "Hardware behavior audit settings saved and applied with zero connection drops."
-msgstr ""
-
-msgid "Save failed: %s"
-msgstr ""
-
-msgid "Saving…"
-msgstr ""
-
-msgid "Save & Apply Audit Settings"
-msgstr ""
-
-msgid "POL2 hardware traffic counters cleared."
-msgstr ""
-
-msgid "Clear POL2 Counters"
-msgstr ""
-
-msgid "Behavior audit ring buffer cleared."
-msgstr ""
-
-msgid "Clear Audit Log"
-msgstr ""
-
-msgid "Audit Engine & Hardware-Adaptive Storage Settings"
-msgstr ""
-
-msgid "Independent Service"
-msgstr ""
-
-msgid "Enable Hardware Behavior Audit"
-msgstr ""
-
-msgid "Activates L3TE POL2 64-slot hardware traffic counting and kernel TLS/HTTP/QUIC behavior ring. Runs independently even when QoS shaping is disabled."
-msgstr ""
-
-msgid "QUIC v1/v2 (HTTP/3 UDP/443) Initial SNI"
-msgstr ""
-
-msgid "Decrypts RFC 9001 Initial ClientHello SNI using ARMv8 AES/SHA256 crypto extensions for YouTube, Bilibili, Douyin, and Chrome HTTP/3 traffic."
-msgstr ""
-
-msgid "Audit DNS Queries (UDP/53, 60s Dedup)"
-msgstr ""
-
-msgid "Optionally logs deduplicated LAN DNS domain lookups into the behavior ring (useful for non-TLS/DoH clients)."
-msgstr ""
-
-msgid "Hardware Behavior Audit"
-msgstr ""
-
-msgid "Zero-CPU RTL9617C ASIC per-category/app traffic auditing (L3TE POL2 64-slot MIBs) paired with first-packet TLS SNI, QUIC v1/v2 HTTP/3, HTTP Host, and optional DNS behavior logging."
-msgstr ""
-
-msgid "RTL9617C ASIC Hardware Audit · L3TE POL2 64-Slot MIBs + QUIC/TLS First-Packet DPI"
-msgstr ""
-
-msgid "Refresh Now"
-msgstr ""
-
-msgid "Initial %s"
-msgstr ""
-
-msgid "ASIC POL2 HW Traffic"
-msgstr ""
-
-msgid "↑ %s · ↓ %s"
-msgstr ""
-
-msgid "Matched Apps / Flows"
-msgstr ""
-
-msgid "%d/%d · %d flows"
-msgstr ""
-
-msgid "%d flows"
-msgstr ""
-
-msgid "Hardware Audit ↗"
-msgstr ""
-
-msgid "Real ASIC POL2 hardware bytes (↑ %s / ↓ %s)"
-msgstr ""
-
-msgid "SNI %d · QUIC %d · HTTP %d · OAF %d · Anti-BT %d · Active nft: %d"
-msgstr ""
-
-msgid "SNI %d · QUIC %d · HTTP %d · OAF %d · Anti-BT %d"
-msgstr ""
-
-msgid "Explicit CoS %d · High(Q5-7) %d · Normal(Q2-4) %d · Bulk(Q0-1) %d · POL2 %d"
-msgstr ""
-
-msgid "POL2 Hardware Traffic (%s total):"
-msgstr ""
-
-msgid "Open Hardware Behavior Audit ↗"
-msgstr ""
-
-msgid "BitTorrent / P2P"
-msgstr ""
-
-msgid "Elephant Bulk Transfers"
-msgstr ""
-
-msgid "UDP PPS Guard"
-msgstr ""
-
-msgid "Manual Queue Pins"
-msgstr ""
-
-msgid "Console Gaming"
-msgstr ""
-
-msgid "Custom Rules"
-msgstr ""
-
-msgid "General / Other Web"
-msgstr ""
-
-msgid "mobile_game"
-msgstr ""
-
-msgid "pc_game"
-msgstr ""
-
-msgid "voice_meeting"
-msgstr ""
-
-msgid "remote_desk"
-msgstr ""
-
-msgid "education"
-msgstr ""
-
-msgid "im_chat"
-msgstr ""
-
-msgid "video_live"
-msgstr ""
-
-msgid "finance"
-msgstr ""
-
-msgid "download_bulk"
-msgstr ""
-
-msgid "custom"
-msgstr ""
-
-msgid "bt_dpi"
-msgstr ""
-
-msgid "elephant"
-msgstr ""
-
-msgid "pps_guard"
-msgstr ""
-
-msgid "manual"
-msgstr ""
-
-msgid "console_game"
-msgstr ""
-
-msgid "classify_custom"
-msgstr ""
-
-msgid "other"
-msgstr ""
-
-msgid "Invalid storage mode"
-msgstr ""
-
-msgid "This hardware model has no USB controller; RAM-only mode is enforced"
-msgstr ""
-
-msgid "No writable USB storage mount detected"
-msgstr ""
-
-msgid "Selected path is not a valid writable USB mount"
-msgstr ""
-
-msgid "Device: %s ×"
-msgstr ""
-
-msgid "Group: %s ×"
-msgstr ""
-
-msgid "Engine: %s ×"
-msgstr ""
-
-msgid "Keyword: %s ×"
-msgstr ""
-
-msgid "Slice: %s–%s ×"
-msgstr ""
-
-msgid "Active Visual Filter:"
-msgstr ""
-
-msgid "Open Full Log (%d) ▸"
-msgstr ""
-
-msgid "Clear All"
-msgstr ""
-
-msgid "Visual Audit Studio"
-msgstr ""
-
-msgid "↓ Download: %s"
-msgstr ""
-
-msgid "↑ Upload: %s"
-msgstr ""
-
-msgid "Top active: %s (%s)"
-msgstr ""
-
-msgid "Sampling live POL2 ASIC throughput (next tick in 4s)…"
-msgstr ""
-
-msgid "Active now:"
-msgstr ""
-
-msgid "Live POL2 ASIC Throughput Curve"
-msgstr ""
-
-msgid "Peak ↓ %s"
-msgstr ""
-
-msgid "Download: %s"
-msgstr ""
-
-msgid "Upload: %s"
-msgstr ""
-
-msgid "Hover curve for exact sample"
-msgstr ""
-
-msgid "POL2 Hardware Traffic Breakdown"
-msgstr ""
-
-msgid "Waiting"
-msgstr ""
-
-msgid "No POL2 hardware traffic recorded yet. Once connections offload to L3FE, interactive category slices will appear here."
-msgstr ""
-
-msgid "Other Groups (%d)"
-msgstr ""
-
-msgid "Total ASIC"
-msgstr ""
-
-msgid "%d active groups"
-msgstr ""
-
-msgid "Total: %s"
-msgstr ""
-
-msgid "↑ UL: %s · ↓ DL: %s"
-msgstr ""
-
-msgid "Click to filter events in POL2 #%d"
-msgstr ""
-
-msgid "Click Slice to Filter"
-msgstr ""
-
-msgid "Device ↔ App Behavior Flow Map"
-msgstr ""
-
-msgid "No Flows Yet"
-msgstr ""
-
-msgid "No LAN device-to-app behavior events captured in the ring buffer yet."
-msgstr ""
-
-msgid "%d audit events"
-msgstr ""
-
-msgid "Click ribbon to filter this device + target"
-msgstr ""
-
-msgid "%d audit events · Click to filter device"
-msgstr ""
-
-msgid "%d audit events · Click to filter"
-msgstr ""
-
-msgid "Hover Highlight · Click Filter"
-msgstr ""
-
-msgid "Total: %d events (%d matched apps)"
-msgstr ""
-
-msgid "TLS %d · QUIC %d · HTTP %d · DNS %d"
-msgstr ""
-
-msgid "Click bar to filter this time window"
-msgstr ""
-
-msgid "Click to filter domain %s"
-msgstr ""
-
-msgid "%d · %dd"
-msgstr ""
-
-msgid "No visited domains captured yet."
-msgstr ""
-
-msgid "Event Activity Timeline & Top Domains"
-msgstr ""
-
-msgid "Click Bar or Domain"
-msgstr ""
-
-msgid "Top Accessed Domains / SNI (hits · devices):"
-msgstr ""
-
-msgid "Filtered Behavior Events (Linked Preview)"
-msgstr ""
-
-msgid "Latest Behavior Audit Stream"
-msgstr ""
-
-msgid "%d events"
-msgstr ""
-
-msgid "Open Full Behavior Log (%d) ▸"
-msgstr ""
-
-msgid "Alias"
-msgstr ""
-
-msgid "DHCP"
-msgstr ""
-
-msgid "Auto"
-msgstr ""
-
-msgid "Vendor"
-msgstr ""
-
-msgid "Rename LAN Device"
-msgstr ""
-
-msgid "Rename device"
-msgstr ""
-
-msgid "Custom Device Name"
-msgstr ""
-
-msgid "e.g., Living Room TV, Dad Phone, Work PC"
-msgstr ""
-
-msgid "Saved persistently across reboots and applied immediately across charts, Sankey flows, audit logs, and CSV exports. Clear the name to revert to DHCP / automatic fingerprint detection."
-msgstr ""
-
-msgid "Restore Auto Name"
-msgstr ""
-
-msgid "Save Name"
-msgstr ""
-
-msgid "Device name updated: %s"
-msgstr ""
-
-msgid "Custom alias cleared; restored automatic device naming."
-msgstr ""
-
-msgid "Failed to rename device: %s"
-msgstr ""
-
-msgid "Rename"
-msgstr ""
-
-msgid "Source: %s"
-msgstr ""
-
-msgid "Aggregates recent accessed apps and domains per LAN client MAC/IP, paired with per-device ASIC HostPol byte counters when configured. Names resolve automatically via custom alias → DHCP hostname → domain fingerprint → MAC vendor, and can be renamed with one click."
-msgstr ""
-
-msgid "Invalid MAC address"
-msgstr ""
-
-msgid "Narwal Vacuum"
-msgstr ""
-
-msgid "Roborock Vacuum"
-msgstr ""
-
-msgid "Ecovacs Vacuum"
-msgstr ""
-
-msgid "Dreame Vacuum"
-msgstr ""
-
-msgid "XiaoAi Speaker"
-msgstr ""
-
-msgid "XiaoAi Device"
-msgstr ""
-
-msgid "Xiaomi Router/AP"
-msgstr ""
-
-msgid "Xiaomi TV"
-msgstr ""
-
-msgid "Mi Home IoT"
-msgstr ""
-
-msgid "Aqara Smart Home"
-msgstr ""
-
-msgid "Yeelight Lamp"
-msgstr ""
-
-msgid "Tuya Smart IoT"
-msgstr ""
-
-msgid "EZVIZ Camera"
-msgstr ""
-
-msgid "TP-Link Device"
-msgstr ""
-
-msgid "Haier Appliance"
-msgstr ""
-
-msgid "Midea Appliance"
-msgstr ""
-
-msgid "Gree Appliance"
-msgstr ""
-
-msgid "UGREEN NAS"
-msgstr ""
-
-msgid "Synology NAS"
-msgstr ""
-
-msgid "QNAP NAS"
-msgstr ""
-
-msgid "fnOS NAS"
-msgstr ""
-
-msgid "ZSpace NAS"
-msgstr ""
-
-msgid "PlayStation Console"
-msgstr ""
-
-msgid "Nintendo Switch"
-msgstr ""
-
-msgid "Xbox Console"
-msgstr ""
-
-msgid "vivo Phone"
-msgstr ""
-
-msgid "OPPO/OnePlus Phone"
-msgstr ""
-
-msgid "Huawei Device"
-msgstr ""
-
-msgid "Honor Device"
-msgstr ""
-
-msgid "Samsung Device"
-msgstr ""
-
-msgid "Xiaomi Device"
-msgstr ""
-
-msgid "Xiaomi Phone"
-msgstr ""
-
-msgid "Apple Device"
-msgstr ""
-
-msgid "Windows PC"
-msgstr ""
-
-msgid "Intel Host"
-msgstr ""
-
-msgid "UGREEN Device"
-msgstr ""
-
-msgid "Narwal Smart Device"
-msgstr ""
-
-msgid "Smart IoT Device"
-msgstr ""
-
-msgid "Raspberry Pi"
-msgstr ""
-
-msgid "ASIX USB NIC"
-msgstr ""
-
-msgid "Realtek Host"
-msgstr ""
-
-msgid "ASUS Device"
-msgstr ""
-
-msgid "Smart Client"
-msgstr ""
-
-msgid "Mobile Device"
-msgstr ""
-
-msgid "Hardware App Rate Limit"
-msgstr ""
-
-msgid "HW Limit"
-msgstr ""
-
-msgid "Edit Limit"
-msgstr ""
-
-msgid "Upload Limit (Mbps)"
-msgstr ""
-
-msgid "Download Limit (Mbps)"
-msgstr ""
-
-msgid "0 = unlimited (e.g. 2, 10, 50)"
-msgstr ""
-
-msgid "Quick Download Presets:"
-msgstr ""
-
-msgid "Quick Upload Presets:"
-msgstr ""
-
-msgid "Enforced directly by the RTL9617C L3TE POL2 ASIC token bucket at 0% CPU. Changes apply in milliseconds to active connections without disconnecting, and stack orthogonally with per-device HostPol limits and Q0–Q7 queues."
-msgstr ""
-
-msgid "Save & Apply Limit"
-msgstr ""
-
-msgid "Hardware app rate limit updated for %s (↑ %s / ↓ %s)."
-msgstr ""
-
-msgid "Hardware app rate limit removed for %s."
-msgstr ""
-
-msgid "Rate limit saved to UCI for %s (kernel POL2 rate command requires flashing the updated firmware)."
-msgstr ""
-
-msgid "Failed to set app rate limit: %s"
-msgstr ""
-
-msgid "%d dropped"
-msgstr ""
-
-msgid "HW limits: %d groups (%d dropped pkts)"
-msgstr ""
-
-msgid "Invalid POL2 group slot (1..31)"
-msgstr ""
-
-msgid "Rate must be 0..32767999 kbps"
-msgstr ""
-
-msgid "BT / P2P HW Upload Limit (kbps)"
-msgstr ""
-
-msgid "BT / P2P HW Download Limit (kbps)"
-msgstr ""
-
-msgid "Elephant Flow HW Upload Limit (kbps)"
-msgstr ""
-
-msgid "Elephant Flow HW Download Limit (kbps)"
-msgstr ""
-
-msgid "0 or empty = unlimited (e.g. 2000 = 2 Mbps). Enforced in L3TE POL2 ASIC at 0% CPU."
-msgstr ""
-
-msgid "HW UL Limit (kbps)"
-msgstr ""
-
-msgid "HW DL Limit (kbps)"
-msgstr ""
-
-msgid "0 = unlimited"
-msgstr ""
-
-msgid "%d / %d slots used"
-msgstr ""
-
-msgid "%d active (%d total)"
-msgstr ""
-
-msgid "%d domains · %d ports"
-msgstr ""
-
-msgid "%s (%d apps)"
-msgstr ""
-
-msgid "%s · %d domains / %d ports"
-msgstr ""
-
-msgid "+ Add App / Domain Limit"
-msgstr ""
-
-msgid "0 = unlimited (e.g. 2)"
-msgstr ""
-
-msgid "0 = unlimited (e.g. 20)"
-msgstr ""
-
-msgid "1. Click a Quick Preset (e.g., \"iQiyi / Youku / Tencent Video UL 2M\") or \"+ Add App / Domain Limit\" to throttle any single domain, domain list, single app, or multi-app combo flowing through the ONU."
-msgstr ""
-
-msgid "2. All domains and apps inside one rule share a single RTL9617C L3TE POL2 hardware token bucket (e.g. combining iQiyi + Youku + Tencent Video caps their combined upload to exactly 2 Mbps at 0% steady-state CPU)."
-msgstr ""
-
-msgid "3. Domain matching works via kernel first-packet TLS SNI, QUIC v1/v2 SNI, and HTTP Host inspection (DoH-proof, auto-matches subdomains), and stacks orthogonally with Per-Device Rate Limiting (POL1) and 8-VoQ priorities (Q0–Q7)."
-msgstr ""
-
-msgid "Active App & Domain Limits"
-msgstr ""
-
-msgid "Add App / Domain Hardware Rate Limit"
-msgstr ""
-
-msgid "All 14 dedicated custom app/domain POL2 hardware slots are in use"
-msgstr ""
-
-msgid "App & Domain Hardware Rate Limiting"
-msgstr ""
-
-msgid "App & Domain Hardware Rate-Limit Rules (L3TE POL2)"
-msgstr ""
-
-msgid "App & Domain Limits ↗"
-msgstr ""
-
-msgid "App & Domain Rate Limiting"
-msgstr ""
-
-msgid "App & domain hardware rate limits are paused while Master Smart SQM v2 is off. Enable it in Live SQM Cockpit or Per-Device Rate Limiting."
-msgstr ""
-
-msgid "App / Combo"
-msgstr ""
-
-msgid "App/domain hardware rate-limit rule saved and synced to kernel DPI + L3TE POL2 ASIC."
-msgstr ""
-
-msgid "Applies a shared hardware cap to all apps in this category without consuming any of the 14 custom app/domain slots."
-msgstr ""
-
-msgid "Applying…"
-msgstr ""
-
-msgid "BitTorrent / DHT / uTP Auto-Detection (POL2 #25)"
-msgstr ""
-
-msgid "BitTorrent / P2P Limit"
-msgstr ""
-
-msgid "Clear Counters"
-msgstr ""
-
-msgid "Cleared POL2 hardware traffic and drop counters."
-msgstr ""
-
-msgid "Click any preset to pre-fill apps/domains & speed cap (editable before applying), or click \"+ Add App / Domain Limit\" for any custom domain or multi-app combo."
-msgstr ""
-
-msgid "Cloud Drive & Xunlei Bulk Limit"
-msgstr ""
-
-msgid "Custom App / Domain Hardware Slots"
-msgstr ""
-
-msgid "Custom Category"
-msgstr ""
-
-msgid "Custom Domain"
-msgstr ""
-
-msgid "Custom Domain Limit"
-msgstr ""
-
-msgid "Custom Domain(s)"
-msgstr ""
-
-msgid "DPI rules loaded: %d domains · %d port/byte sigs · QUIC SNI: %s"
-msgstr ""
-
-msgid "Delete app/domain rate limit \"%s\"?"
-msgstr ""
-
-msgid "Download Limit (Mbps) · 0 = Unlimited"
-msgstr ""
-
-msgid "Dynamic (BT / Elephant)"
-msgstr ""
-
-msgid "Dynamic DPI"
-msgstr ""
-
-msgid "Each custom domain or multi-app combo rule gets 1 dedicated bidirectional POL2 pool (UL + DL). Category & BT/Elephant rules use separate built-in slots."
-msgstr ""
-
-msgid "Edit App / Domain Hardware Rate Limit"
-msgstr ""
-
-msgid "Elephant Bulk Transfers Auto-Detection (POL2 #26)"
-msgstr ""
-
-msgid "Enforced directly by the RTL9617C L3TE POL2 hardware token bucket at 0% steady-state CPU. Active connections are seamlessly re-bound without dropping TCP/QUIC sessions."
-msgstr ""
-
-msgid "Enter one or more domains (e.g., iqiyi.com, youku.com, v.qq.com, mirrors.tuna.tsinghua.edu.cn)."
-msgstr ""
-
-msgid "Extra Custom Domains (Optional)"
-msgstr ""
-
-msgid "Failed to save rate-limit rule"
-msgstr ""
-
-msgid "HW dropped: %d pkts (↑%d / ↓%d)"
-msgstr ""
-
-msgid "Hardware Pool"
-msgstr ""
-
-msgid "Hardware rate limit updated live in ASIC (<5 ms, zero disconnection)."
-msgstr ""
-
-msgid "Hardware rate-limit drops: %d pkts · Offloaded POL2 flows: %d / %d"
-msgstr ""
-
-msgid "How to Use (App & Domain Hardware Rate Limiting)"
-msgstr ""
-
-msgid "Invalid application category"
-msgstr ""
-
-msgid "Invalid dynamic traffic type"
-msgstr ""
-
-msgid "Invalid match_type (expected domain, apps, category, or dynamic)"
-msgstr ""
-
-msgid "Kernel POL2 Offline"
-msgstr ""
-
-msgid "Live Speed"
-msgstr ""
-
-msgid "Master QoS Service is Disabled: "
-msgstr ""
-
-msgid "Missing rule ID"
-msgstr ""
-
-msgid "No app or domain hardware rate limits configured yet. Pick a quick preset above (e.g., \"iQiyi / Youku / Tencent Video UL 2M\") or click \"+ Add App / Domain Limit\" to throttle any domain or app at 0% CPU."
-msgstr ""
-
-msgid "No apps selected yet. Check one or more apps below (e.g., iQiyi + Youku + Tencent Video)."
-msgstr ""
-
-msgid "No matching applications found."
-msgstr ""
-
-msgid "One per line or space/comma separated, e.g.:\niqiyi.com\nyouku.com\nv.qq.com"
-msgstr ""
-
-msgid "Optional: add extra CDN/PCDN domains to share the same rate-limit pool (e.g., 71.am, v.smtcdns.com)"
-msgstr ""
-
-msgid "POL2 #11 – #24"
-msgstr ""
-
-msgid "POL2 ASIC Ready"
-msgstr ""
-
-msgid "POL2 Group"
-msgstr ""
-
-msgid "Parsed %d valid domain suffixes (auto-matches all subdomains)."
-msgstr ""
-
-msgid "Per-Device Limits ↗"
-msgstr ""
-
-msgid "Please enter at least one valid domain (e.g. iqiyi.com)"
-msgstr ""
-
-msgid "Please enter at least one valid domain (e.g., iqiyi.com)."
-msgstr ""
-
-msgid "Please select at least one application or enter a custom domain"
-msgstr ""
-
-msgid "Please select at least one application or enter a custom domain."
-msgstr ""
-
-msgid "QoS App & Domain Limits ↗"
-msgstr ""
-
-msgid "QoS Limit"
-msgstr ""
-
-msgid "Quick Rate-Limit Presets"
-msgstr ""
-
-msgid "Rate-limit any domain, single app, or multi-app combo (e.g. iQiyi / Youku / Tencent Video upload cap) directly in the RTL9617C L3TE POL2 ASIC at 0% steady-state CPU."
-msgstr ""
-
-msgid "Rate-limits dynamically detected BT/P2P or large bulk flows directly in hardware (does not consume the 14 custom slots)."
-msgstr ""
-
-msgid "Remove"
-msgstr ""
-
-msgid "Removed rate limit \"%s\" from ASIC."
-msgstr ""
-
-msgid "Rule & Matched Apps / Domains"
-msgstr ""
-
-msgid "Rule Name (Optional — auto-generated if empty)"
-msgstr ""
-
-msgid "Rule not found"
-msgstr ""
-
-msgid "Save & Apply to ASIC"
-msgstr ""
-
-msgid "Search apps, e.g., 爱奇艺 / 优酷 / 腾讯视频 / 抖音 / 百度网盘…"
-msgstr ""
-
-msgid "Select Apps (Multi-Select)"
-msgstr ""
-
-msgid "Selected Apps (Share One Hardware POL2 Rate Pool)"
-msgstr ""
-
-msgid "Short Video (Douyin / Kuaishou / Bilibili)"
-msgstr ""
-
-msgid "Showing first 80 of %d matches — type to narrow down."
-msgstr ""
-
-msgid "Target Application Category (Uses Built-in POL2 Slots 1–10)"
-msgstr ""
-
-msgid "Target Domains (TLS SNI / QUIC SNI / HTTP Host Suffix)"
-msgstr ""
-
-msgid "Target Kernel Dynamic DPI Engine"
-msgstr ""
-
-msgid "Throttled Traffic & ASIC Drops"
-msgstr ""
-
-msgid "Toggle failed: %s"
-msgstr ""
-
-msgid "Total Traffic & Drops"
-msgstr ""
-
-msgid "Upload Limit (Mbps) · 0 = Unlimited"
-msgstr ""
-
-msgid "Waiting Apply"
-msgstr ""
-
-msgid "e.g., iQiyi/Youku/Tencent UL 2M, or Baidu Cloud Limit"
-msgstr ""
-
-msgid "iQiyi / Youku / Tencent Video UL 2M"
-msgstr ""
-
-msgid "Not Applicable"
-msgstr ""
-
-msgid "No XGE6 port on this board (2.5G uses GE Port 4)"
-msgstr ""
-
-msgid "tc not installed"
-msgstr ""
-
 msgid "Link Up"
 msgstr ""
-
+msgid "HW RSS (%dQ)"
+msgstr ""
+msgid "HW 4-Queue RSS active (%d RX queues) · LAN RPS: 0x%s · PON RPS: 0x%s"
+msgstr ""
+msgid "OAF Priority"
+msgstr ""
+msgid "OAF"
+msgstr ""
+msgid "Port Rule"
+msgstr ""
+msgid "DNS Set"
+msgstr ""
+msgid "SNI Domain"
+msgstr ""
+msgid "+%d more"
+msgstr ""
+msgid "Loading live hit details…"
+msgstr ""
+msgid "Matched Apps (%d)"
+msgstr ""
+msgid "Live Flows & Domains (%d)"
+msgstr ""
+msgid "DNS Cached IPs (%d)"
+msgstr ""
+msgid "nftables Sub-Rules (%d/%d hit)"
+msgstr ""
+msgid "nftables Sub-Rules (%d)"
+msgstr ""
+msgid "%d byte/port sigs"
+msgstr ""
+msgid "Matched first by custom_oaf.cfg rule sharing overlapping domains"
+msgstr ""
+msgid "Dynamic"
+msgstr ""
+msgid "%d DPI"
+msgstr ""
+msgid "%d port flows"
+msgstr ""
+msgid "No matched apps fit the current search filter."
+msgstr ""
+msgid "No DPI app hits recorded for this rule yet. Traffic matched via DNS cache or ports can be checked in the adjacent tabs."
+msgstr ""
+msgid "Engine"
+msgstr ""
+msgid "Hits"
+msgstr ""
+msgid "+%d"
+msgstr ""
+msgid "Hit"
+msgstr ""
+msgid "%d port"
+msgstr ""
+msgid "%d dom · %d port"
+msgstr ""
+msgid "No matching applications in this rule."
+msgstr ""
+msgid "Rules"
+msgstr ""
+msgid "Sample Domains"
+msgstr ""
+msgid "Recent %s"
+msgstr ""
+msgid "Inspect ↗"
+msgstr ""
+msgid "No matching connections fit the current search filter."
+msgstr ""
+msgid "No active or recent connections matched this rule right now. Generate traffic for this app/rule and click Refresh."
+msgstr ""
+msgid "Remote Endpoint / Matched App & SNI"
+msgstr ""
+msgid "Queue / Match Way"
+msgstr ""
+msgid "%d active"
+msgstr ""
+msgid "No DNS-learned IPs cached in this queue set yet (populated automatically when LAN clients resolve domains via dnsmasq)."
+msgstr ""
+msgid "Showing most recently refreshed %d IPv4 / %d IPv6 out of %d IPv4 / %d IPv6 cached entries."
+msgstr ""
+msgid "Learned IP Address"
+msgstr ""
+msgid "Family"
+msgstr ""
+msgid "Active Flows"
+msgstr ""
+msgid "Remaining TTL"
+msgstr ""
+msgid "No nftables sub-rules with non-zero hits yet. Uncheck \"Hits only\" to inspect all compiled rules."
+msgstr ""
+msgid "No nftables sub-rules bound directly to this item."
+msgstr ""
+msgid "nftables Match Expression"
+msgstr ""
+msgid "Filter apps, domains, IPs, ports, or LAN hosts…"
+msgstr ""
+msgid "Hit Only (%d)"
+msgstr ""
+msgid "All Covered (%d)"
+msgstr ""
+msgid "Hits only"
+msgstr ""
+msgid "Kernel DPI Hits"
+msgstr ""
+msgid "%d hits"
+msgstr ""
+msgid "nftables Sub-Rules"
+msgstr ""
+msgid "Matched Apps"
+msgstr ""
+msgid "Active rule instances"
+msgstr ""
+msgid "Per-app breakdown"
+msgstr ""
+msgid "Active & recent DPI flows"
+msgstr ""
+msgid "nftables / DNS Cache"
+msgstr ""
+msgid "%s · %d v4 / %d v6"
+msgstr ""
+msgid "Updated %s"
+msgstr ""
+msgid "Auto 4s"
+msgstr ""
+msgid "Refreshing…"
+msgstr ""
+msgid "Refresh"
+msgstr ""
+msgid "Live hardware/kernel counters combine First-Packet DPI (/proc/rtl9617c_dpi), conntrack, and fw4 nftables."
+msgstr ""
+msgid "Open Connection Inspector ↗"
+msgstr ""
+msgid "Failed to load hit details"
+msgstr ""
+msgid "Failed to load hit details: %s"
+msgstr ""
+msgid "Live Rule Hit Details · %s"
+msgstr ""
+msgid "Details ▸"
+msgstr ""
+msgid "Click to inspect matched apps, domains, IPs, and active flows"
+msgstr ""
+msgid "%d pkts (DNS)"
+msgstr ""
+msgid "%d DPI (%d apps)"
+msgstr ""
+msgid "%d IPv4 · %d IPv6 cached"
+msgstr ""
+msgid "0 hits (click to inspect)"
+msgstr ""
+msgid "OpenAppFilter (feature.cfg)"
+msgstr ""
+msgid "%d apps · %d domains · %d byte/port sigs"
+msgstr ""
+msgid "Per-Rule @Q"
+msgstr ""
+msgid "0 DPI hits"
+msgstr ""
+msgid "Dynamic DPI Protection (BT / Elephant / PPS)"
+msgstr ""
+msgid "Anti-BT %d · Elephant %d · PPS Guard %d · Manual %d"
+msgstr ""
+msgid "Click any rule row or \"Details ▸\" to drill down into matched apps, TLS SNI domains, DNS-cached IPs, live connections, and per-rule nftables hit counters."
+msgstr ""
+msgid "Match & Hit Preview"
+msgstr ""
+msgid "Hits / Packets"
+msgstr ""
+msgid "BitTorrent / DHT / uTP"
+msgstr ""
+msgid "Manual Cockpit Pin"
+msgstr ""
+msgid "invalid queue cos"
+msgstr ""
+msgid "app_rule section not found"
+msgstr ""
+msgid "console_game section not found"
+msgstr ""
+msgid "classify section not found"
+msgstr ""
+msgid "QUIC SNI"
+msgstr ""
+msgid "Audit SNI"
+msgstr ""
+msgid "DNS Query"
+msgstr ""
+msgid "Group #%d"
+msgstr ""
+msgid "Unassigned"
+msgstr ""
+msgid "Exported %d behavior audit events to CSV."
+msgstr ""
+msgid "CSV export failed: %s"
+msgstr ""
+msgid "Kernel Offline"
+msgstr ""
+msgid "POL2 64-Slot Active"
+msgstr ""
+msgid "POL2 Hardware Total Traffic"
+msgstr ""
+msgid "Live: ↑ %s · ↓ %s"
+msgstr ""
+msgid "Cumulative: ↑ %s · ↓ %s · %d pkts"
+msgstr ""
+msgid "Audited ASIC Flows"
+msgstr ""
+msgid "%d / %d HW flows"
+msgstr ""
+msgid "Orthogonal to POL1 HostPol (%d host-limited flows). Works independently of QoS shaping."
+msgstr ""
+msgid "Behavior Audit Events"
+msgstr ""
+msgid "Capturing"
+msgstr ""
+msgid "%d / %d in ring"
+msgstr ""
+msgid "Total captured: %d · %d devices · %d unique domains"
+msgstr ""
+msgid "TLS SNI %d · QUIC %d · HTTP %d · DNS %d"
+msgstr ""
+msgid "USB Disk Active"
+msgstr ""
+msgid "RAM Only · USB Ready"
+msgstr ""
+msgid "RAM Only (No USB)"
+msgstr ""
+msgid "Adaptive Log Storage"
+msgstr ""
+msgid "USB JSONL + RAM"
+msgstr ""
+msgid "RAM Ring Only"
+msgstr ""
+msgid "Path: %s · %d daily files (%s)"
+msgstr ""
+msgid "USB controller detected (%d writable mounts). Enable USB persistence below or export CSV anytime."
+msgstr ""
+msgid "Hardware model has no USB port — locked to RAM ring (~600 KiB, zero internal flash wear)."
+msgstr ""
+msgid "POL2 Hardware Traffic Ranking (%d)"
+msgstr ""
+msgid "Behavior Audit Log (%d)"
+msgstr ""
+msgid "Per-Device Profiles (%d)"
+msgstr ""
+msgid "Click to view audit events in this group"
+msgstr ""
+msgid "POL2 #%d (UL %d / DL %d)"
+msgstr ""
+msgid "Logs ▸"
+msgstr ""
+msgid "Kernel L3TE POL2 hardware audit interface (/sys/kernel/debug/rtl9617c_te/audit) is not available on this kernel."
+msgstr ""
+msgid "No POL2 hardware traffic recorded yet. Active internet traffic offloaded to L3FE ASIC will increment per-category GB/TB counters automatically with 0% CPU overhead."
+msgstr ""
+msgid "Hardware state: group64=%s · policer=%s · pm=%s · pol2_cfg=%s · dummy_pol1=%s"
+msgstr ""
+msgid "Real-Time ASIC Hardware Traffic Ranking (L3TE POL2 64-Slot MIBs)"
+msgstr ""
+msgid "0% Steady CPU · 31 Groups"
+msgstr ""
+msgid "Counts 100% of hardware-offloaded upload & download bytes directly inside the RTL9617C L3TE ASIC across 31 bidirectional category/app buckets (slots 1..31), completely orthogonal to per-device HostPol speed limits. Click any row to inspect matching domains and devices."
+msgstr ""
+msgid "Category / App Group"
+msgstr ""
+msgid "Live UL"
+msgstr ""
+msgid "Live DL"
+msgstr ""
+msgid "Total UL"
+msgstr ""
+msgid "Total DL"
+msgstr ""
+msgid "Total Traffic"
+msgstr ""
+msgid "Share"
+msgstr ""
+msgid "Search domain / SNI, app, IP, MAC, or port…"
+msgstr ""
+msgid "All LAN Devices"
+msgstr ""
+msgid "All POL2 Groups"
+msgstr ""
+msgid "All Engines"
+msgstr ""
+msgid "TLS SNI (Matched App)"
+msgstr ""
+msgid "QUIC v1/v2 SNI"
+msgstr ""
+msgid "General TLS SNI"
+msgstr ""
+msgid "Full Ring Buffer"
+msgstr ""
+msgid "Last 5 Minutes"
+msgstr ""
+msgid "Last 1 Hour"
+msgstr ""
+msgid "Last 24 Hours"
+msgstr ""
+msgid "Reset Filters"
+msgstr ""
+msgid "Exporting…"
+msgstr ""
+msgid "Export CSV"
+msgstr ""
+msgid "Filter by this device"
+msgstr ""
+msgid "General Traffic"
+msgstr ""
+msgid "Loading audit events…"
+msgstr ""
+msgid "No behavior audit events match the active filters."
+msgstr ""
+msgid "No behavior audit events captured in the ring buffer yet. Browse any website or open an app to watch TLS SNI / QUIC / HTTP events appear immediately."
+msgstr ""
+msgid "Network Behavior Audit Log (TLS SNI / QUIC v1-v2 / HTTP / DNS)"
+msgstr ""
+msgid "%d matched / %d in ring"
+msgstr ""
+msgid "Filter"
+msgstr ""
+msgid "Time"
+msgstr ""
+msgid "LAN Device"
+msgstr ""
+msgid "App / POL2 Group"
+msgstr ""
+msgid "Domain (SNI/Host) & Remote Endpoint"
+msgstr ""
+msgid "QoS"
+msgstr ""
+msgid "Showing %d–%d of %d matching events (4096-entry kernel ring buffer, newest first)."
+msgstr ""
+msgid "← Previous"
+msgstr ""
+msgid "Next →"
+msgstr ""
+msgid "HostPol HW"
+msgstr ""
+msgid "Add to HostPol for HW bytes ↗"
+msgstr ""
+msgid "View Logs ▸"
+msgstr ""
+msgid "No LAN devices seen in the audit ring buffer yet."
+msgstr ""
+msgid "Per-Device Behavior Profiles"
+msgstr ""
+msgid "%d devices"
+msgstr ""
+msgid "Aggregates recent accessed apps and domains per LAN client MAC/IP, paired with per-device ASIC HostPol byte counters when configured."
+msgstr ""
+msgid "Events / Last Seen"
+msgstr ""
+msgid "Device HW Traffic"
+msgstr ""
+msgid "Top Apps"
+msgstr ""
+msgid "Top Domains / SNI"
+msgstr ""
+msgid "RAM Ring Buffer Only (4096 events · Zero Flash Wear)"
+msgstr ""
+msgid "Persist to USB External Disk (Daily Rotated JSONL)"
+msgstr ""
+msgid "No writable USB partition mounted"
+msgstr ""
+msgid "Log Storage Mode:"
+msgstr ""
+msgid "Retain days:"
+msgstr ""
+msgid "USB host controller detected on this board. USB mode writes daily rotated JSONL files under <usb>/rtl9617c-audit/ and never touches internal NAND/NOR flash."
+msgstr ""
+msgid "No USB Controller Detected"
+msgstr ""
+msgid "Hardware-Adaptive Mode: RAM Ring Buffer Only (4096 events)"
+msgstr ""
+msgid "This router hardware does not expose a USB host port. To protect internal flash longevity, audit logs stay strictly in RAM (~600 KiB) and can be exported to CSV from the Behavior Audit Log tab anytime."
+msgstr ""
+msgid "Failed to save audit settings: %s"
+msgstr ""
+msgid "unknown error"
+msgstr ""
+msgid "Hardware behavior audit settings saved and applied with zero connection drops."
+msgstr ""
+msgid "Save failed: %s"
+msgstr ""
+msgid "Saving…"
+msgstr ""
+msgid "Save & Apply Audit Settings"
+msgstr ""
+msgid "POL2 hardware traffic counters cleared."
+msgstr ""
+msgid "Clear POL2 Counters"
+msgstr ""
+msgid "Behavior audit ring buffer cleared."
+msgstr ""
+msgid "Clear Audit Log"
+msgstr ""
+msgid "Audit Engine & Hardware-Adaptive Storage Settings"
+msgstr ""
+msgid "Independent Service"
+msgstr ""
+msgid "Enable Hardware Behavior Audit"
+msgstr ""
+msgid "Activates L3TE POL2 64-slot hardware traffic counting and kernel TLS/HTTP/QUIC behavior ring. Runs independently even when QoS shaping is disabled."
+msgstr ""
+msgid "QUIC v1/v2 (HTTP/3 UDP/443) Initial SNI"
+msgstr ""
+msgid "Decrypts RFC 9001 Initial ClientHello SNI using ARMv8 AES/SHA256 crypto extensions for YouTube, Bilibili, Douyin, and Chrome HTTP/3 traffic."
+msgstr ""
+msgid "Audit DNS Queries (UDP/53, 60s Dedup)"
+msgstr ""
+msgid "Optionally logs deduplicated LAN DNS domain lookups into the behavior ring (useful for non-TLS/DoH clients)."
+msgstr ""
+msgid "Hardware Behavior Audit"
+msgstr ""
+msgid "Zero-CPU RTL9617C ASIC per-category/app traffic auditing (L3TE POL2 64-slot MIBs) paired with first-packet TLS SNI, QUIC v1/v2 HTTP/3, HTTP Host, and optional DNS behavior logging."
+msgstr ""
+msgid "RTL9617C ASIC Hardware Audit · L3TE POL2 64-Slot MIBs + QUIC/TLS First-Packet DPI"
+msgstr ""
+msgid "Refresh Now"
+msgstr ""
+msgid "Initial %s"
+msgstr ""
+msgid "ASIC POL2 HW Traffic"
+msgstr ""
+msgid "↑ %s · ↓ %s"
+msgstr ""
+msgid "Matched Apps / Flows"
+msgstr ""
+msgid "%d/%d · %d flows"
+msgstr ""
+msgid "%d flows"
+msgstr ""
+msgid "Hardware Audit ↗"
+msgstr ""
+msgid "Real ASIC POL2 hardware bytes (↑ %s / ↓ %s)"
+msgstr ""
+msgid "SNI %d · QUIC %d · HTTP %d · OAF %d · Anti-BT %d · Active nft: %d"
+msgstr ""
+msgid "SNI %d · QUIC %d · HTTP %d · OAF %d · Anti-BT %d"
+msgstr ""
+msgid "Explicit CoS %d · High(Q5-7) %d · Normal(Q2-4) %d · Bulk(Q0-1) %d · POL2 %d"
+msgstr ""
+msgid "POL2 Hardware Traffic (%s total):"
+msgstr ""
+msgid "Open Hardware Behavior Audit ↗"
+msgstr ""
+msgid "BitTorrent / P2P"
+msgstr ""
+msgid "Elephant Bulk Transfers"
+msgstr ""
+msgid "UDP PPS Guard"
+msgstr ""
+msgid "Manual Queue Pins"
+msgstr ""
+msgid "Console Gaming"
+msgstr ""
+msgid "Custom Rules"
+msgstr ""
+msgid "General / Other Web"
+msgstr ""
+msgid "mobile_game"
+msgstr ""
+msgid "pc_game"
+msgstr ""
+msgid "voice_meeting"
+msgstr ""
+msgid "remote_desk"
+msgstr ""
+msgid "education"
+msgstr ""
+msgid "im_chat"
+msgstr ""
+msgid "video_live"
+msgstr ""
+msgid "finance"
+msgstr ""
+msgid "download_bulk"
+msgstr ""
+msgid "custom"
+msgstr ""
+msgid "bt_dpi"
+msgstr ""
+msgid "elephant"
+msgstr ""
+msgid "pps_guard"
+msgstr ""
+msgid "manual"
+msgstr ""
+msgid "console_game"
+msgstr ""
+msgid "classify_custom"
+msgstr ""
+msgid "other"
+msgstr ""
+msgid "Invalid storage mode"
+msgstr ""
+msgid "This hardware model has no USB controller; RAM-only mode is enforced"
+msgstr ""
+msgid "No writable USB storage mount detected"
+msgstr ""
+msgid "Selected path is not a valid writable USB mount"
+msgstr ""
+msgid "Device: %s ×"
+msgstr ""
+msgid "Group: %s ×"
+msgstr ""
+msgid "Engine: %s ×"
+msgstr ""
+msgid "Keyword: %s ×"
+msgstr ""
+msgid "Slice: %s–%s ×"
+msgstr ""
+msgid "Active Visual Filter:"
+msgstr ""
+msgid "Open Full Log (%d) ▸"
+msgstr ""
+msgid "Clear All"
+msgstr ""
+msgid "Visual Audit Studio"
+msgstr ""
+msgid "↓ Download: %s"
+msgstr ""
+msgid "↑ Upload: %s"
+msgstr ""
+msgid "Top active: %s (%s)"
+msgstr ""
+msgid "Sampling live POL2 ASIC throughput (next tick in 4s)…"
+msgstr ""
+msgid "Active now:"
+msgstr ""
+msgid "Live POL2 ASIC Throughput Curve"
+msgstr ""
+msgid "Peak ↓ %s"
+msgstr ""
+msgid "Download: %s"
+msgstr ""
+msgid "Upload: %s"
+msgstr ""
+msgid "Hover curve for exact sample"
+msgstr ""
+msgid "POL2 Hardware Traffic Breakdown"
+msgstr ""
+msgid "Waiting"
+msgstr ""
+msgid "No POL2 hardware traffic recorded yet. Once connections offload to L3FE, interactive category slices will appear here."
+msgstr ""
+msgid "Other Groups (%d)"
+msgstr ""
+msgid "Total ASIC"
+msgstr ""
+msgid "%d active groups"
+msgstr ""
+msgid "Total: %s"
+msgstr ""
+msgid "↑ UL: %s · ↓ DL: %s"
+msgstr ""
+msgid "Click to filter events in POL2 #%d"
+msgstr ""
+msgid "Click Slice to Filter"
+msgstr ""
+msgid "Device ↔ App Behavior Flow Map"
+msgstr ""
+msgid "No Flows Yet"
+msgstr ""
+msgid "No LAN device-to-app behavior events captured in the ring buffer yet."
+msgstr ""
+msgid "%d audit events"
+msgstr ""
+msgid "Click ribbon to filter this device + target"
+msgstr ""
+msgid "%d audit events · Click to filter device"
+msgstr ""
+msgid "%d audit events · Click to filter"
+msgstr ""
+msgid "Hover Highlight · Click Filter"
+msgstr ""
+msgid "Total: %d events (%d matched apps)"
+msgstr ""
+msgid "TLS %d · QUIC %d · HTTP %d · DNS %d"
+msgstr ""
+msgid "Click bar to filter this time window"
+msgstr ""
+msgid "Click to filter domain %s"
+msgstr ""
+msgid "%d · %dd"
+msgstr ""
+msgid "No visited domains captured yet."
+msgstr ""
+msgid "Event Activity Timeline & Top Domains"
+msgstr ""
+msgid "Click Bar or Domain"
+msgstr ""
+msgid "Top Accessed Domains / SNI (hits · devices):"
+msgstr ""
+msgid "Filtered Behavior Events (Linked Preview)"
+msgstr ""
+msgid "Latest Behavior Audit Stream"
+msgstr ""
+msgid "%d events"
+msgstr ""
+msgid "Open Full Behavior Log (%d) ▸"
+msgstr ""
+msgid "Alias"
+msgstr ""
+msgid "DHCP"
+msgstr ""
+msgid "Auto"
+msgstr ""
+msgid "Vendor"
+msgstr ""
+msgid "Rename LAN Device"
+msgstr ""
+msgid "Rename device"
+msgstr ""
+msgid "Custom Device Name"
+msgstr ""
+msgid "e.g., Living Room TV, Dad Phone, Work PC"
+msgstr ""
+msgid "Saved persistently across reboots and applied immediately across charts, Sankey flows, audit logs, and CSV exports. Clear the name to revert to DHCP / automatic fingerprint detection."
+msgstr ""
+msgid "Restore Auto Name"
+msgstr ""
+msgid "Save Name"
+msgstr ""
+msgid "Device name updated: %s"
+msgstr ""
+msgid "Custom alias cleared; restored automatic device naming."
+msgstr ""
+msgid "Failed to rename device: %s"
+msgstr ""
+msgid "Rename"
+msgstr ""
+msgid "Source: %s"
+msgstr ""
+msgid "Aggregates recent accessed apps and domains per LAN client MAC/IP, paired with per-device ASIC HostPol byte counters when configured. Names resolve automatically via custom alias → DHCP hostname → domain fingerprint → MAC vendor, and can be renamed with one click."
+msgstr ""
+msgid "Invalid MAC address"
+msgstr ""
+msgid "Narwal Vacuum"
+msgstr ""
+msgid "Roborock Vacuum"
+msgstr ""
+msgid "Ecovacs Vacuum"
+msgstr ""
+msgid "Dreame Vacuum"
+msgstr ""
+msgid "XiaoAi Speaker"
+msgstr ""
+msgid "XiaoAi Device"
+msgstr ""
+msgid "Xiaomi Router/AP"
+msgstr ""
+msgid "Xiaomi TV"
+msgstr ""
+msgid "Mi Home IoT"
+msgstr ""
+msgid "Aqara Smart Home"
+msgstr ""
+msgid "Yeelight Lamp"
+msgstr ""
+msgid "Tuya Smart IoT"
+msgstr ""
+msgid "EZVIZ Camera"
+msgstr ""
+msgid "TP-Link Device"
+msgstr ""
+msgid "Haier Appliance"
+msgstr ""
+msgid "Midea Appliance"
+msgstr ""
+msgid "Gree Appliance"
+msgstr ""
+msgid "UGREEN NAS"
+msgstr ""
+msgid "Synology NAS"
+msgstr ""
+msgid "QNAP NAS"
+msgstr ""
+msgid "fnOS NAS"
+msgstr ""
+msgid "ZSpace NAS"
+msgstr ""
+msgid "PlayStation Console"
+msgstr ""
+msgid "Nintendo Switch"
+msgstr ""
+msgid "Xbox Console"
+msgstr ""
+msgid "vivo Phone"
+msgstr ""
+msgid "OPPO/OnePlus Phone"
+msgstr ""
+msgid "Huawei Device"
+msgstr ""
+msgid "Honor Device"
+msgstr ""
+msgid "Samsung Device"
+msgstr ""
+msgid "Xiaomi Device"
+msgstr ""
+msgid "Xiaomi Phone"
+msgstr ""
+msgid "Apple Device"
+msgstr ""
+msgid "Windows PC"
+msgstr ""
+msgid "Intel Host"
+msgstr ""
+msgid "UGREEN Device"
+msgstr ""
+msgid "Narwal Smart Device"
+msgstr ""
+msgid "Smart IoT Device"
+msgstr ""
+msgid "Raspberry Pi"
+msgstr ""
+msgid "ASIX USB NIC"
+msgstr ""
+msgid "Realtek Host"
+msgstr ""
+msgid "ASUS Device"
+msgstr ""
+msgid "Smart Client"
+msgstr ""
+msgid "Mobile Device"
+msgstr ""
+msgid "Upload Limit (Mbps)"
+msgstr ""
+msgid "Download Limit (Mbps)"
+msgstr ""
+msgid "%d dropped"
+msgstr ""
+msgid "HW limits: %d groups (%d dropped pkts)"
+msgstr ""
+msgid "Invalid POL2 group slot (1..31)"
+msgstr ""
+msgid "Rate must be 0..32767999 kbps"
+msgstr ""
+msgid "0 = unlimited"
+msgstr ""
+msgid "%d / %d slots used"
+msgstr ""
+msgid "%d domains · %d ports"
+msgstr ""
+msgid "%s (%d apps)"
+msgstr ""
+msgid "%s · %d domains / %d ports"
+msgstr ""
+msgid "+ Add App / Domain Limit"
+msgstr ""
+msgid "0 = unlimited (e.g. 2)"
+msgstr ""
+msgid "0 = unlimited (e.g. 20)"
+msgstr ""
+msgid "Add App / Domain Hardware Rate Limit"
+msgstr ""
+msgid "All 14 dedicated custom app/domain POL2 hardware slots are in use"
+msgstr ""
+msgid "App & Domain Hardware Rate Limiting"
+msgstr ""
+msgid "App & Domain Limits ↗"
+msgstr ""
+msgid "App & Domain Rate Limiting"
+msgstr ""
+msgid "App / Combo"
+msgstr ""
+msgid "App/domain hardware rate-limit rule saved and synced to kernel DPI + L3TE POL2 ASIC."
+msgstr ""
+msgid "Applies a shared hardware cap to all apps in this category without consuming any of the 14 custom app/domain slots."
+msgstr ""
+msgid "Applying…"
+msgstr ""
+msgid "BitTorrent / DHT / uTP Auto-Detection (POL2 #25)"
+msgstr ""
+msgid "BitTorrent / P2P Limit"
+msgstr ""
+msgid "Clear Counters"
+msgstr ""
+msgid "Cloud Drive & Xunlei Bulk Limit"
+msgstr ""
+msgid "Custom App / Domain Hardware Slots"
+msgstr ""
+msgid "Custom Category"
+msgstr ""
+msgid "Custom Domain"
+msgstr ""
+msgid "Custom Domain Limit"
+msgstr ""
+msgid "Custom Domain(s)"
+msgstr ""
+msgid "Delete app/domain rate limit \"%s\"?"
+msgstr ""
+msgid "Download Limit (Mbps) · 0 = Unlimited"
+msgstr ""
+msgid "Dynamic (BT / Elephant)"
+msgstr ""
+msgid "Dynamic DPI"
+msgstr ""
+msgid "Edit App / Domain Hardware Rate Limit"
+msgstr ""
+msgid "Elephant Bulk Transfers Auto-Detection (POL2 #26)"
+msgstr ""
+msgid "Enforced directly by the RTL9617C L3TE POL2 hardware token bucket at 0% steady-state CPU. Active connections are seamlessly re-bound without dropping TCP/QUIC sessions."
+msgstr ""
+msgid "Enter one or more domains (e.g., iqiyi.com, youku.com, v.qq.com, mirrors.tuna.tsinghua.edu.cn)."
+msgstr ""
+msgid "Extra Custom Domains (Optional)"
+msgstr ""
+msgid "HW dropped: %d pkts (↑%d / ↓%d)"
+msgstr ""
+msgid "Hardware rate limit updated live in ASIC (<5 ms, zero disconnection)."
+msgstr ""
+msgid "Invalid application category"
+msgstr ""
+msgid "Invalid dynamic traffic type"
+msgstr ""
+msgid "Invalid match_type (expected domain, apps, category, or dynamic)"
+msgstr ""
+msgid "Kernel POL2 Offline"
+msgstr ""
+msgid "Live Speed"
+msgstr ""
+msgid "Master QoS Service is Disabled: "
+msgstr ""
+msgid "Missing rule ID"
+msgstr ""
+msgid "No apps selected yet. Check one or more apps below (e.g., iQiyi + Youku + Tencent Video)."
+msgstr ""
+msgid "No matching applications found."
+msgstr ""
+msgid ""
+"One per line or space/comma separated, e.g.:\n"
+"iqiyi.com\n"
+"youku.com\n"
+"v.qq.com"
+msgstr ""
+msgid "Optional: add extra CDN/PCDN domains to share the same rate-limit pool (e.g., 71.am, v.smtcdns.com)"
+msgstr ""
+msgid "POL2 #11 – #24"
+msgstr ""
+msgid "POL2 ASIC Ready"
+msgstr ""
+msgid "POL2 Group"
+msgstr ""
+msgid "Parsed %d valid domain suffixes (auto-matches all subdomains)."
+msgstr ""
+msgid "Per-Device Limits ↗"
+msgstr ""
+msgid "Please enter at least one valid domain (e.g. iqiyi.com)"
+msgstr ""
+msgid "Please enter at least one valid domain (e.g., iqiyi.com)."
+msgstr ""
+msgid "Please select at least one application or enter a custom domain"
+msgstr ""
+msgid "Please select at least one application or enter a custom domain."
+msgstr ""
+msgid "QoS App & Domain Limits ↗"
+msgstr ""
+msgid "QoS Limit"
+msgstr ""
+msgid "Rate-limits dynamically detected BT/P2P or large bulk flows directly in hardware (does not consume the 14 custom slots)."
+msgstr ""
+msgid "Remove"
+msgstr ""
+msgid "Removed rate limit \"%s\" from ASIC."
+msgstr ""
+msgid "Rule & Matched Apps / Domains"
+msgstr ""
+msgid "Rule Name (Optional — auto-generated if empty)"
+msgstr ""
+msgid "Rule not found"
+msgstr ""
+msgid "Save & Apply to ASIC"
+msgstr ""
+msgid "Search apps, e.g., 爱奇艺 / 优酷 / 腾讯视频 / 抖音 / 百度网盘…"
+msgstr ""
+msgid "Select Apps (Multi-Select)"
+msgstr ""
+msgid "Selected Apps (Share One Hardware POL2 Rate Pool)"
+msgstr ""
+msgid "Short Video (Douyin / Kuaishou / Bilibili)"
+msgstr ""
+msgid "Showing first 80 of %d matches — type to narrow down."
+msgstr ""
+msgid "Target Application Category (Uses Built-in POL2 Slots 1–10)"
+msgstr ""
+msgid "Target Domains (TLS SNI / QUIC SNI / HTTP Host Suffix)"
+msgstr ""
+msgid "Target Kernel Dynamic DPI Engine"
+msgstr ""
+msgid "Toggle failed: %s"
+msgstr ""
+msgid "Total Traffic & Drops"
+msgstr ""
+msgid "Upload Limit (Mbps) · 0 = Unlimited"
+msgstr ""
+msgid "Waiting Apply"
+msgstr ""
+msgid "e.g., iQiyi/Youku/Tencent UL 2M, or Baidu Cloud Limit"
+msgstr ""
+msgid "iQiyi / Youku / Tencent Video UL 2M"
+msgstr ""
+msgid "%d / 31 slots used"
+msgstr ""
+msgid "%d active policers"
+msgstr ""
+msgid "1. In Global Mode, all hardware-offloaded flows are mirrored to the selected LAN port; in Selective (Per-Flow) Mode, only flows marked with MRR_EN (or matched by an L3 CLS TCAM mirror=1 rule) are mirrored."
+msgstr ""
+msgid "1. With \"L2TPv2 / PPTP Hardware Offload\" enabled, plaintext PPP-encapsulated L2TPv2 (UDP 1701) and PPTP (GREv1) data planes are encapsulated/decapsulated directly by the RTL9617C L3PE dual-header ASIC, sharply reducing CPU usage."
+msgstr ""
+msgid "2. L2FE MIRE provides 4 independent L2 ingress/egress port-mirror sessions (0..3) directly on physical ports (e.g., mirror PON ingress port 7 to LAN1 port 6 for Wireshark capture)."
+msgstr ""
+msgid "2.5G XGE6 802.1Qbb PFC (Priority Flow Control)"
+msgstr ""
+msgid "256-Entry L3 CLS TCAM (HW ACL / PBR / CIDR / PE Redirect)"
+msgstr ""
+msgid "3. The on-chip crypto engine 90500000.crypto supports zero-copy scatter-gather DMA, NIST-KAT-guarded runtime clock scaling (div_crypto_clk 50–400 MHz), and exclusive PE0/PE1 handover (ATU[7]) for zero-CPU PE IPsec ESP offload."
+msgstr ""
+msgid "4 HW Sessions"
+msgstr ""
+msgid "4. When PE0/PE1 owns the crypto engine for hardware IPsec ESP, ARM Linux crypto requests transparently fall back to ARMv8 AES-CE instructions with zero interruption."
+msgstr ""
+msgid "ARP Filter: %s (%s / %s) · Last L2 Type: %d"
+msgstr ""
+msgid "ARP HW Filter Active"
+msgstr ""
+msgid "Accumulated Bytes"
+msgstr ""
+msgid "Action / Target"
+msgstr ""
+msgid "Active special-packet overrides: L2=%d · L3=%d (PON spb=7 and OAM/MPCP/UDF0 are strictly kernel-isolated)."
+msgstr ""
+msgid "Applied 15 ms PIE target latency across all 16 VoQs."
+msgstr ""
+msgid "Applied 5 ms low-latency PIE target across all 16 VoQs."
+msgstr ""
+msgid "Applied L2 CLE_IGR TCAM rule."
+msgstr ""
+msgid "Applied L3 CLS TCAM rule."
+msgstr ""
+msgid "Applied special-packet / ARP hardware rule."
+msgstr ""
+msgid "Applied storm control policer."
+msgstr ""
+msgid "Arm VXLAN UDP/4789"
+msgstr ""
+msgid "Armed VXLAN UDP/4789 hardware parser."
+msgstr ""
+msgid "Awaiting updated kernel"
+msgstr ""
+msgid "Capture Target"
+msgstr ""
+msgid "Cleared all L2 CLE_IGR TCAM rules."
+msgstr ""
+msgid "Command failed: %s"
+msgstr ""
+msgid "Configured PIE service/peak rate (1000 / 2500 Mbps)."
+msgstr ""
+msgid "Crypto command failed: %s"
+msgstr ""
+msgid "Direct ASIC RX Ring (L3QM EPP_FIFO 4/5)"
+msgstr ""
+msgid "Direction"
+msgstr ""
+msgid "Disable"
+msgstr ""
+msgid "Disable 6RD DIP-Remap"
+msgstr ""
+msgid "Disable ECN Decap Check"
+msgstr ""
+msgid "Disable Hardware PIE"
+msgstr ""
+msgid "Disabled L2FE MIRE session #%d."
+msgstr ""
+msgid "Disabled L3TE Hardware PIE AQM."
+msgstr ""
+msgid "Enable 6RD DIP-Remap (/32)"
+msgstr ""
+msgid "Enable ECN Decap Check"
+msgstr ""
+msgid "Enable Hardware PIE AQM"
+msgstr ""
+msgid "Enable VXLAN / DS-Lite / 6rd / MAP-T Hardware Tunnel Offload"
+msgstr ""
+msgid "Enabled L3TE Hardware PIE AQM (switched from WRED)."
+msgstr ""
+msgid "Enables full L3PE dual-header hardware flow installation for VXLAN (IPv4/IPv6), DS-Lite (IPv4-in-IPv6), 6rd (with DIP_REMAP), and MAP-T (RFC 7599 stateless translation) with ECN decap pass-through."
+msgstr ""
+msgid "Flow Mirror Scope"
+msgstr ""
+msgid "Flush All"
+msgstr ""
+msgid "Flushed all user L3 CLS TCAM rules."
+msgstr ""
+msgid "Global (mirror all hardware-offloaded flows)"
+msgstr ""
+msgid "Global Flow Mirror Active"
+msgstr ""
+msgid "Hardware ACL / Storm / Special-Packet / L2 TCAM Live Controls"
+msgstr ""
+msgid "Hardware DoS, ACL TCAM & L2 Security"
+msgstr ""
+msgid "Hardware IPsec ESP Offload (PE + 0x90500000)"
+msgstr ""
+msgid "Hardware PIE AQM Active"
+msgstr ""
+msgid "Hardware Queue WRED / PIE / ECN Status"
+msgstr ""
+msgid "Hardware SRv6 (End / H.Encaps / End.DX)"
+msgstr ""
+msgid "Hardware WRED Active"
+msgstr ""
+msgid "Hardware zero-copy RX-to-TX inner loop (L3FE -> L3QM EPP_FIFO 4/5 -> PE0/PE1 -> DMA LSO VP) bypassing Cortex-A55 completely"
+msgstr ""
+msgid "Hash AQM Flow-Size Classifier: set=%s · mid=%d B · big=%d B · Mapped VoQs: %d"
+msgstr ""
+msgid "How to Use (Hardware Traffic Mirroring, Per-Flow MRR_EN & L2FE MIRE)"
+msgstr ""
+msgid "L2 CLE_IGR:"
+msgstr ""
+msgid "L2/L3 Hardware Storm Control & Drop Counters"
+msgstr ""
+msgid "L2FE CLE_IGR Hardware TCAM (Slots 1 ~ 31)"
+msgstr ""
+msgid "L2FE MIRE Hardware Port Mirror Sessions (0 ~ 3)"
+msgstr ""
+msgid "L3 CLS TCAM:"
+msgstr ""
+msgid "L3PE Tunnel & NAT66 Offload (VXLAN / DS-Lite / 6RD / MAP-T)"
+msgstr ""
+msgid "L3TE Hardware PIE Delay-Based AQM (Mutually Exclusive with WRED)"
+msgstr ""
+msgid "Live Queue Delay"
+msgstr ""
+msgid "Manage RTL9617C 16-type hardware DoS blocking, 256-entry L3 CLS TCAM ACL/PBR/CIDR rules, L2/L3 storm control, special-packet guard, and L2 CLE_IGR TCAM."
+msgstr ""
+msgid "Match (CIDR / L4)"
+msgstr ""
+msgid "Match Port"
+msgstr ""
+msgid "Mirror PON→LAN1"
+msgstr ""
+msgid "Mirror command failed: %s"
+msgstr ""
+msgid "Mirroring Active (%s)"
+msgstr ""
+msgid "Mode: %s · ECN: %s"
+msgstr ""
+msgid "Mode: %s · Marked flows: %d · Use L3 CLS TCAM mirror=1 or flow <hidx> 1 in selective mode."
+msgstr ""
+msgid "NAT66 %s · Dual-Header %s · ECN Decap %s"
+msgstr ""
+msgid "No L3 CLS TCAM rules active (rows 0..15 & 128..143 reserved for tunnels)."
+msgstr ""
+msgid "No active L2 CLE_IGR rules (slot 0 reserved by kernel)."
+msgstr ""
+msgid "No active broadcast/multicast/unknown-unicast storm limits."
+msgstr ""
+msgid "On-chip crypto NIST CBC/GCM KAT passed."
+msgstr ""
+msgid "PE Coprocessor IPsec ESP / SRv6 / Direct-RX Offload"
+msgstr ""
+msgid "PE Exclusive Mode"
+msgstr ""
+msgid "PFC Enabled"
+msgstr ""
+msgid "PFC Off"
+msgstr ""
+msgid "PFC On (TX+RX)"
+msgstr ""
+msgid "PFC command failed: %s"
+msgstr ""
+msgid "PIE Active (cm_sel=1)"
+msgstr ""
+msgid "PIE VoQ"
+msgstr ""
+msgid "PIE command failed: %s"
+msgstr ""
+msgid "Preset: 15ms Target"
+msgstr ""
+msgid "Preset: 5ms Esports"
+msgstr ""
+msgid "Profile / Slot"
+msgstr ""
+msgid "RX Only"
+msgstr ""
+msgid "Rate Limit"
+msgstr ""
+msgid "Rate: 1G / 2.5G"
+msgstr ""
+msgid "Ready (PON OAM/MPCP Protected)"
+msgstr ""
+msgid "Removed L3 CLS TCAM rule."
+msgstr ""
+msgid "Reset"
+msgstr ""
+msgid "Reset Defaults"
+msgstr ""
+msgid "Reset L3TE PIE hardware defaults."
+msgstr ""
+msgid "Reset all storm policers."
+msgstr ""
+msgid "Run NIST KAT"
+msgstr ""
+msgid "Scaled crypto clock to %d MHz (10x NIST KAT verified)."
+msgstr ""
+msgid "Scope / Port / Type"
+msgstr ""
+msgid "Selective (per-flow MRR_EN & L3 CLS TCAM mirror=1 only)"
+msgstr ""
+msgid "Selective Per-Flow (%d flows marked)"
+msgstr ""
+msgid "Session"
+msgstr ""
+msgid "SpecPkt / ARP:"
+msgstr ""
+msgid "Special-Packet Guard & Hardware ARP Filter"
+msgstr ""
+msgid "Standby (WRED Mode)"
+msgstr ""
+msgid "State"
+msgstr ""
+msgid "Storm Control:"
+msgstr ""
+msgid "TX %s · RX %s · 802.3x Pause %s/%s"
+msgstr ""
+msgid "TX Only"
+msgstr ""
+msgid "Target Delay"
+msgstr ""
+msgid "Total / Dropped Pkts"
+msgstr ""
+msgid "Tunnel decap ECN pass-through set to %d."
+msgstr ""
+msgid "Updated 6RD DIP-Remap hardware config."
+msgstr ""
+msgid "Updated XGE6 2.5G 802.1Qbb PFC mode: %s"
+msgstr ""
+msgid "VXLAN UDP dport: %d (sport hash %d..%d) · 6RD DIP-Remap: %s (pre=%d, suf=%d) · MAP-T: pre=%d, FMR=%d"
+msgstr ""
+msgid "WAN %d/%d · LAN %d/%d"
+msgstr ""
+msgid "WRED/PIE drop: %d · ECN mark: %d"
+msgstr ""
+msgid "When enabled, the ASIC copies matching hardware-offloaded flow packets to the target capture port selected below. Keep disabled during normal operation."
+msgstr ""
+msgid "Zero-CPU IPsec ESP (AES-GCM-16 / AES-CBC) via L3QM Direct-RX (LDPID 0x14/0x15), exclusive ATU[7] 0x90500000 Crypto DMA, and DMA LSO VP TX"
+msgstr ""
+msgid "Zero-CPU IPv6 Segment Routing (End SL-decrement, H.Encaps SRH push, End.DX decap) via L3QM Direct-RX and DMA LSO VP direct TX"
+msgstr ""
+msgid "l3_glb_ctrl: %s · WRED queues: %d%s."
+msgstr ""
+msgid "Bit-Exact Pass"
+msgstr ""
+msgid "Mismatch"
+msgstr ""
+msgid "Hybrid HW+CPU"
+msgstr ""
+msgid "HW First"
+msgstr ""
+msgid "CPU Only"
+msgstr ""
+msgid "Mode: %s (min %d B, Q=%d, prio %d) · SG/Bounce: %d/%d · CPU Small/Overflow/PE-FB: %d/%d/%d · KAT: %s (%d us) · kTLS: %s (TX %d / RX %d)"
+msgstr ""
+msgid "Hybrid Overflow"
+msgstr ""
+msgid "HW Always"
+msgstr ""
+msgid "Switched crypto scheduling mode to %s."
+msgstr ""
+msgid "Completed 1K–64K AES-128-GCM benchmark & TLS 1.3 16385B verification."
+msgstr ""
+msgid "Run 1K–64K Bench"
+msgstr ""
+msgid "On-Chip Crypto Benchmark (AES-128-GCM, HW vs CPU ARMv8-CE)"
+msgstr ""
+msgid "@ %d MHz · TLS 1.3 16385B: %s"
+msgstr ""
+msgid "Pass"
+msgstr ""
+msgid "Fail"
+msgstr ""
+msgid "Not run yet"
+msgstr ""
+msgid "Block Size"
+msgstr ""
+msgid "HW Polled (DMA SG)"
+msgstr ""
+msgid "HW IRQ (DMA SG)"
+msgstr ""
+msgid "CPU ARMv8-CE (1 Core)"
+msgstr ""
+msgid "Cross-Check"
+msgstr ""
+msgid "Click \"Run 1K–64K Bench\" above to measure real throughput at the current clock frequency and verify multi-segment TLS 1.3 (16385 B) output byte-for-byte against ARMv8-CE."
+msgstr ""
+msgid "Not Applicable"
+msgstr ""
+msgid "No XGE6 port on this board (2.5G uses GE Port 4)"
+msgstr ""
+msgid "tc not installed"
+msgstr ""
 msgid "8-VoQ ETS (%d SP + WRR) + HW Shaper %s"
 msgstr ""
-
 msgid "8-VoQ Strict Priority + HW Shaper %s"
 msgstr ""
-
 msgid "HW Shaper %s (burst %s)"
 msgstr ""
-
 msgid "Monitors reflector ping ΔRTT and automatically adapts PE FQ-CoDel (preferred) or WAN TBF shaping rate (preserving child 8-VoQ ETS) to eliminate ISP variable-rate bufferbloat."
 msgstr ""
-
 msgid "Hardware Port Shaper + 8-VoQ Usage Advice"
 msgstr ""
-
 msgid "Recommended for Ethernet WAN"
 msgstr ""
-
 msgid "Recommended when using an Ethernet port (lan1–lan4) as WAN:"
 msgstr ""
-
 msgid "When an upstream ONT in bridge mode connects to an Ethernet WAN port on this device, enable the egress hardware port shaper (90%–95% of contracted bandwidth) to pull the congestion bottleneck back into the local 8-VoQ hardware queues without breaking L3FE hardware flow offload."
 msgstr ""
-
 msgid "Direct PON optical WAN (pon0):"
 msgstr ""
-
 msgid "Upstream traffic is already co-scheduled by OLT DBA grants and the on-chip PUC 8-VoQ queues, so keep 0 (unlimited) in normal use. Only enable on demand if measured ISP burst buffering causes jitter, or on LAN ports to actively cap downstream bufferbloat."
 msgstr ""
-
 msgid "Default policy:"
 msgstr ""
-
 msgid "All ports default to 0 (unlimited). Entering a non-zero rate cascades hardware port shaping with 8-VoQ ETS/SP (L2TE + L3TE DeepQ on Ethernet ports, PUC aggregate shaper on pon0) and supports hitless online rate changes."
 msgstr ""
-
 msgid "Hardware port egress shaper can coexist with 8-VoQ ETS/SP without disabling L3FE offload. Recommended mainly when using an Ethernet port (lan1–lan4) as WAN (90%–95% of contracted bandwidth); keep 0 (unlimited) for direct PON WAN unless ISP burst buffering causes jitter."
 msgstr ""
-
 msgid "Egress 8-VoQ Mode"
 msgstr ""
-
 msgid "None (No 8-VoQ)"
 msgstr ""
-
 msgid "HW Port Shaper (kbps)"
 msgstr ""
-
 msgid "0 = Unlimited (default). Coexists with 8-VoQ ETS/SP. Recommended when using an Ethernet port as WAN (set to 90%–95% of contracted speed); keep 0 for direct PON WAN in normal use."
 msgstr ""
-
 msgid "Shaper Burst (Bytes)"
 msgstr ""
-
 msgid "Token bucket burst buffer (default 65536, min 16384 for TSO/GSO safety). Applied only when HW Port Shaper > 0."
 msgstr ""
-
 msgid "Configure hardware 8-VoQ ETS/SP schedulers, coexisting hardware port shapers (Ethernet L2TE+L3TE DeepQ & PON PUC), ingress policers, and dynamic RTT autorate."
 msgstr ""
-
 msgid "SW fallback (update kernel for HW shaper)"
 msgstr ""
-
 msgid "8-VoQ ETS (%d SP + WRR) + Shaper %s"
 msgstr ""
-
 msgid "8-VoQ Strict Priority + Shaper %s"
 msgstr ""
-
 msgid "Shaper %s (burst %s)"
 msgstr ""
-
 msgid "Kernel Update Needed for HW Cascade"
 msgstr ""
-
 msgid "Legacy kernel detected:"
 msgstr ""
-
 msgid "Current kernel does not expose /sys/kernel/debug/rtl9617c_te/shaper. Single-qdisc 8-VoQ ETS/SP continues working normally in hardware; hardware port shaper + 8-VoQ cascade offload requires updating the RTL9617C kernel driver."
 msgstr ""
-
 msgid "WAN Multicast Dropped (HW)"
 msgstr ""
-
 msgid "Unused WAN IPTV Multicast Dropped in L3FE"
 msgstr ""
-
 msgid "Drop Unused WAN IPTV Multicast in Hardware (L3FE CLS)"
 msgstr ""
-
 msgid "Installs a hardware L3FE TCAM drop rule on WAN for IPv4 UDP multicast (224.0.0.0/4) when IPTV is not in use, preventing OLT broadcast IPTV streams from waking the CPU. Disable when watching IPTV."
 msgstr ""
-
 msgid "Audit"
 msgstr ""
-
 msgid "Audit only (tracked for hardware POL2 traffic & logs without overriding VoQ priority)"
 msgstr ""
-
 msgid "Blocked"
 msgstr ""
-
 msgid "Blocked by App / Domain Blacklist (dropped by kernel DPI)"
 msgstr ""
-
 msgid "e.g., Block Douyin Mall, or Block Short Videos"
 msgstr ""
-
 msgid "Hardware Rate Limit (POL2)"
 msgstr ""
-
 msgid "Blacklist / Block App (DPI Drop)"
 msgstr ""
-
 msgid "Optional: add extra domains to block together with the selected apps"
 msgstr ""
-
 msgid "Selected Apps to Block (Multi-Select)"
 msgstr ""
-
 msgid "Failed to save rule"
 msgstr ""
-
 msgid "App/domain block rule activated in kernel DPI and existing sessions flushed."
 msgstr ""
-
 msgid "Save & Block Now"
 msgstr ""
-
 msgid "Kernel DPI First-Packet Blocking: "
 msgstr ""
-
 msgid "Matched connections (TLS SNI, QUIC v1/v2 SNI, HTTP Host, port/byte signatures, or dynamic BT/Elephant) are dropped immediately in kernel DPI (DoH-proof), existing offloaded sessions are cut off on apply, and none of the 14 POL2 hardware rate-limit slots are consumed."
 msgstr ""
-
 msgid "Policy Action"
 msgstr ""
-
 msgid "Edit App / Domain Block Rule"
 msgstr ""
-
 msgid "Block App / Domain (Blacklist)"
 msgstr ""
-
 msgid "App & domain hardware rate limits and block rules are paused while Master Smart SQM v2 is off. Enable it in Live SQM Cockpit or Per-Device Rate Limiting."
 msgstr ""
-
 msgid "Kernel DPI Module Upgrade Needed: "
 msgstr ""
-
 msgid "Active block rules require kmod-rtl9617c-dpi v2.2.0+. Please upgrade the package or firmware so DPI blocking takes effect."
 msgstr ""
-
 msgid "Active App Limits & Blacklist"
 msgstr ""
-
 msgid "%d limited · %d blocked (%d total)"
 msgstr ""
-
 msgid "DPI rules: %d domains (%d blocked) · %d sigs (%d blocked) · QUIC SNI: %s"
 msgstr ""
-
 msgid "Each custom rate-limit rule gets 1 dedicated bidirectional POL2 pool (UL + DL). Block rules, categories, and BT/Elephant do not consume these 14 slots."
 msgstr ""
-
 msgid "Cleared POL2 hardware traffic, drop, and DPI block counters."
 msgstr ""
-
 msgid "Throttled Traffic & Blocked Drops"
 msgstr ""
-
 msgid "POL2 rate drops: %d pkts · DPI blocked: %d pkts (%s) · Offloaded POL2 flows: %d / %d"
 msgstr ""
-
 msgid "+ Block App / Domain"
 msgstr ""
-
 msgid "Quick Rate-Limit & Block Presets"
 msgstr ""
-
 msgid "Click any preset to pre-fill apps/domains, click \"+ Block App / Domain\" to blacklist any app or domain immediately, or click \"+ Add App / Domain Limit\" for custom speed caps."
 msgstr ""
-
 msgid "DPI Block"
 msgstr ""
-
 msgid "Group #%d blocked"
 msgstr ""
-
 msgid "No POL2 slot used"
 msgstr ""
-
 msgid "DPI blocked: %d pkts (%s)"
 msgstr ""
-
 msgid "0 pkts blocked"
 msgstr ""
-
 msgid "Remove block rule \"%s\" and restore traffic?"
 msgstr ""
-
 msgid "Removed block rule \"%s\" and restored access."
 msgstr ""
-
 msgid "No app or domain rate-limit or block rules configured yet. Click \"+ Block App / Domain\" to blacklist an app, or pick a quick preset above."
 msgstr ""
-
 msgid "App & Domain Rate-Limit & Blacklist Rules"
 msgstr ""
-
 msgid "Engine / Pool"
 msgstr ""
-
 msgid "Upload Policy"
 msgstr ""
-
 msgid "Download Policy"
 msgstr ""
-
 msgid "How to Use (App & Domain Rate Limiting & Blacklist)"
 msgstr ""
-
 msgid "1. Hardware Rate Limit: Click a Quick Preset or \"+ Add App / Domain Limit\" to cap upload/download speed of any domain, single app, or multi-app combo directly in L3TE POL2 ASIC at 0% CPU."
 msgstr ""
-
 msgid "2. App / Domain Blacklist (Block): Click \"+ Block App / Domain\" (or switch Policy Action to Blacklist in the editor) to immediately block any app, custom domain, entire app category, or BT/P2P at the first packet via kernel DPI (DoH-proof, supports TLS & QUIC v1/v2 SNI, zero POL2 slots consumed)."
 msgstr ""
-
 msgid "3. Instant Effect & Reversibility: Enabling a block rule immediately flushes matching offloaded sessions to cut off active connections; toggling it off or deleting it restores access within seconds."
 msgstr ""
-
 msgid "App & Domain Rate Limiting & Blacklist"
 msgstr ""
-
 msgid "Rate-limit any domain or app combo in the RTL9617C L3TE POL2 ASIC at 0% CPU, or blacklist/block unwanted apps, domains, categories, and BT/P2P directly in kernel first-packet DPI."
 msgstr ""
-
 msgid "Block Apps (Blacklist)"
 msgstr ""
-
 msgid "Block BitTorrent / P2P"
+msgstr ""
+msgid "Enabled MIRE #%d: PON (7) -> LAN1 (%s)."
+msgstr ""
+msgid "LAN Port #0 (GbE)"
+msgstr ""
+msgid "LAN Port #1 (GbE)"
+msgstr ""
+msgid "LAN Port #2 (GbE)"
+msgstr ""
+msgid "LAN Port #3 (GbE)"
+msgstr ""
+msgid "LAN1 Port (2.5G · Port #4)"
+msgstr ""
+msgid "Ready"
 msgstr ""

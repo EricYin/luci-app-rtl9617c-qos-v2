@@ -29,7 +29,7 @@ export const APP_CATALOG_PATH = '/usr/share/rtl9617c-qos-v2/app_signatures.json'
 export const APP_CATALOG_CUSTOM_PATH = '/etc/rtl9617c-qos-v2/app_signatures.json';
 export const OAF_DEFAULT_PATH = '/usr/share/rtl9617c-qos-v2/custom_oaf.cfg';
 export const OAF_CUSTOM_PATH = '/etc/rtl9617c-qos-v2/custom_oaf.cfg';
-export const AUTORATE_STATE_PATH = '/tmp/rtl9617c-qos-v2-autorate.json';
+export const AUTORATE_STATE_PATH = '/var/run/rtl9617c-qos-v2/autorate.json';
 
 /* Conntrack mark upper-byte bit definitions matching kmod/rtl9617c-dpi.h */
 export const DPI_MARK_MASK      = 0xff000000;
@@ -155,11 +155,7 @@ export function load_oaf_text() {
 	return { text: txt, custom: false, path: def_p };
 };
 
-function sanitize_comment(text) {
-	let raw = '' + (text ?? '');
-	let clean = replace(raw, /[^a-zA-Z0-9_.:-]/g, '_');
-	return substr(clean != '' ? clean : 'rule', 0, 48);
-}
+const sanitize_comment = hw.sanitize_comment;
 
 function sanitize_token(text, max_len) {
 	let raw = trim('' + (text ?? ''));
@@ -1318,6 +1314,16 @@ export function build_dpi_rules_payload(enabled, app_sections, catalog, oaf_text
 };
 
 function build_single_nft_stmt_v2(fam, l4proto, src_ip, dst_ip, sport, dport, dscp, dscp_set, mac, cos, tag, extra_mark_hex) {
+	if (fam != 'ip' && fam != 'ip6')
+		return null;
+	if (l4proto != 'any' && l4proto != 'tcp' && l4proto != 'udp' && l4proto != 'icmp')
+		return null;
+	if (dscp != null && (type(dscp) != 'int' || dscp < 0 || dscp > 63))
+		return null;
+	if (dscp_set != null && (type(dscp_set) != 'int' || dscp_set < 0 || dscp_set > 63))
+		return null;
+	if (mac != null && hw.normalize_mac(mac) == null)
+		return null;
 	let parts = [];
 
 	if (fam == 'ip' || fam == 'ip6')
@@ -1438,12 +1444,18 @@ export function build_nft_rules_v2(enabled, classify_sections, global_sec, app_s
 			push(warnings, `Classify rule '${sec_name}' skipped: invalid CoS`);
 			continue;
 		}
-		let req_fam = sec.family ?? 'any';
+		let req_fam = lc(trim('' + (sec.family ?? 'any')));
+		if (req_fam == '')
+			req_fam = 'any';
+		if (req_fam != 'any' && req_fam != 'ip' && req_fam != 'ip6') {
+			push(warnings, `Classify rule '${sec_name}' skipped: invalid family '${sanitize_comment(sec.family)}'`);
+			continue;
+		}
 		let sip = null, dip = null, ip_fam = null;
 		if (trim('' + (sec.src_ip ?? '')) != '') {
 			sip = normalize_ip_v2(sec.src_ip);
 			if (sip == null) {
-				push(warnings, `Classify rule '${sec_name}' skipped: invalid src_ip '${sec.src_ip}'`);
+				push(warnings, `Classify rule '${sec_name}' skipped: invalid src_ip '${sanitize_comment(sec.src_ip)}'`);
 				continue;
 			}
 			ip_fam = sip.family;
@@ -1477,13 +1489,46 @@ export function build_nft_rules_v2(enabled, classify_sections, global_sec, app_s
 			}
 		}
 
-		let dscp = trim('' + (sec.dscp ?? '')) != '' ? hw.parse_dscp(sec.dscp) : null;
-		let dscp_set = trim('' + (sec.dscp_set ?? '')) != '' ? hw.parse_dscp(sec.dscp_set) : null;
-		let mac = trim('' + (sec.src_mac ?? '')) != '' ? hw.normalize_mac(sec.src_mac) : null;
-		let proto = sec.proto ?? 'any';
+		let dscp = null;
+		if (trim('' + (sec.dscp ?? '')) != '') {
+			dscp = hw.parse_dscp(sec.dscp);
+			if (dscp == null) {
+				push(warnings, `Classify rule '${sec_name}' skipped: invalid dscp`);
+				continue;
+			}
+		}
+		let dscp_set = null;
+		if (trim('' + (sec.dscp_set ?? '')) != '') {
+			dscp_set = hw.parse_dscp(sec.dscp_set);
+			if (dscp_set == null) {
+				push(warnings, `Classify rule '${sec_name}' skipped: invalid dscp_set`);
+				continue;
+			}
+		}
+		let mac = null;
+		if (trim('' + (sec.src_mac ?? '')) != '') {
+			mac = hw.normalize_mac(sec.src_mac);
+			if (mac == null) {
+				push(warnings, `Classify rule '${sec_name}' skipped: invalid src_mac`);
+				continue;
+			}
+		}
+		let proto = lc(trim('' + (sec.proto ?? 'any')));
+		if (proto == '')
+			proto = 'any';
+		if (proto != 'any' && proto != 'tcp' && proto != 'udp' && proto != 'tcp_udp' && proto != 'icmp') {
+			push(warnings, `Classify rule '${sec_name}' skipped: invalid proto '${sanitize_comment(sec.proto)}'`);
+			continue;
+		}
+		if ((sport != null || dport != null) && proto == 'icmp') {
+			push(warnings, `Classify rule '${sec_name}' skipped: ICMP does not support ports`);
+			continue;
+		}
 		if ((sport != null || dport != null) && proto == 'any')
 			proto = 'tcp_udp';
 		let direction = sec.direction ?? 'both';
+		if (direction != 'both' && direction != 'src' && direction != 'dst' && direction != 'fwd')
+			direction = 'both';
 		let fams = ip_fam != null ? [ip_fam] : (req_fam == 'any' ? ['ip', 'ip6'] : [req_fam]);
 		let l4_list = proto == 'tcp_udp' ? ['tcp', 'udp'] : [proto];
 		let dirs = ['fwd'];

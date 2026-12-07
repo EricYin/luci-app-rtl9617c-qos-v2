@@ -29,13 +29,14 @@ static bool ipv4_prefix_match(__be32 addr, __be32 net, u8 prefix_len)
 static bool ipv6_prefix_match(const struct in6_addr *a,
 			      const struct in6_addr *b, u8 prefix_len)
 {
-	u8 full = prefix_len / 8;
-	u8 rem = prefix_len % 8;
+	u8 full, rem;
 
 	if (prefix_len == 0)
 		return true;
 	if (prefix_len > 128)
 		prefix_len = 128;
+	full = prefix_len / 8;
+	rem = prefix_len % 8;
 	if (full && memcmp(a->s6_addr, b->s6_addr, full) != 0)
 		return false;
 	if (rem) {

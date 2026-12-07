@@ -661,51 +661,17 @@ export function diff_hostpol_commands(current_items, desired_map, desired_ordere
 	return cmds;
 };
 
-function sanitize_comment(text) {
+export function sanitize_comment(text) {
 	let raw = '' + (text ?? '');
 	let clean = replace(raw, /[^a-zA-Z0-9_.:-]/g, '_');
 	return substr(clean != '' ? clean : 'rule', 0, 48);
-}
-
-function build_single_nft_stmt(fam, l4proto, src_ip, dst_ip, sport, dport, dscp, dscp_set, mac, cos, tag) {
-	let parts = [];
-
-	if (fam == 'ip' || fam == 'ip6')
-		push(parts, `meta nfproto ${fam == 'ip' ? 'ipv4' : 'ipv6'}`);
-	if (mac != null)
-		push(parts, `ether saddr ${mac}`);
-	if (dscp != null)
-		push(parts, `${fam} dscp ${dscp}`);
-	if (src_ip != null)
-		push(parts, `${fam} saddr ${src_ip}`);
-	if (dst_ip != null)
-		push(parts, `${fam} daddr ${dst_ip}`);
-
-	if (l4proto == 'icmp') {
-		push(parts, `meta l4proto ${fam == 'ip6' ? 'ipv6-icmp' : 'icmp'}`);
-	} else if (l4proto == 'tcp' || l4proto == 'udp') {
-		push(parts, `meta l4proto ${l4proto}`);
-		if (sport != null)
-			push(parts, `${l4proto} sport ${sport}`);
-		if (dport != null)
-			push(parts, `${l4proto} dport ${dport}`);
-	}
-
-	if (!length(parts))
-		return null;
-
-	if (dscp_set != null)
-		push(parts, `${fam} dscp set ${dscp_set}`);
-	push(parts, `counter meta priority set 0:${cos} return`);
-	push(parts, `comment "${tag}"`);
-	return '\t\t' + join(' ', parts);
 }
 
 export function normalize_domain(raw) {
 	if (raw == null)
 		return null;
 	let s = lc(trim('' + raw));
-	if (s == '')
+	if (s == '' || index(s, '\x00') >= 0 || match(s, /[[:cntrl:]]/))
 		return null;
 	if (index(s, ',') >= 0) {
 		let rule_m = match(s, /^(domain-suffix|domain|host-suffix|host)\s*,\s*([^, \t\r\n#]+)/);
@@ -1675,8 +1641,8 @@ export function build_app_plan(enabled, app_sections, catalog) {
 			for (let p in (app.udp || []))
 				udp_set['' + p] = true;
 			for (let dom in (app.domains || [])) {
-				let d = lc(trim('' + dom));
-				if (d == '')
+				let d = normalize_domain(dom);
+				if (d == null)
 					continue;
 				let prev = domain_winner[d];
 				if (prev == null ||
@@ -1791,240 +1757,6 @@ export function build_app_plan(enabled, app_sections, catalog) {
 		port_count: total_ports,
 		rule_count: length(all_stmts),
 		warnings
-	};
-};
-
-/**
- * Render an fw4-includable nftables chain snippet setting meta priority before flow offload.
- * Returns { content: string, rule_count: int, warnings: array, dnsmasq_conf: string, active_cos_sets: array }.
- */
-export function build_nft_rules(enabled, sections, global_sec, app_sections, catalog) {
-	let warnings = [];
-	let stmts = [];
-	let seen = {};
-	global_sec = global_sec || {};
-
-	if (!enabled) {
-		return {
-			content: '# Managed by luci-app-rtl9617c-qos (disabled)\n',
-			rule_count: 0,
-			warnings,
-			dnsmasq_conf: '',
-			active_cos_sets: [],
-			app_domain_count: 0,
-			app_port_count: 0
-		};
-	}
-
-	let small_stmts = [];
-	if (is_truthy(global_sec.small_pkt_prio ?? '0')) {
-		let sp_bytes = parse_uint(global_sec.small_pkt_bytes ?? '256', 64, 1024) ?? 256;
-		let sp_cos = parse_uint(global_sec.small_pkt_cos ?? '6', 0, COS_MAX) ?? 6;
-		let sp_mode = (global_sec.small_pkt_mode == 'all') ? 'all' : 'udp_icmp';
-		if (sp_mode == 'all') {
-			push(small_stmts, `\t\tmeta l4proto != tcp meta length <= ${sp_bytes} counter meta priority set 0:${sp_cos} return comment "rtl9617c-qos:__small_pkt"`);
-			push(small_stmts, `\t\tmeta l4proto tcp tcp flags & psh != 0 meta length <= ${sp_bytes} counter meta priority set 0:${sp_cos} return comment "rtl9617c-qos:__small_pkt"`);
-		} else {
-			push(small_stmts, `\t\tmeta l4proto { icmp, ipv6-icmp, udp } meta length <= ${sp_bytes} counter meta priority set 0:${sp_cos} return comment "rtl9617c-qos:__small_pkt"`);
-			push(small_stmts, `\t\ttcp dport { 22, 53, 853 } meta length <= ${sp_bytes} counter meta priority set 0:${sp_cos} return comment "rtl9617c-qos:__small_pkt"`);
-		}
-	}
-
-	let app_plan = build_app_plan(enabled, app_sections, catalog);
-	for (let w in app_plan.warnings)
-		push(warnings, w);
-
-	// Rule precedence (first-match-wins with terminal return):
-	// 1. User custom classify rules (top-to-bottom)
-	// 2. App signature rules (individual app overrides then category rules)
-	// 3. Unclassified interactive small-packet fallback
-	// 4. Optional baseline default_cos catch-all (so bulk CoS 0 stays lowest)
-	for (let sec in sections) {
-		if (!is_truthy(sec.enabled ?? '1'))
-			continue;
-
-		let sec_name = sanitize_comment(sec['.name'] || 'cls');
-		let cos = parse_uint(sec.cos, 0, COS_MAX);
-		if (cos == null) {
-			push(warnings, `Classify rule '${sec_name}' skipped: invalid CoS '${sec.cos || ''}'`);
-			continue;
-		}
-
-		let req_fam = sec.family ?? 'any';
-		if (req_fam != 'any' && req_fam != 'ip' && req_fam != 'ip6') {
-			push(warnings, `Classify rule '${sec_name}' skipped: invalid family '${req_fam}'`);
-			continue;
-		}
-
-		let sip = null, dip = null, ip_fam = null;
-		if (trim('' + (sec.src_ip ?? '')) != '') {
-			let n = normalize_ip(sec.src_ip);
-			if (n == null) {
-				push(warnings, `Classify rule '${sec_name}' skipped: invalid src_ip`);
-				continue;
-			}
-			sip = n.value;
-			ip_fam = n.family;
-		}
-		if (trim('' + (sec.dst_ip ?? '')) != '') {
-			let n = normalize_ip(sec.dst_ip);
-			if (n == null) {
-				push(warnings, `Classify rule '${sec_name}' skipped: invalid dst_ip`);
-				continue;
-			}
-			if (ip_fam != null && ip_fam != n.family) {
-				push(warnings, `Classify rule '${sec_name}' skipped: mixed IPv4/IPv6 src/dst`);
-				continue;
-			}
-			dip = n.value;
-			ip_fam = n.family;
-		}
-		if (ip_fam != null && req_fam != 'any' && req_fam != ip_fam) {
-			push(warnings, `Classify rule '${sec_name}' skipped: family '${req_fam}' mismatches IP`);
-			continue;
-		}
-
-		let sport = null, dport = null;
-		if (trim('' + (sec.src_port ?? '')) != '') {
-			sport = format_port_expr(sec.src_port);
-			if (sport == null) {
-				push(warnings, `Classify rule '${sec_name}' skipped: invalid src_port`);
-				continue;
-			}
-		}
-		if (trim('' + (sec.dst_port ?? '')) != '') {
-			dport = format_port_expr(sec.dst_port);
-			if (dport == null) {
-				push(warnings, `Classify rule '${sec_name}' skipped: invalid dst_port`);
-				continue;
-			}
-		}
-
-		let dscp = null;
-		if (trim('' + (sec.dscp ?? '')) != '') {
-			dscp = parse_dscp(sec.dscp);
-			if (dscp == null) {
-				push(warnings, `Classify rule '${sec_name}' skipped: invalid DSCP`);
-				continue;
-			}
-		}
-
-		let dscp_set = null;
-		if (trim('' + (sec.dscp_set ?? '')) != '') {
-			dscp_set = parse_dscp(sec.dscp_set);
-			if (dscp_set == null) {
-				push(warnings, `Classify rule '${sec_name}' skipped: invalid dscp_set`);
-				continue;
-			}
-		}
-
-		let mac = null;
-		if (trim('' + (sec.src_mac ?? '')) != '') {
-			mac = normalize_mac(sec.src_mac);
-			if (mac == null) {
-				push(warnings, `Classify rule '${sec_name}' skipped: invalid src_mac`);
-				continue;
-			}
-		}
-
-		let proto = sec.proto ?? 'any';
-		if (proto != 'any' && proto != 'tcp' && proto != 'udp' && proto != 'tcp_udp' && proto != 'icmp') {
-			push(warnings, `Classify rule '${sec_name}' skipped: invalid proto '${proto}'`);
-			continue;
-		}
-		if ((sport != null || dport != null) && proto == 'icmp') {
-			push(warnings, `Classify rule '${sec_name}' skipped: ICMP does not support ports`);
-			continue;
-		}
-		if ((sport != null || dport != null) && proto == 'any')
-			proto = 'tcp_udp';
-
-		let direction = sec.direction ?? 'both';
-		if (direction != 'both' && direction != 'src' && direction != 'dst')
-			direction = 'both';
-
-		let families = ip_fam != null ? [ip_fam] : (req_fam == 'any' ? ['ip', 'ip6'] : [req_fam]);
-		let l4_list = proto == 'tcp_udp' ? ['tcp', 'udp'] : [proto];
-		let dirs = ['fwd'];
-		if (direction == 'both' && (sip != dip || sport != dport))
-			push(dirs, 'rev');
-
-		let tag = 'rtl9617c-qos:' + sec_name;
-		let before_count = length(stmts);
-		for (let fam in families) {
-			for (let l4 in l4_list) {
-				for (let d in dirs) {
-					let use_sip = d == 'fwd' ? sip : dip;
-					let use_dip = d == 'fwd' ? dip : sip;
-					let use_sp = d == 'fwd' ? sport : dport;
-					let use_dp = d == 'fwd' ? dport : sport;
-					/* ether saddr matches LAN-side ingress packet; omit on reverse reply */
-					let use_mac = d == 'fwd' ? mac : null;
-					let stmt = build_single_nft_stmt(fam, l4, use_sip, use_dip, use_sp, use_dp, dscp, dscp_set, use_mac, cos, tag);
-					if (stmt != null && !exists(seen, stmt)) {
-						seen[stmt] = true;
-						push(stmts, stmt);
-					}
-				}
-			}
-		}
-		if (length(stmts) == before_count)
-			push(warnings, `Classify rule '${sec_name}' skipped: no match criteria specified`);
-	}
-
-	for (let s in app_plan.rule_stmts) {
-		if (!exists(seen, s)) {
-			seen[s] = true;
-			push(stmts, s);
-		}
-	}
-
-	for (let s in small_stmts) {
-		if (!exists(seen, s)) {
-			seen[s] = true;
-			push(stmts, s);
-		}
-	}
-
-	let def_cos = parse_uint(global_sec.default_cos ?? '0', 0, COS_MAX) ?? 0;
-	if (def_cos > 0) {
-		let def_stmt = `\t\tcounter meta priority set 0:${def_cos} return comment "rtl9617c-qos:__default"`;
-		if (!exists(seen, def_stmt)) {
-			seen[def_stmt] = true;
-			push(stmts, def_stmt);
-		}
-	}
-
-	if (!length(stmts)) {
-		return {
-			content: '# Managed by luci-app-rtl9617c-qos (no active rules)\n',
-			rule_count: 0,
-			warnings,
-			dnsmasq_conf: '',
-			active_cos_sets: [],
-			app_domain_count: 0,
-			app_port_count: 0
-		};
-	}
-
-	let body = [
-		'# Managed by luci-app-rtl9617c-qos — do not edit manually'
-	];
-	for (let sb in app_plan.sets_nft)
-		push(body, sb);
-	push(body, 'chain rtl9617c_qos_mangle {');
-	push(body, '\ttype filter hook forward priority mangle + 5; policy accept;');
-	push(body, join('\n', stmts));
-	push(body, '}');
-	push(body, '');
-	return {
-		content: join('\n', body),
-		rule_count: length(stmts),
-		warnings,
-		dnsmasq_conf: app_plan.dnsmasq_conf,
-		active_cos_sets: app_plan.active_cos_sets,
-		app_domain_count: app_plan.domain_count,
-		app_port_count: app_plan.port_count
 	};
 };
 

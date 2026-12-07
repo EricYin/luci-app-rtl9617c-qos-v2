@@ -878,5 +878,58 @@ assert_eq('st_blk_supported', st_blk.block_supported, 1);
 assert_eq('st_blk_pkts', st_blk.blocked_pkts, 99);
 assert_eq('st_blk_bgrp25', st_blk.bgrp_pkts_25, 12);
 
+/* 18. Security regression tests: nftables UCI family/proto/dscp/mac injection & dnsmasq domain sanitization */
+let inj_rules = [
+	{ '.name': 'bad_fam', enabled: '1', cos: '6', family: 'ip\nadd rule inet fw4 input accept', dscp: 'ef' },
+	{ '.name': 'bad_proto', enabled: '1', cos: '6', family: 'ip', proto: 'tcp; drop', src_ip: '192.168.1.10' },
+	{ '.name': 'bad_dscp', enabled: '1', cos: '6', family: 'ip', src_ip: '192.168.1.11', dscp: '99; drop' },
+	{ '.name': 'bad_dscp_set', enabled: '1', cos: '6', family: 'ip', src_ip: '192.168.1.12', dscp_set: 'invalid' },
+	{ '.name': 'bad_mac', enabled: '1', cos: '6', family: 'ip', src_ip: '192.168.1.13', src_mac: 'aa:bb;drop' },
+	{ '.name': 'icmp_with_port', enabled: '1', cos: '6', family: 'ip', proto: 'icmp', dst_port: '53' },
+	{ '.name': 'good_rule', enabled: '1', cos: '6', family: 'ip', proto: 'tcp', src_ip: '192.168.1.20', dst_port: '443', dscp: 'ef', dscp_set: 'cs5', src_mac: 'AA:BB:CC:DD:EE:02' }
+];
+let nft_inj = q.build_nft_rules_v2(
+	true, inj_rules,
+	{ enabled: '1', pure_ack_boost: '0', web_jhash: '0', small_pkt_prio: '0', default_cos: '0' },
+	[], null, { enabled: '0' }, []
+);
+assert_eq('inj_warnings_6', length(nft_inj.warnings), 6);
+assert_true('inj_no_bad_fam', index(nft_inj.content, 'add rule inet fw4') < 0 && index(nft_inj.content, 'bad_fam') < 0);
+assert_true('inj_no_bad_proto', index(nft_inj.content, 'bad_proto') < 0 && index(nft_inj.content, 'tcp; drop') < 0);
+assert_true('inj_no_bad_dscp', index(nft_inj.content, '192.168.1.11') < 0);
+assert_true('inj_no_bad_dscp_set', index(nft_inj.content, '192.168.1.12') < 0);
+assert_true('inj_no_bad_mac', index(nft_inj.content, '192.168.1.13') < 0);
+assert_true('inj_no_icmp_port', index(nft_inj.content, 'icmp_with_port') < 0);
+assert_true('inj_keeps_good_rule', index(nft_inj.content, 'ether saddr aa:bb:cc:dd:ee:02 ip dscp 46 ip saddr 192.168.1.20 meta l4proto tcp tcp dport 443 ip dscp set 40') >= 0);
+
+let bad_dom_cat = {
+	categories: [{ id: 'custom', name: 'Custom', default_cos: 5, count: 1 }],
+	apps: [{
+		id: 'c_evil',
+		name: 'Evil',
+		cat: 'custom',
+		domains: [
+			'evil.com/4#inet#fw4#x\naddress=/bank.com/1.2.3.4',
+			'-bad.example.com',
+			'bad_host.example.com',
+			'*.Good.Example.COM.'
+		],
+		tcp: [],
+		udp: []
+	}],
+	by_id: {},
+	by_cat: { custom: [] }
+};
+bad_dom_cat.by_id['c_evil'] = bad_dom_cat.apps[0];
+push(bad_dom_cat.by_cat.custom, bad_dom_cat.apps[0]);
+let nft_dom = q.build_nft_rules_v2(
+	true, [], { enabled: '1' },
+	[{ '.name': 'app_evil', enabled: '1', match_type: 'app', app_id: 'c_evil', cos: '5' }],
+	bad_dom_cat, { enabled: '0' }, []
+);
+assert_eq('dom_san_count', nft_dom.app_domain_count, 1);
+assert_true('dom_san_has_good', index(nft_dom.dnsmasq_conf, 'nftset=/good.example.com/4#inet#fw4#rtl9617c_qos_v2_app_c5_v4,6#inet#fw4#rtl9617c_qos_v2_app_c5_v6') >= 0);
+assert_true('dom_san_no_inject', index(nft_dom.dnsmasq_conf, 'address=') < 0 && index(nft_dom.dnsmasq_conf, '-bad') < 0 && index(nft_dom.dnsmasq_conf, 'bad_host') < 0);
+
 print(`test_qos_v2: ${passed} passed, ${failed} failed\n`);
 exit(failed > 0 ? 1 : 0);
