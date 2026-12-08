@@ -667,13 +667,18 @@ void dpi_inspect_payload(const struct dpi_ruleset *rs,
 
 			res->host_source = DPI_SRC_TLS_SNI;
 			if (dr) {
+				bool dr_blk = (dr->blocked != 0) ||
+					(dr->audit_grp > 0 && dr->audit_grp <= DPI_AUDIT_GRP_MAX &&
+					 rs && (rs->block_grp_mask & BIT(dr->audit_grp)));
+
 				res->matched = true;
-				res->blocked = (dr->blocked != 0);
-				res->cos = dr->blocked ? DPI_COS_BLOCK : ((dr->cos <= 7) ? dr->cos : DPI_COS_AUDIT);
+				res->blocked = dr_blk;
+				res->cos = dr_blk ? DPI_COS_BLOCK : ((dr->cos <= 7) ? dr->cos : DPI_COS_AUDIT);
 				res->source = DPI_SRC_TLS_SNI;
 				res->audit_grp = dr->audit_grp;
 				res->app_slot = dr->app_slot;
-				return;
+				if (dr_blk || !rs || (!rs->n_blocked_sigs && !rs->block_grp_mask))
+					return;
 			}
 		} else {
 			hlen = dpi_extract_http_host(payload, len, res->host, sizeof(res->host));
@@ -682,13 +687,18 @@ void dpi_inspect_payload(const struct dpi_ruleset *rs,
 
 				res->host_source = DPI_SRC_HTTP_HOST;
 				if (dr) {
+					bool dr_blk = (dr->blocked != 0) ||
+						(dr->audit_grp > 0 && dr->audit_grp <= DPI_AUDIT_GRP_MAX &&
+						 rs && (rs->block_grp_mask & BIT(dr->audit_grp)));
+
 					res->matched = true;
-					res->blocked = (dr->blocked != 0);
-					res->cos = dr->blocked ? DPI_COS_BLOCK : ((dr->cos <= 7) ? dr->cos : DPI_COS_AUDIT);
+					res->blocked = dr_blk;
+					res->cos = dr_blk ? DPI_COS_BLOCK : ((dr->cos <= 7) ? dr->cos : DPI_COS_AUDIT);
 					res->source = DPI_SRC_HTTP_HOST;
 					res->audit_grp = dr->audit_grp;
 					res->app_slot = dr->app_slot;
-					return;
+					if (dr_blk || !rs || (!rs->n_blocked_sigs && !rs->block_grp_mask))
+						return;
 				}
 			}
 		}
@@ -702,23 +712,29 @@ void dpi_inspect_payload(const struct dpi_ruleset *rs,
 
 			res->host_source = DPI_SRC_QUIC_SNI;
 			if (dr) {
+				bool dr_blk = (dr->blocked != 0) ||
+					(dr->audit_grp > 0 && dr->audit_grp <= DPI_AUDIT_GRP_MAX &&
+					 rs && (rs->block_grp_mask & BIT(dr->audit_grp)));
+
 				res->matched = true;
-				res->blocked = (dr->blocked != 0);
-				res->cos = dr->blocked ? DPI_COS_BLOCK : ((dr->cos <= 7) ? dr->cos : DPI_COS_AUDIT);
+				res->blocked = dr_blk;
+				res->cos = dr_blk ? DPI_COS_BLOCK : ((dr->cos <= 7) ? dr->cos : DPI_COS_AUDIT);
 				res->source = DPI_SRC_QUIC_SNI;
 				res->audit_grp = dr->audit_grp;
 				res->app_slot = dr->app_slot;
-				return;
+				if (dr_blk || !rs || (!rs->n_blocked_sigs && !rs->block_grp_mask))
+					return;
 			}
 		}
 	}
 
-	/* 3. Native OpenAppFilter byte-offset + literal + port rules */
+	/* 3. Native OpenAppFilter byte-offset + literal + port rules (block rules always take priority) */
 	if (!rs || !rs->n_sigs)
 		return;
 
 	for (i = 0; i < rs->n_sigs; i++) {
 		const struct dpi_sig_rule *sr = &rs->sigs[i];
+		bool sr_blk;
 		u8 j;
 
 		if (sr->proto && sr->proto != proto)
@@ -744,12 +760,25 @@ void dpi_inspect_payload(const struct dpi_ruleset *rs,
 		if (sr->lit_len && !dpi_memmem(payload, len, sr->literal, sr->lit_len))
 			continue;
 
-		res->matched = true;
-		res->blocked = (sr->blocked != 0);
-		res->cos = sr->blocked ? DPI_COS_BLOCK : ((sr->cos <= 7) ? sr->cos : DPI_COS_AUDIT);
-		res->source = (sr->n_bytes || sr->lit_len) ? DPI_SRC_OAF_BYTES : DPI_SRC_PORT_SIG;
-		res->audit_grp = sr->audit_grp;
-		res->app_slot = sr->app_slot;
-		return;
+		sr_blk = (sr->blocked != 0) ||
+			(sr->audit_grp > 0 && sr->audit_grp <= DPI_AUDIT_GRP_MAX &&
+			 (rs->block_grp_mask & BIT(sr->audit_grp)));
+		if (sr_blk) {
+			res->matched = true;
+			res->blocked = true;
+			res->cos = DPI_COS_BLOCK;
+			res->source = (sr->n_bytes || sr->lit_len) ? DPI_SRC_OAF_BYTES : DPI_SRC_PORT_SIG;
+			res->audit_grp = sr->audit_grp;
+			res->app_slot = sr->app_slot;
+			return;
+		}
+		if (!res->matched) {
+			res->matched = true;
+			res->blocked = false;
+			res->cos = (sr->cos <= 7) ? sr->cos : DPI_COS_AUDIT;
+			res->source = (sr->n_bytes || sr->lit_len) ? DPI_SRC_OAF_BYTES : DPI_SRC_PORT_SIG;
+			res->audit_grp = sr->audit_grp;
+			res->app_slot = sr->app_slot;
+		}
 	}
 }

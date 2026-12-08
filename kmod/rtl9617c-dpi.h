@@ -25,6 +25,19 @@ struct nf_conn;
 #define DPI_MARK_COS_VALID	0x08000000U	/* CoS nibble [26:24] carries override */
 #define DPI_MARK_COS_SHIFT	24U
 #define DPI_MARK_COS_MASK	0x07000000U
+/*
+ * Persistent block state encoded strictly inside upper byte [31:24]:
+ * DPI_MARK_DONE=0, DPI_MARK_COS_VALID=0, COS_BITS=7 (0x07000000).
+ * Disjoint from all valid CoS marks (which require DPI_MARK_COS_VALID=1)
+ * and leaves lower 24 bits untouched for OpenClash/mwan3/fw4.
+ */
+#define DPI_MARK_BLOCKED_MASK	(DPI_MARK_DONE | DPI_MARK_COS_VALID | DPI_MARK_COS_MASK)
+#define DPI_MARK_BLOCKED_VAL	DPI_MARK_COS_MASK
+
+static inline bool dpi_ct_is_blocked_mark(u32 mark)
+{
+	return (mark & DPI_MARK_BLOCKED_MASK) == DPI_MARK_BLOCKED_VAL;
+}
 
 enum dpi_source_kind {
 	DPI_SRC_NONE = 0,
@@ -302,6 +315,7 @@ extern u32 dpi_audit_count;
 const char *dpi_source_name(u8 src);
 u16 dpi_find_or_add_app(const char *app_id, const char *app_name, u8 cos,
 			u8 src, u8 audit_grp);
+void dpi_commit_app_metadata(const struct dpi_ruleset *rs);
 void dpi_record_app_hit(u16 app_slot, u64 bytes);
 void dpi_record_block(u16 app_slot, u8 audit_grp, u64 bytes, bool new_flow);
 void dpi_reset_block_stats(void);

@@ -1999,6 +1999,7 @@ return view.extend({
 		}
 
 		var oafSaveBtn = E('button', { type: 'button', class: 'btn cbi-button cbi-button-apply rq-btn-sm', click: saveOaf }, [_('Save & Hot-Reload DPI')]);
+		var oafResetBtn = E('button', { type: 'button', class: 'btn cbi-button rq-btn-sm', click: resetOaf }, [_('Restore Default OAF Rules')]);
 		var oafNoDpiNote = E('div', { class: 'rq-cat-result is-error', style: 'display:none;margin-bottom:10px' }, [
 			E('strong', {}, [_('Pure Hardware QoS Mode (No Kernel DPI): ')]),
 			_('OpenAppFilter byte signatures require kmod-rtl9617c-dpi (not installed in pure hardware QoS mode).')
@@ -2013,13 +2014,16 @@ return view.extend({
 			oafMsg,
 			E('div', { class: 'rq-actions-row' }, [
 				oafSaveBtn,
-				E('button', { type: 'button', class: 'btn cbi-button rq-btn-sm', click: resetOaf }, [_('Restore Default OAF Rules')])
+				oafResetBtn
 			])
 		]);
 
+		var dpiFormWrap = null;
+
 		function renderTopLive(data) {
 			var dpi = (data && data.dpi) || {};
-			var dpiAvail = !!dpi.available;
+			var dpiKnown = !!(data && data.dpi);
+			var dpiAvail = dpiKnown ? !!dpi.available : true;
 			var nft = (data && data.nft) || { active: false, rules: {}, app_sets: {}, app_ip_total: 0 };
 			var activeAppRules = 0;
 			uci.sections('rtl9617c_qos_v2', 'app_rule', function(sec) {
@@ -2028,7 +2032,10 @@ return view.extend({
 			});
 
 			oafSaveBtn.disabled = !dpiAvail;
-			oafNoDpiNote.style.display = dpiAvail ? 'none' : '';
+			oafResetBtn.disabled = !dpiAvail;
+			oafNoDpiNote.style.display = (dpiKnown && !dpiAvail) ? '' : 'none';
+			if (dpiFormWrap)
+				dpiFormWrap.style.display = (dpiKnown && !dpiAvail) ? 'none' : '';
 
 			var appSetSummary = [];
 			Object.keys(nft.app_sets || {}).sort().reverse().forEach(function(k) {
@@ -2282,6 +2289,7 @@ return view.extend({
 		renderTopLive(null);
 
 		return m.render().then(function(formNode) {
+			dpiFormWrap = formNode.querySelector('#cbi-rtl9617c_qos_v2-dpi');
 			return qos.setupLivePage(
 				_('DPI Engine, App Catalog & Classification Rules'),
 				_('Manage & apply the 302-app signature catalog (TLS SNI + dnsmasq nftset + ports), live OpenAppFilter byte-offset rules, dynamic anti-bufferbloat protections, and custom IPv6-suffix rules.'),

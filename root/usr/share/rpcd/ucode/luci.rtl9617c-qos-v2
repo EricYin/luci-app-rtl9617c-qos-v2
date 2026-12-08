@@ -1273,6 +1273,8 @@ const methods = {
 
 	oaf_reset: {
 		call: function() {
+			if (!access(qos.dpi_proc_file('status'), 'r'))
+				return { ok: false, error: 'kmod-rtl9617c-dpi is not loaded' };
 			let target = qos.oaf_custom_path();
 			if (access(target, 'r'))
 				unlink(target);
@@ -1564,7 +1566,8 @@ const methods = {
 					added++;
 				}
 				ctx.set('rtl9617c_qos_v2', 'global', 'enabled', '1');
-				ctx.set('rtl9617c_qos_v2', 'dpi', 'enabled', '1');
+				if (access(qos.dpi_proc_file('status'), 'r'))
+					ctx.set('rtl9617c_qos_v2', 'dpi', 'enabled', '1');
 				ctx.commit('rtl9617c_qos_v2');
 				let rc = system(['/usr/libexec/rtl9617c-qos-v2-apply', 'apply']);
 				return { ok: rc == 0, code: rc, mode, count: added, total_apps: length(cat.apps || []) };
@@ -1850,6 +1853,8 @@ const methods = {
 	audit_set_group_rate: {
 		args: { grp: 0, label: '', ul_kbps: 0, dl_kbps: 0 },
 		call: function(req) {
+			if (!access(qos.dpi_proc_file('status'), 'r'))
+				return { ok: false, error: 'kmod-rtl9617c-dpi is not loaded' };
 			let grp = qos.parse_uint(req.args.grp ?? '0', 1, 31);
 			if (grp == null)
 				return { ok: false, error: 'Invalid POL2 group slot (1..31)' };
@@ -2319,6 +2324,8 @@ const methods = {
 			if (ctx.get('rtl9617c_qos_v2', sid) != 'app_limit')
 				return { ok: false, error: 'Rule not found' };
 			let en = qos.is_truthy(req.args.enabled ?? '1');
+			if (en && !access(qos.dpi_proc_file('status'), 'r'))
+				return { ok: false, error: 'kmod-rtl9617c-dpi is not loaded' };
 			ctx.set('rtl9617c_qos_v2', sid, 'enabled', en ? '1' : '0');
 			ctx.commit('rtl9617c_qos_v2');
 			let rc = system(['/usr/libexec/rtl9617c-qos-v2-apply', 'applimit-only']);

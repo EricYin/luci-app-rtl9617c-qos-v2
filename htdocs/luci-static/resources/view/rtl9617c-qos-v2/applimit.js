@@ -757,7 +757,7 @@ return view.extend({
 				var toggleCb = E('input', {
 					type: 'checkbox',
 					checked: r.enabled ? 'checked' : null,
-					disabled: !canWrite ? 'disabled' : null,
+					disabled: (!canWrite || (!dpiAvail && !r.enabled)) ? 'disabled' : null,
 					change: function(ev) {
 						var want = !!ev.target.checked;
 						toggleCb.disabled = true;
@@ -855,6 +855,7 @@ return view.extend({
 							E('button', {
 								type: 'button',
 								class: 'btn cbi-button rq-btn-sm',
+								disabled: !dpiAvail ? 'disabled' : null,
 								click: function() { openRuleModal(r, true); }
 							}, [_('Edit')]),
 							E('button', {

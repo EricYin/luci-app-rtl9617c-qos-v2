@@ -15,7 +15,8 @@
 					"app_catalog",
 					"app_catalog_full"
 				],
-				"luci-rpc": [ "getHostHints", "getNetworkDevices" ]
+				"luci-rpc": [ "getHostHints", "getNetworkDevices" ],
+				"luci.rtl9617c-pe": [ "status" ]
 			}
 		},
 		"write": {
@@ -55,7 +56,8 @@
 					"l2_cls_cmd",
 					"tunnel_cmd",
 					"mirror_cmd"
-				]
+				],
+				"luci.rtl9617c-pe": [ "set_feature", "set_params" ]
 			}
 		}
 	}

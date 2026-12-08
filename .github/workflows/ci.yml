@@ -14,6 +14,8 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
 
       - name: Install build deps for host ucode & gettext
         run: sudo apt-get update -qq && sudo apt-get install -y -qq cmake libjson-c-dev gettext
@@ -130,5 +132,6 @@ jobs:
           css = open("htdocs/luci-static/resources/rtl9617c-qos-v2/common.css", encoding="utf-8").read()
           assert css.count("{") == css.count("}"), "Unbalanced braces in common.css"
           assert 'not([data-argon-mode="light"])' not in css, "Regressed dark-mode selector in common.css"
+          assert 'html[data-vt-look-theme]:not([data-darkmode="false"])' in css, "Missing Vantage guard in common.css"
           print(f"QoS v2 static checks: PASS ({len(js_keys)} JS keys, {len(entries)} PO entries, 0 missing/dups/empty)")
           PY

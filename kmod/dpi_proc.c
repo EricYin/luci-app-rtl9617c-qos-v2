@@ -435,6 +435,7 @@ static int rules_handle_line(char *line)
 						lockdep_is_held(&dpi_rules_lock));
 		rcu_assign_pointer(dpi_active_rs, new_rs);
 		staged_rs = NULL;
+		dpi_commit_app_metadata(new_rs);
 		dpi_rebind_flows_ruleset(new_rs);
 		if (old)
 			call_rcu(&old->rcu, dpi_ruleset_free_rcu);

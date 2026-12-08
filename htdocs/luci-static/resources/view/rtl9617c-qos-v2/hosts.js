@@ -271,23 +271,25 @@ return view.extend({
 		o.value('500000', _('500000 (~500 Mbps)'));
 		o.value('1000000', _('1000000 (~1000 Mbps)'));
 
+		var applimitLink = E('a', {
+			href: L.url('admin/network/rtl9617c_qos_v2/applimit'),
+			class: 'btn cbi-button rq-btn-sm',
+			style: 'display:none'
+		}, [_('App & Domain Limits ↗')]);
+
 		return m.render().then(function(formNode) {
 			return q.setupLivePage(
 				_('Per-Device Upload / Download Rate Limiting & Traffic Stats'),
 				_('Configure independent upload/download rate limits and live traffic statistics by MAC address for LAN phones, PCs, NAS, or TVs. All policing and accounting runs directly in the RTL9617C ASIC with zero CPU usage.'),
 				liveMount,
 				function(next, prev) {
+					applimitLink.style.display = (next && next.dpi && next.dpi.available) ? '' : 'none';
 					renderLiveHosts(liveMount, next, prev, hints);
 				},
 				formNode,
 				{
 					extraControls: [
-						function() {
-							return E('a', {
-								href: L.url('admin/network/rtl9617c_qos_v2/applimit'),
-								class: 'btn cbi-button rq-btn-sm'
-							}, [_('App & Domain Limits ↗')]);
-						}
+						function() { return applimitLink; }
 					]
 				}
 			);

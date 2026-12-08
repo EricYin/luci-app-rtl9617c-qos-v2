@@ -1165,6 +1165,20 @@ export function build_dpi_rules_payload(enabled, app_sections, catalog, oaf_text
 				dom_count++;
 				block_dom_count++;
 			}
+			for (let tp in parse_port_specs(app.tcp || [])) {
+				if (sig_count >= 500)
+					break;
+				push(lines, `bsig ${aid} ${aname} 6 ${tp.pmin} ${tp.pmax} 0 0 - - ${cgrp}`);
+				sig_count++;
+				block_sig_count++;
+			}
+			for (let up in parse_port_specs(app.udp || [])) {
+				if (sig_count >= 500)
+					break;
+				push(lines, `bsig ${aid} ${aname} 17 ${up.pmin} ${up.pmax} 0 0 - - ${cgrp}`);
+				sig_count++;
+				block_sig_count++;
+			}
 		}
 	}
 
@@ -1313,7 +1327,7 @@ export function build_dpi_rules_payload(enabled, app_sections, catalog, oaf_text
 	};
 };
 
-function build_single_nft_stmt_v2(fam, l4proto, src_ip, dst_ip, sport, dport, dscp, dscp_set, mac, cos, tag, extra_mark_hex) {
+function build_single_nft_stmt_v2(fam, l4proto, src_ip, dst_ip, sport, dport, dscp, dscp_set, mac, cos, tag, extra_mark_hex, lock_done) {
 	if (fam != 'ip' && fam != 'ip6')
 		return null;
 	if (l4proto != 'any' && l4proto != 'tcp' && l4proto != 'udp' && l4proto != 'icmp')
@@ -1353,8 +1367,13 @@ function build_single_nft_stmt_v2(fam, l4proto, src_ip, dst_ip, sport, dport, ds
 	if (dscp_set != null)
 		push(parts, `${fam} dscp set ${dscp_set}`);
 
-	/* Lock DPI_MARK_DONE + CoS into upper ct mark byte while preserving lower 24 bits */
-	let m_bits = DPI_MARK_DONE | DPI_MARK_COS_VALID | ((cos & 7) << DPI_MARK_COS_SHIFT);
+	/*
+	 * When DPI/SNI inspection window is active (lock_done == false), pin CoS via
+	 * DPI_MARK_MANUAL without setting DPI_MARK_DONE on packet 1 so kmod-rtl9617c-dpi
+	 * still inspects TLS/QUIC/HTTP L7 handshakes for blocklists, POL2 limits & audit.
+	 */
+	let m_bits = (lock_done === false ? DPI_MARK_MANUAL : DPI_MARK_DONE) |
+		DPI_MARK_COS_VALID | ((cos & 7) << DPI_MARK_COS_SHIFT);
 	if (extra_mark_hex)
 		m_bits |= extra_mark_hex;
 	push(parts, sprintf('ct mark set ct mark & 0x00ffffff | 0x%08x', m_bits));
@@ -1411,6 +1430,9 @@ export function build_nft_rules_v2(enabled, classify_sections, global_sec, app_s
 		push(stmts, sprintf('\t\tct mark & 0x1f000000 == 0x%08x counter meta priority set 0:%d return comment "rtl9617c-qos-v2:__manual_q%d"', val, c, c));
 	}
 
+	let wait_for_sni = !!keep_sni_window ||
+		(hw.is_truthy(dpi_sec.enabled ?? '1') && hw.is_truthy(dpi_sec.delay_offload ?? '1'));
+
 	/* 2. Console Game One-Click Boost (UDP != 80,443 -> Q6 + Exempt) */
 	for (let csec in (console_sections || [])) {
 		if (!hw.is_truthy(csec.enabled ?? '1'))
@@ -1425,10 +1447,10 @@ export function build_nft_rules_v2(enabled, classify_sections, global_sec, app_s
 		let fams = ip_obj != null ? [ip_obj.family] : ['ip', 'ip6'];
 		let tag = 'rtl9617c-qos-v2:__console_' + cname;
 		for (let fam in fams) {
-			let s1 = build_single_nft_stmt_v2(fam, 'udp', ip_obj, null, null, excl, null, null, mac, cos, tag, DPI_MARK_EXEMPT);
+			let s1 = build_single_nft_stmt_v2(fam, 'udp', ip_obj, null, null, excl, null, null, mac, cos, tag, DPI_MARK_EXEMPT, !wait_for_sni);
 			if (s1 && !exists(seen, s1)) { seen[s1] = true; push(stmts, s1); }
 			if (ip_obj != null) {
-				let s2 = build_single_nft_stmt_v2(fam, 'udp', null, ip_obj, excl, null, null, null, null, cos, tag, DPI_MARK_EXEMPT);
+				let s2 = build_single_nft_stmt_v2(fam, 'udp', null, ip_obj, excl, null, null, null, null, cos, tag, DPI_MARK_EXEMPT, !wait_for_sni);
 				if (s2 && !exists(seen, s2)) { seen[s2] = true; push(stmts, s2); }
 			}
 		}
@@ -1548,7 +1570,7 @@ export function build_nft_rules_v2(enabled, classify_sections, global_sec, app_s
 						d == 'fwd' ? dport : sport,
 						dscp, dscp_set,
 						d == 'fwd' ? mac : null,
-						cos, tag, extra_mark
+						cos, tag, extra_mark, !wait_for_sni
 					);
 					if (s && !exists(seen, s)) {
 						seen[s] = true;
@@ -1568,8 +1590,6 @@ export function build_nft_rules_v2(enabled, classify_sections, global_sec, app_s
 	}
 
 	/* 5. App Signature Catalog (dnsmasq nftsets + port rules) */
-	let wait_for_sni = !!keep_sni_window ||
-		(hw.is_truthy(dpi_sec.enabled ?? '1') && hw.is_truthy(dpi_sec.delay_offload ?? '1'));
 	let no_dom_nftset = !!skip_dom_nftset;
 	let app_plan = hw.build_app_plan(enabled, app_sections, catalog);
 	for (let w in app_plan.warnings)

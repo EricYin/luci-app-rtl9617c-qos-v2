@@ -158,8 +158,10 @@ return view.extend({
 
 		function syncDpiControls(dpiAvail) {
 			Array.prototype.forEach.call(filterSel.options, function(opt) {
-				if (opt.value === 'dpi' || opt.value === 'bt' || opt.value === 'manual')
-					opt.style.display = dpiAvail ? '' : 'none';
+				if (opt.value === 'dpi' || opt.value === 'bt' || opt.value === 'manual') {
+					opt.hidden = !dpiAvail;
+					opt.disabled = !dpiAvail;
+				}
 			});
 			if (!dpiAvail && (queueFilter === 'dpi' || queueFilter === 'bt' || queueFilter === 'manual')) {
 				queueFilter = 'all';

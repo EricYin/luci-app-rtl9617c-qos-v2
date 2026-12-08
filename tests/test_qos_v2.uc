@@ -953,6 +953,28 @@ assert_true('hwonly_keeps_classify', index(nft_hwonly.content, 'rtl9617c-qos-v2:
 assert_true('hwonly_keeps_classify_dport', index(nft_hwonly.content, 'udp dport 5060') >= 0);
 assert_true('hwonly_keeps_dnsmasq_nftset', index(nft_hwonly.content, 'rtl9617c_qos_v2_app_c5_v4') >= 0);
 assert_true('hwonly_keeps_pure_ack', index(nft_hwonly.content, '__pure_ack') >= 0);
+assert_true('hwonly_classify_stamps_done', index(nft_hwonly.content, 'udp dport 5060 ct mark set ct mark & 0x00ffffff | 0x8e000000') >= 0);
+
+/* Classify & console rules must NOT stamp DPI_MARK_DONE (0x80000000) when DPI/SNI window is active */
+let nft_cls_sni = q.build_nft_rules_v2(
+	true,
+	[{ '.name': 'cls_web', enabled: '1', proto: 'tcp', dst_port: '443', cos: '5' }],
+	{ enabled: '1' },
+	[], null, { enabled: '1', delay_offload: '1' },
+	[{ '.name': 'ps5', enabled: '1', ip: '192.168.2.88', cos: '6' }],
+	true, false
+);
+assert_true('sni_classify_uses_manual_not_done', index(nft_cls_sni.content, 'tcp dport 443 ct mark set ct mark & 0x00ffffff | 0x1d000000') >= 0);
+assert_true('sni_console_uses_manual_not_done', index(nft_cls_sni.content, 'udp dport != { 80, 443 } ct mark set ct mark & 0x00ffffff | 0x3e000000') >= 0);
+
+/* Category block must also emit bsig port rules for apps in that category */
+let cat_blk_dpi = q.build_dpi_rules_payload(
+	true, [], cat_sample, '', [], true, { enabled: '1' },
+	[{ '.name': 'blk_mg', enabled: '1', action: 'block', match_type: 'category', category: 'mobile_game' }]
+);
+assert_true('cat_block_emits_bdom', index(cat_blk_dpi.payload, 'bdom cat_12019 王者荣耀 pvp.qq.com') >= 0);
+assert_true('cat_block_emits_bsig_tcp', index(cat_blk_dpi.payload, 'bsig cat_12019 王者荣耀 6 31003 31003 0 0 - -') >= 0);
+assert_true('cat_block_emits_bsig_udp', index(cat_blk_dpi.payload, 'bsig cat_12019 王者荣耀 17 17005 17005 0 0 - -') >= 0);
 
 print(`test_qos_v2: ${passed} passed, ${failed} failed\n`);
 exit(failed > 0 ? 1 : 0);

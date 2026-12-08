@@ -2025,12 +2025,13 @@ return view.extend({
 			var sto = st.storage || { has_usb_host: false, mounts: [], active_mode: 'ram' };
 			var draft = state.cfgDraft || { enabled: true, quic_sni: true, dns_audit: false, storage_mode: 'auto', usb_path: '', retain_days: 7 };
 			var canWrite = L.hasViewPermission();
+			var dpiAvailCfg = !!((state.status && state.status.dpi) || {}).available;
 
 			function makeToggle(key, title, desc) {
 				var cb = E('input', {
 					type: 'checkbox',
 					checked: draft[key] ? 'checked' : null,
-					disabled: !canWrite ? 'disabled' : null,
+					disabled: (!canWrite || !dpiAvailCfg) ? 'disabled' : null,
 					change: function(ev) {
 						draft[key] = !!ev.target.checked;
 						state.cfgDirty = true;
@@ -2112,7 +2113,6 @@ return view.extend({
 				]));
 			}
 
-			var dpiAvailCfg = !!((state.status && state.status.dpi) || {}).available;
 			var saveBtn = (canWrite && dpiAvailCfg) ? E('button', {
 				type: 'button',
 				class: 'btn cbi-button cbi-button-apply rq-btn-sm',
@@ -2172,7 +2172,7 @@ return view.extend({
 			dom.content(cfgMount, [
 				qos.card(
 					_('Audit Engine & Hardware-Adaptive Storage Settings'),
-					qos.badge(draft.enabled ? _('Independent Service') : _('Disabled'), draft.enabled ? 'good' : 'warn'),
+					qos.badge((dpiAvailCfg && draft.enabled) ? _('Independent Service') : _('Disabled'), (dpiAvailCfg && draft.enabled) ? 'good' : 'warn'),
 					[
 						E('div', { class: 'rq-audit-cfg-grid' }, [
 							makeToggle('enabled', _('Enable Hardware Behavior Audit'),
