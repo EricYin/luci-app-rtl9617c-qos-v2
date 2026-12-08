@@ -59,12 +59,13 @@ jobs:
             root/etc/init.d/rtl9617c-qos-v2 \
             root/etc/hotplug.d/iface/90-rtl9617c-qos-v2 \
             root/etc/hotplug.d/firewall/90-rtl9617c-qos-v2 \
-            root/etc/uci-defaults/* \
             root/usr/libexec/rtl9617c-qos-v2-fw4-include; do
             sh -n "$s"
           done
           for u in root/etc/uci-defaults/*; do
+            [ -f "$u" ] || continue
             head -n 1 "$u" | grep -q '^#!/bin/sh' || { echo "FAIL: $u must start with #!/bin/sh" >&2; exit 1; }
+            sh -n "$u"
           done
           for js in htdocs/luci-static/resources/view/rtl9617c-qos-v2/*.js htdocs/luci-static/resources/rtl9617c-qos-v2/*.js; do
             node --check "$js"
