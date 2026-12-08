@@ -27,7 +27,7 @@ jobs:
           trap 'rm -rf "$tmpdir"' EXIT
           UCODE_SHA="dcfb42fce160eba72cb351875cf3380d6c00270e"
           git init -q "$tmpdir/ucode"
-          git -C "$tmpdir/ucode" fetch --depth=1 https://github.com/jow-/ucode.git "$UCODE_SHA"
+          git -C "$tmpdir/ucode" fetch --depth=1 https://github.com/ucode-lang/ucode.git "$UCODE_SHA"
           git -C "$tmpdir/ucode" checkout -q FETCH_HEAD
           cmake -S "$tmpdir/ucode" -B "$tmpdir/build" \
             -DFS_SUPPORT=ON -DMATH_SUPPORT=ON \
@@ -59,8 +59,12 @@ jobs:
             root/etc/init.d/rtl9617c-qos-v2 \
             root/etc/hotplug.d/iface/90-rtl9617c-qos-v2 \
             root/etc/hotplug.d/firewall/90-rtl9617c-qos-v2 \
+            root/etc/uci-defaults/* \
             root/usr/libexec/rtl9617c-qos-v2-fw4-include; do
             sh -n "$s"
+          done
+          for u in root/etc/uci-defaults/*; do
+            head -n 1 "$u" | grep -q '^#!/bin/sh' || { echo "FAIL: $u must start with #!/bin/sh" >&2; exit 1; }
           done
           for js in htdocs/luci-static/resources/view/rtl9617c-qos-v2/*.js htdocs/luci-static/resources/rtl9617c-qos-v2/*.js; do
             node --check "$js"
@@ -78,6 +82,10 @@ jobs:
               while i < n:
                   if s[i] == '\\' and i + 1 < n:
                       c = s[i + 1]
+                      if c == 'u' and i + 5 < n:
+                          out.append(chr(int(s[i + 2:i + 6], 16)))
+                          i += 6
+                          continue
                       out.append({'n': '\n', 't': '\t', 'r': '\r', '"': '"', "'": "'", '\\': '\\'}.get(c, c))
                       i += 2
                   else:
@@ -92,11 +100,27 @@ jobs:
               for m in str_re.finditer(txt):
                   js_keys.add(unescape(m.group(1)[1:-1]))
 
-          entries, dups, empty = {}, [], []
+          menu_titles = set()
+          for mp in glob.glob("root/**/menu.d/*.json", recursive=True):
+              menu_data = json.load(open(mp, encoding="utf-8"))
+              for v in menu_data.values():
+                  if isinstance(v, dict) and "title" in v:
+                      menu_titles.add(v["title"])
+
+          entries, dups, empty, fuzzy = {}, [], [], []
           cur_id = cur_str = mode = None
+          cur_fuzzy = False
+          pending_fuzzy = False
           for raw in open("po/zh_Hans/rtl9617c-qos-v2.po", encoding="utf-8"):
               line = raw.strip()
-              if not line or line.startswith('#'):
+              if line.startswith('#,'):
+                  if 'fuzzy' in [tok.strip() for tok in line[2:].split(',')]:
+                      pending_fuzzy = True
+                  continue
+              if not line or line.startswith('#~'):
+                  pending_fuzzy = False
+                  continue
+              if line.startswith('#'):
                   continue
               if line.startswith('msgid '):
                   if cur_id is not None and cur_id != "":
@@ -105,8 +129,12 @@ jobs:
                       entries[cur_id] = cur_str
                       if cur_str == "":
                           empty.append(cur_id)
+                      if cur_fuzzy:
+                          fuzzy.append(cur_id)
                   cur_id = unescape(line[6:].strip()[1:-1])
                   cur_str = ""
+                  cur_fuzzy = pending_fuzzy
+                  pending_fuzzy = False
                   mode = 'id'
               elif line.startswith('msgstr '):
                   cur_str = unescape(line[7:].strip()[1:-1])
@@ -123,15 +151,18 @@ jobs:
               entries[cur_id] = cur_str
               if cur_str == "":
                   empty.append(cur_id)
+              if cur_fuzzy:
+                  fuzzy.append(cur_id)
 
-          missing = sorted(k for k in js_keys if k not in entries)
-          assert not missing, f"Missing zh_Hans PO keys: {missing[:20]}"
+          missing = sorted(k for k in (js_keys | menu_titles) if k not in entries)
+          assert not missing, f"Missing zh_Hans PO keys/menu titles: {missing[:20]}"
           assert not dups, f"Duplicate PO msgids: {dups[:10]}"
           assert not empty, f"Empty PO msgstrs: {empty[:10]}"
+          assert not fuzzy, f"Fuzzy PO entries: {fuzzy[:10]}"
 
           css = open("htdocs/luci-static/resources/rtl9617c-qos-v2/common.css", encoding="utf-8").read()
           assert css.count("{") == css.count("}"), "Unbalanced braces in common.css"
           assert 'not([data-argon-mode="light"])' not in css, "Regressed dark-mode selector in common.css"
           assert 'html[data-vt-look-theme]:not([data-darkmode="false"])' in css, "Missing Vantage guard in common.css"
-          print(f"QoS v2 static checks: PASS ({len(js_keys)} JS keys, {len(entries)} PO entries, 0 missing/dups/empty)")
+          print(f"QoS v2 static checks: PASS ({len(js_keys)} JS keys + {len(menu_titles)} menu titles, {len(entries)} PO entries, 0 missing/dups/empty/fuzzy)")
           PY

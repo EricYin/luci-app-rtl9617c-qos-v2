@@ -912,7 +912,7 @@ function renderMiniHitChips(apps, maxChips) {
 	return E('div', { class: 'rq-hit-sub' }, nodes);
 }
 
-function openRuleDrilldownModal(spec, hints) {
+function openRuleDrilldownModal(spec, hints, dpiAvail) {
 	var state = {
 		data: null,
 		error: null,
@@ -1501,10 +1501,10 @@ function openRuleDrilldownModal(spec, hints) {
 					_('Live hardware/kernel counters combine First-Packet DPI (/proc/rtl9617c_dpi), conntrack, and fw4 nftables.')
 				]),
 				E('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, [
-					E('a', {
+					dpiAvail ? E('a', {
 						href: L.url('admin/network/rtl9617c_audit'),
 						class: 'btn cbi-button rq-btn-sm'
-					}, [_('Hardware Audit ↗')]),
+					}, [_('Hardware Audit ↗')]) : null,
 					E('a', {
 						href: L.url('admin/network/rtl9617c_qos_v2/conntrack') + (d.cos >= 0 ? ('?q=q' + d.cos) : ''),
 						class: 'btn cbi-button rq-btn-sm'
@@ -1573,6 +1573,7 @@ function openRuleDrilldownModal(spec, hints) {
 function renderActiveRulesTable(data, catIndex, oafMeta, hints) {
 	var nft = (data && data.nft) || { active: false, rules: {}, app_sets: {}, app_ip_total: 0 };
 	var dpi = (data && data.dpi) || {};
+	var dpiAvail = !!dpi.available;
 	var auditMib = (data && data.audit_mib) || { available: false, enabled: false, groups: [], by_grp: {}, by_label: {} };
 	var ruleMap = nft.rules || {};
 	var appSets = nft.app_sets || {};
@@ -1600,7 +1601,7 @@ function renderActiveRulesTable(data, catIndex, oafMeta, hints) {
 	function makeRow(cells, drillSpec) {
 		var openFn = function(ev) {
 			if (ev) ev.stopPropagation();
-			openRuleDrilldownModal(drillSpec, hints);
+			openRuleDrilldownModal(drillSpec, hints, dpiAvail);
 		};
 		var btn = E('button', {
 			type: 'button',
@@ -1742,7 +1743,7 @@ function renderActiveRulesTable(data, catIndex, oafMeta, hints) {
 	var oafAppsCnt = (oafMeta && oafMeta.app_count) || 0;
 	var oafDomCnt = (oafMeta && oafMeta.dom_count) || 0;
 	var oafSigCnt = (oafMeta && oafMeta.sig_count) || 0;
-	if (oafAppsCnt > 0 || oafDomCnt > 0 || oafSigCnt > 0 || rollup.oaf.hits > 0) {
+	if (dpiAvail && (oafAppsCnt > 0 || oafDomCnt > 0 || oafSigCnt > 0 || rollup.oaf.hits > 0)) {
 		var oafTitle = _('OpenAppFilter (feature.cfg)');
 		var oafDetail = _('%d apps · %d domains · %d byte/port sigs').format(oafAppsCnt, oafDomCnt, oafSigCnt);
 		var oafHw = { ul_bytes: 0, dl_bytes: 0, total_bytes: 0 };
@@ -1994,12 +1995,17 @@ return view.extend({
 				if (res && res.ok) {
 					oafArea.value = res.text || '';
 					ui.addNotification(null, E('p', {}, [_('Restored default OpenAppFilter signatures.')]), 'info');
+				} else {
+					ui.addNotification(null, E('p', {}, [_('Failed: %s').format((res && res.error) ? res.error : _('Unknown error'))]), 'error');
 				}
+			}).catch(function(err) {
+				ui.addNotification(null, E('p', {}, [err && err.message ? err.message : String(err)]), 'error');
 			});
 		}
 
-		var oafSaveBtn = E('button', { type: 'button', class: 'btn cbi-button cbi-button-apply rq-btn-sm', click: saveOaf }, [_('Save & Hot-Reload DPI')]);
-		var oafResetBtn = E('button', { type: 'button', class: 'btn cbi-button rq-btn-sm', click: resetOaf }, [_('Restore Default OAF Rules')]);
+		var canWrite = L.hasViewPermission();
+		var oafSaveBtn = E('button', { type: 'button', class: 'btn cbi-button cbi-button-apply rq-btn-sm', disabled: 'disabled', click: saveOaf }, [_('Save & Hot-Reload DPI')]);
+		var oafResetBtn = E('button', { type: 'button', class: 'btn cbi-button rq-btn-sm', disabled: 'disabled', click: resetOaf }, [_('Restore Default OAF Rules')]);
 		var oafNoDpiNote = E('div', { class: 'rq-cat-result is-error', style: 'display:none;margin-bottom:10px' }, [
 			E('strong', {}, [_('Pure Hardware QoS Mode (No Kernel DPI): ')]),
 			_('OpenAppFilter byte signatures require kmod-rtl9617c-dpi (not installed in pure hardware QoS mode).')
@@ -2019,11 +2025,14 @@ return view.extend({
 		]);
 
 		var dpiFormWrap = null;
+		var lastDpiAvail = false;
 
 		function renderTopLive(data) {
 			var dpi = (data && data.dpi) || {};
 			var dpiKnown = !!(data && data.dpi);
-			var dpiAvail = dpiKnown ? !!dpi.available : true;
+			var dpiAvail = dpiKnown && !!dpi.available;
+			var dpiMissing = dpiKnown && !dpi.available;
+			lastDpiAvail = dpiAvail;
 			var nft = (data && data.nft) || { active: false, rules: {}, app_sets: {}, app_ip_total: 0 };
 			var activeAppRules = 0;
 			uci.sections('rtl9617c_qos_v2', 'app_rule', function(sec) {
@@ -2031,11 +2040,11 @@ return view.extend({
 					activeAppRules++;
 			});
 
-			oafSaveBtn.disabled = !dpiAvail;
-			oafResetBtn.disabled = !dpiAvail;
-			oafNoDpiNote.style.display = (dpiKnown && !dpiAvail) ? '' : 'none';
+			oafSaveBtn.disabled = !canWrite || !dpiAvail;
+			oafResetBtn.disabled = !canWrite || !dpiAvail;
+			oafNoDpiNote.style.display = dpiMissing ? '' : 'none';
 			if (dpiFormWrap)
-				dpiFormWrap.style.display = (dpiKnown && !dpiAvail) ? 'none' : '';
+				dpiFormWrap.style.display = dpiAvail ? '' : 'none';
 
 			var appSetSummary = [];
 			Object.keys(nft.app_sets || {}).sort().reverse().forEach(function(k) {
@@ -2103,8 +2112,8 @@ return view.extend({
 				]
 			);
 
-			var dpiTone = !dpiAvail ? 'warn' : (dpi.enabled ? 'good' : 'warn');
-			var dpiText = !dpiAvail ? _('Hardware Only (No DPI)') : (dpi.enabled ? (nft.dpi_gate ? _('Active · Delay Gate') : _('Active · Passive')) : _('Paused'));
+			var dpiTone = !dpiKnown ? '' : (!dpiAvail ? 'warn' : (dpi.enabled ? 'good' : 'warn'));
+			var dpiText = !dpiKnown ? _('Standby') : (!dpiAvail ? _('Hardware Only (No DPI)') : (dpi.enabled ? (nft.dpi_gate ? _('Active · Delay Gate') : _('Active · Passive')) : _('Paused')));
 			var dpiCard = qos.card(_('First-Packet DPI & Tracked IPs'), qos.badge(dpiText, dpiTone), [
 				E('div', { class: 'rq-kpi' }, [
 					dpiAvail
@@ -2290,6 +2299,8 @@ return view.extend({
 
 		return m.render().then(function(formNode) {
 			dpiFormWrap = formNode.querySelector('#cbi-rtl9617c_qos_v2-dpi');
+			if (dpiFormWrap)
+				dpiFormWrap.style.display = lastDpiAvail ? '' : 'none';
 			return qos.setupLivePage(
 				_('DPI Engine, App Catalog & Classification Rules'),
 				_('Manage & apply the 302-app signature catalog (TLS SNI + dnsmasq nftset + ports), live OpenAppFilter byte-offset rules, dynamic anti-bufferbloat protections, and custom IPv6-suffix rules.'),

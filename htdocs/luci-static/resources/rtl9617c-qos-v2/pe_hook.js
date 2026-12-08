@@ -4,9 +4,9 @@
 'require rpc';
 'require ui';
 
-var callPeStatus = rpc.declare({ object: 'luci.rtl9617c-pe', method: 'status' });
-var callPeSetFeature = rpc.declare({ object: 'luci.rtl9617c-pe', method: 'set_feature', params: ['id', 'enabled', 'pe'] });
-var callPeSetParams = rpc.declare({ object: 'luci.rtl9617c-pe', method: 'set_params', params: ['fq_rate_kbps', 'fq_target_us', 'fq_ecn', 'mcast_rate_kbps'] });
+var callPeStatus = rpc.declare({ object: 'luci.rtl9617c-pe', method: 'status', expect: { '': {} } });
+var callPeSetFeature = rpc.declare({ object: 'luci.rtl9617c-pe', method: 'set_feature', params: ['id', 'enabled', 'pe'], expect: { '': {} }, reject: true });
+var callPeSetParams = rpc.declare({ object: 'luci.rtl9617c-pe', method: 'set_params', params: ['fq_rate_kbps', 'fq_target_us', 'fq_ecn', 'mcast_rate_kbps'], expect: { '': {} }, reject: true });
 
 function fmtMhz(hz) {
 	var n = Number(hz) || 0;
@@ -25,6 +25,8 @@ function badge(text, tone) {
 return baseclass.extend({
 	mount: function(container, featureIds, title, showSummary) {
 		var busy = false;
+		var canWrite = L.hasViewPermission();
+		var roDis = !canWrite ? 'disabled' : null;
 		function refresh() {
 			return callPeStatus().then(function(st) {
 				if (!st || !st.driver_loaded) { dom.content(container, []); return; }
@@ -46,12 +48,22 @@ return baseclass.extend({
 					var rows = feats.map(function(f) {
 						var sel = E('select', {
 							class: 'rq-sel',
+							disabled: roDis,
 							change: function(ev) {
-								if (busy) return;
+								if (busy || !canWrite) return;
 								busy = true;
 								callPeSetFeature(f.id, f.enabled, parseInt(ev.target.value, 10))
-									.then(function() { busy = false; return refresh(); })
-									.catch(function() { busy = false; });
+									.then(function(res) {
+										busy = false;
+										if (res && res.ok === false)
+											ui.addNotification(null, E('p', _('PE switch failed: %s').format(res.error || '')), 'warning');
+										return refresh();
+									})
+									.catch(function(err) {
+										busy = false;
+										ui.addNotification(null, E('p', _('PE switch failed: %s').format(err && err.message ? err.message : String(err))), 'error');
+										return refresh();
+									});
 							}
 						}, [
 							E('option', { value: '0', selected: f.pe === 0 ? 'selected' : null }, 'PE0'),
@@ -67,16 +79,21 @@ return baseclass.extend({
 								? badge(_('PE%d HW Offload · %s').format(f.pe, fmtPct(f.util_permille)), 'good')
 								: (f.enabled ? badge(_('Standby'), 'warn') : badge(_('Not enabled'), ''))),
 							E('td', {}, E('button', {
+								type: 'button',
 								class: 'cbi-button rq-btn-sm ' + (f.enabled ? 'cbi-button-remove' : 'cbi-button-positive'),
+								disabled: roDis,
 								click: function() {
-									if (busy) return;
+									if (busy || !canWrite) return;
 									busy = true;
 									callPeSetFeature(f.id, !f.enabled, f.pe).then(function(res) {
 										busy = false;
 										if (res && res.ok === false)
 											ui.addNotification(null, E('p', _('PE switch failed: %s').format(res.error || '')), 'warning');
 										return refresh();
-									}).catch(function() { busy = false; });
+									}).catch(function(err) {
+										busy = false;
+										ui.addNotification(null, E('p', _('PE switch failed: %s').format(err && err.message ? err.message : String(err))), 'error');
+									});
 								}
 							}, f.enabled ? _('Disable PE Offload') : _('Enable PE Offload')))
 						]);
@@ -93,19 +110,29 @@ return baseclass.extend({
 						])
 					]));
 					if (featureIds.indexOf('fq_codel') >= 0 && st.params) {
-						var inpFq = E('input', { type: 'number', min: '0', max: '10000000', step: '1000', class: 'cbi-input-text', value: String(st.params.fq_rate_kbps || 0) });
-						var inpEcn = E('input', { type: 'checkbox', checked: (st.params.fq_ecn === undefined || st.params.fq_ecn) ? 'checked' : null });
+						var inpFq = E('input', { type: 'number', min: '0', max: '10000000', step: '1000', class: 'cbi-input-text', disabled: roDis, value: String(st.params.fq_rate_kbps || 0) });
+						var inpEcn = E('input', { type: 'checkbox', disabled: roDis, checked: (st.params.fq_ecn === undefined || st.params.fq_ecn) ? 'checked' : null });
 						body.push(E('div', { class: 'rq-pe-params' }, [
 							E('label', {}, [_('PE FQ-CoDel Uplink Shaper (kbps, 0=unlimited):'), ' ', inpFq]),
 							E('label', {}, [inpEcn, ' ECN']),
 							E('button', {
+								type: 'button',
 								class: 'cbi-button cbi-button-apply rq-btn-sm',
+								disabled: roDis,
 								click: function() {
-									if (busy) return;
+									if (busy || !canWrite) return;
 									busy = true;
 									callPeSetParams(parseInt(inpFq.value, 10) || 0, st.params.fq_target_us || 5000, inpEcn.checked ? 1 : 0, st.params.mcast_rate_kbps || 0)
-										.then(function() { busy = false; return refresh(); })
-										.catch(function() { busy = false; });
+										.then(function(res) {
+											busy = false;
+											if (res && res.ok === false)
+												ui.addNotification(null, E('p', _('PE switch failed: %s').format(res.error || '')), 'warning');
+											return refresh();
+										})
+										.catch(function(err) {
+											busy = false;
+											ui.addNotification(null, E('p', _('PE switch failed: %s').format(err && err.message ? err.message : String(err))), 'error');
+										});
 								}
 							}, _('Apply Shaping Parameters'))
 						]));

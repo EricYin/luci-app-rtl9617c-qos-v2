@@ -1654,14 +1654,15 @@ return view.extend({
 				)
 				: '';
 
+			var dpiAvailRank = !!(st.dpi && st.dpi.available);
 			return qos.card(
 				_('Real-Time ASIC Hardware Traffic Ranking (L3TE POL2 64-Slot MIBs)'),
 				E('div', { style: 'display:flex;align-items:center;gap:8px;flex-wrap:wrap' }, [
 					qos.badge(_('0% Steady CPU · 31 Groups'), mib.enabled ? 'good' : ''),
-					E('a', {
+					dpiAvailRank ? E('a', {
 						href: L.url('admin/network/rtl9617c_qos_v2/applimit'),
 						class: 'btn cbi-button rq-btn-sm'
-					}, [_('QoS App & Domain Limits ↗')])
+					}, [_('QoS App & Domain Limits ↗')]) : null
 				]),
 				[
 					E('p', { class: 'rq-note', style: 'margin:0 0 10px' }, [
@@ -2149,10 +2150,16 @@ return view.extend({
 				type: 'button',
 				class: 'btn cbi-button rq-btn-sm',
 				click: function() {
-					callAuditClear('mib').then(function() {
+					callAuditClear('mib').then(function(res) {
+						if (res && res.ok === false) {
+							ui.addNotification(null, E('p', {}, [_('Clear failed: %s').format(res.error ? _(res.error) : _('unknown error'))]), 'error');
+							return;
+						}
 						state.history = [];
 						ui.addNotification(null, E('p', {}, [_('POL2 hardware traffic counters cleared.')]), 'info');
 						if (lastRefresh) lastRefresh();
+					}).catch(function(err) {
+						ui.addNotification(null, E('p', {}, [_('Clear failed: %s').format(err && err.message ? err.message : String(err))]), 'error');
 					});
 				}
 			}, [_('Clear POL2 Counters')]) : null;
@@ -2160,11 +2167,18 @@ return view.extend({
 			var clearLogBtn = canWrite ? E('button', {
 				type: 'button',
 				class: 'btn cbi-button rq-btn-sm',
+				disabled: !dpiAvailCfg ? 'disabled' : null,
 				click: function() {
-					callAuditClear('log').then(function() {
+					callAuditClear('log').then(function(res) {
+						if (res && res.ok === false) {
+							ui.addNotification(null, E('p', {}, [_('Clear failed: %s').format(res.error ? _(res.error) : _('unknown error'))]), 'error');
+							return;
+						}
 						ui.addNotification(null, E('p', {}, [_('Behavior audit ring buffer cleared.')]), 'info');
 						if (lastRefresh) lastRefresh();
 						if (state.tab === 'logs' || hasActiveFilters()) fetchEvents();
+					}).catch(function(err) {
+						ui.addNotification(null, E('p', {}, [_('Clear failed: %s').format(err && err.message ? err.message : String(err))]), 'error');
 					});
 				}
 			}, [_('Clear Audit Log')]) : null;

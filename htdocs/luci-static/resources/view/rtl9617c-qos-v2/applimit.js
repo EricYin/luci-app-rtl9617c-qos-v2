@@ -678,9 +678,15 @@ return view.extend({
 				type: 'button',
 				class: 'btn cbi-button rq-btn-sm',
 				click: function() {
-					callApplimitClearMib().then(function() {
+					callApplimitClearMib().then(function(res) {
+						if (res && res.ok === false) {
+							ui.addNotification(null, E('p', {}, [_('Clear failed: %s').format(res.error ? _(res.error) : _('unknown error'))]), 'error');
+							return;
+						}
 						ui.addNotification(null, E('p', {}, [_('Cleared POL2 hardware traffic, drop, and DPI block counters.')]), 'info');
 						if (triggerRefresh) triggerRefresh();
+					}).catch(function(err) {
+						ui.addNotification(null, E('p', {}, [_('Clear failed: %s').format(err && err.message ? err.message : String(err))]), 'error');
 					});
 				}
 			}, [_('Clear Counters')]) : null;

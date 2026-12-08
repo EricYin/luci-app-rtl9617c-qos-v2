@@ -74,6 +74,17 @@ bool dpi_is_exempt_rcu(const struct dpi_ruleset *rs,
 	return false;
 }
 
+bool dpi_dom_rule_is_blocked(const struct dpi_ruleset *rs,
+			     const struct dpi_dom_rule *r)
+{
+	if (!r)
+		return false;
+	if (r->blocked)
+		return true;
+	return rs && r->audit_grp > 0 && r->audit_grp <= DPI_AUDIT_GRP_MAX &&
+	       !!(rs->block_grp_mask & BIT(r->audit_grp));
+}
+
 static const struct dpi_dom_rule *dpi_lookup_domain_exact(const struct dpi_ruleset *rs,
 							  const char *host, size_t len)
 {
@@ -81,11 +92,11 @@ static const struct dpi_dom_rule *dpi_lookup_domain_exact(const struct dpi_rules
 	u32 bkt = h & (DPI_DOM_HASH_BUCKETS - 1);
 	const struct dpi_dom_rule *r, *best = NULL;
 
-	/* Prefer blocked exact rule over non-blocked regardless of insertion order */
+	/* Prefer blocked exact rule (bdom or bgrp) over non-blocked regardless of order */
 	hlist_for_each_entry(r, &rs->dom_ht[bkt], hnode) {
 		if (r->hash == h && r->dom_len == len &&
 		    memcmp(r->domain, host, len) == 0) {
-			if (r->blocked)
+			if (dpi_dom_rule_is_blocked(rs, r))
 				return r;
 			if (!best)
 				best = r;
@@ -95,8 +106,8 @@ static const struct dpi_dom_rule *dpi_lookup_domain_exact(const struct dpi_rules
 }
 
 /* Match exact host and parent suffixes (e.g. a.b.douyinvod.com -> douyinvod.com).
- * When block rules are active, keep walking parent suffixes so a blocked parent
- * domain always overrides a more-specific non-blocked catalog/OAF subdomain.
+ * When any bdom or bgrp block rule is active, keep walking parent suffixes so a
+ * blocked parent domain always overrides a more-specific non-blocked subdomain.
  */
 const struct dpi_dom_rule *dpi_lookup_domain_suffix(const struct dpi_ruleset *rs,
 						    const char *host, size_t len)
@@ -105,16 +116,18 @@ const struct dpi_dom_rule *dpi_lookup_domain_suffix(const struct dpi_ruleset *rs
 	const char *p = host;
 	size_t rem = len;
 	int depth = 0;
+	bool check_blocks;
 
 	if (!rs || !rs->n_doms || len < 3 || len >= DPI_HOST_LEN)
 		return NULL;
 
-	while (rem >= 3 && depth < 8) {
+	check_blocks = (rs->n_blocked_doms > 0 || rs->block_grp_mask != 0);
+	while (rem >= 3 && depth < 64) {
 		const struct dpi_dom_rule *r = dpi_lookup_domain_exact(rs, p, rem);
 		const char *dot;
 
 		if (r) {
-			if (r->blocked || !rs->n_blocked_doms)
+			if (dpi_dom_rule_is_blocked(rs, r) || !check_blocks)
 				return r;
 			if (!best)
 				best = r;
@@ -635,6 +648,43 @@ static const void *dpi_memmem(const u8 *hay, size_t hlen,
 	return NULL;
 }
 
+void dpi_inspect_port_bsig(const struct dpi_ruleset *rs,
+			   u8 proto, u16 sport, u16 dport,
+			   struct dpi_match_result *res)
+{
+	u32 i;
+
+	if (!rs || !rs->n_sigs || (!rs->n_blocked_sigs && !rs->block_grp_mask))
+		return;
+
+	for (i = 0; i < rs->n_sigs; i++) {
+		const struct dpi_sig_rule *sr = &rs->sigs[i];
+		bool sr_blk;
+
+		if (sr->n_bytes || sr->lit_len || sr->min_len || sr->max_len)
+			continue;
+		if (!sr->port_min && !sr->port_max)
+			continue;
+		if (sr->proto && sr->proto != proto)
+			continue;
+		if (!((dport >= sr->port_min && dport <= sr->port_max) ||
+		      (sport >= sr->port_min && sport <= sr->port_max)))
+			continue;
+		sr_blk = (sr->blocked != 0) ||
+			(sr->audit_grp > 0 && sr->audit_grp <= DPI_AUDIT_GRP_MAX &&
+			 (rs->block_grp_mask & BIT(sr->audit_grp)));
+		if (sr_blk) {
+			res->matched = true;
+			res->blocked = true;
+			res->cos = DPI_COS_BLOCK;
+			res->source = DPI_SRC_PORT_SIG;
+			res->audit_grp = sr->audit_grp;
+			res->app_slot = sr->app_slot;
+			return;
+		}
+	}
+}
+
 void dpi_inspect_payload(const struct dpi_ruleset *rs,
 			 u8 proto, u16 sport, u16 dport,
 			 const u8 *payload, size_t len,
@@ -643,87 +693,100 @@ void dpi_inspect_payload(const struct dpi_ruleset *rs,
 			 struct dpi_match_result *res)
 {
 	size_t hlen = 0;
+	bool has_any_blocks;
 	u32 i;
 
 	memset(res, 0, sizeof(*res));
-	if (!payload || len == 0)
-		return;
+	has_any_blocks = rs && (rs->n_blocked_doms || rs->n_blocked_sigs || rs->block_grp_mask);
 
-	/* 1. Strict BitTorrent / DHT / uTP / Tracker detection */
-	if (anti_bt && dpi_detect_bt(proto, sport, dport, payload, len)) {
-		res->matched = true;
-		res->is_bt = true;
-		res->cos = bt_cos & 0x7;
-		res->source = DPI_SRC_BT_DPI;
-		res->audit_grp = DPI_AUDIT_GRP_BT;
-		return;
-	}
+	if (payload && len > 0) {
+		/*
+		 * 1. BitTorrent / DHT / uTP / Tracker detection.
+		 * Do NOT return early when non-BT block rules exist, otherwise a
+		 * spoofed BT header or ?info_hash=&peer_id= query bypasses bdom/bsig.
+		 */
+		if (anti_bt && dpi_detect_bt(proto, sport, dport, payload, len)) {
+			bool bt_blk = rs && !!(rs->block_grp_mask & BIT(DPI_AUDIT_GRP_BT));
 
-	/* 2. TLS ClientHello SNI & HTTP Host (TCP) or QUIC v1/v2 Initial SNI (UDP/443) */
-	if (proto == IPPROTO_TCP) {
-		hlen = dpi_extract_tls_sni(payload, len, res->host, sizeof(res->host));
-		if (hlen > 0) {
-			const struct dpi_dom_rule *dr = dpi_lookup_domain_suffix(rs, res->host, hlen);
+			res->matched = true;
+			res->is_bt = true;
+			res->blocked = bt_blk;
+			res->cos = bt_blk ? DPI_COS_BLOCK : (bt_cos & 0x7);
+			res->source = DPI_SRC_BT_DPI;
+			res->audit_grp = DPI_AUDIT_GRP_BT;
+			if (bt_blk || !has_any_blocks)
+				return;
+		}
 
-			res->host_source = DPI_SRC_TLS_SNI;
-			if (dr) {
-				bool dr_blk = (dr->blocked != 0) ||
-					(dr->audit_grp > 0 && dr->audit_grp <= DPI_AUDIT_GRP_MAX &&
-					 rs && (rs->block_grp_mask & BIT(dr->audit_grp)));
-
-				res->matched = true;
-				res->blocked = dr_blk;
-				res->cos = dr_blk ? DPI_COS_BLOCK : ((dr->cos <= 7) ? dr->cos : DPI_COS_AUDIT);
-				res->source = DPI_SRC_TLS_SNI;
-				res->audit_grp = dr->audit_grp;
-				res->app_slot = dr->app_slot;
-				if (dr_blk || !rs || (!rs->n_blocked_sigs && !rs->block_grp_mask))
-					return;
-			}
-		} else {
-			hlen = dpi_extract_http_host(payload, len, res->host, sizeof(res->host));
+		/* 2. TLS ClientHello SNI & HTTP Host (TCP) or QUIC v1/v2 Initial SNI (UDP/443) */
+		if (proto == IPPROTO_TCP) {
+			hlen = dpi_extract_tls_sni(payload, len, res->host, sizeof(res->host));
 			if (hlen > 0) {
 				const struct dpi_dom_rule *dr = dpi_lookup_domain_suffix(rs, res->host, hlen);
 
-				res->host_source = DPI_SRC_HTTP_HOST;
+				res->host_source = DPI_SRC_TLS_SNI;
 				if (dr) {
-					bool dr_blk = (dr->blocked != 0) ||
-						(dr->audit_grp > 0 && dr->audit_grp <= DPI_AUDIT_GRP_MAX &&
-						 rs && (rs->block_grp_mask & BIT(dr->audit_grp)));
+					bool dr_blk = dpi_dom_rule_is_blocked(rs, dr);
 
-					res->matched = true;
-					res->blocked = dr_blk;
-					res->cos = dr_blk ? DPI_COS_BLOCK : ((dr->cos <= 7) ? dr->cos : DPI_COS_AUDIT);
-					res->source = DPI_SRC_HTTP_HOST;
-					res->audit_grp = dr->audit_grp;
-					res->app_slot = dr->app_slot;
+					if (dr_blk || !res->matched) {
+						res->matched = true;
+						res->blocked = dr_blk;
+						res->cos = dr_blk ? DPI_COS_BLOCK :
+							   ((dr->cos <= 7) ? dr->cos : DPI_COS_AUDIT);
+						res->source = DPI_SRC_TLS_SNI;
+						res->audit_grp = dr->audit_grp;
+						res->app_slot = dr->app_slot;
+					}
 					if (dr_blk || !rs || (!rs->n_blocked_sigs && !rs->block_grp_mask))
 						return;
 				}
+			} else {
+				hlen = dpi_extract_http_host(payload, len, res->host, sizeof(res->host));
+				if (hlen > 0) {
+					const struct dpi_dom_rule *dr = dpi_lookup_domain_suffix(rs, res->host, hlen);
+
+					res->host_source = DPI_SRC_HTTP_HOST;
+					if (dr) {
+						bool dr_blk = dpi_dom_rule_is_blocked(rs, dr);
+
+						if (dr_blk || !res->matched) {
+							res->matched = true;
+							res->blocked = dr_blk;
+							res->cos = dr_blk ? DPI_COS_BLOCK :
+								   ((dr->cos <= 7) ? dr->cos : DPI_COS_AUDIT);
+							res->source = DPI_SRC_HTTP_HOST;
+							res->audit_grp = dr->audit_grp;
+							res->app_slot = dr->app_slot;
+						}
+						if (dr_blk || !rs || (!rs->n_blocked_sigs && !rs->block_grp_mask))
+							return;
+					}
+				}
 			}
-		}
-	} else if (proto == IPPROTO_UDP && allow_quic &&
-		   (dport == 443 || dport == 8443) && len >= 64 &&
-		   (payload[0] & 0xc0U) == 0xc0U) {
-		hlen = dpi_extract_quic_sni(payload, len, quic_work_buf, quic_work_cap,
-					    res->host, sizeof(res->host));
-		if (hlen > 0) {
-			const struct dpi_dom_rule *dr = dpi_lookup_domain_suffix(rs, res->host, hlen);
+		} else if (proto == IPPROTO_UDP && allow_quic &&
+			   (dport == 443 || dport == 8443) && len >= 64 &&
+			   (payload[0] & 0xc0U) == 0xc0U) {
+			hlen = dpi_extract_quic_sni(payload, len, quic_work_buf, quic_work_cap,
+						    res->host, sizeof(res->host));
+			if (hlen > 0) {
+				const struct dpi_dom_rule *dr = dpi_lookup_domain_suffix(rs, res->host, hlen);
 
-			res->host_source = DPI_SRC_QUIC_SNI;
-			if (dr) {
-				bool dr_blk = (dr->blocked != 0) ||
-					(dr->audit_grp > 0 && dr->audit_grp <= DPI_AUDIT_GRP_MAX &&
-					 rs && (rs->block_grp_mask & BIT(dr->audit_grp)));
+				res->host_source = DPI_SRC_QUIC_SNI;
+				if (dr) {
+					bool dr_blk = dpi_dom_rule_is_blocked(rs, dr);
 
-				res->matched = true;
-				res->blocked = dr_blk;
-				res->cos = dr_blk ? DPI_COS_BLOCK : ((dr->cos <= 7) ? dr->cos : DPI_COS_AUDIT);
-				res->source = DPI_SRC_QUIC_SNI;
-				res->audit_grp = dr->audit_grp;
-				res->app_slot = dr->app_slot;
-				if (dr_blk || !rs || (!rs->n_blocked_sigs && !rs->block_grp_mask))
-					return;
+					if (dr_blk || !res->matched) {
+						res->matched = true;
+						res->blocked = dr_blk;
+						res->cos = dr_blk ? DPI_COS_BLOCK :
+							   ((dr->cos <= 7) ? dr->cos : DPI_COS_AUDIT);
+						res->source = DPI_SRC_QUIC_SNI;
+						res->audit_grp = dr->audit_grp;
+						res->app_slot = dr->app_slot;
+					}
+					if (dr_blk || !rs || (!rs->n_blocked_sigs && !rs->block_grp_mask))
+						return;
+				}
 			}
 		}
 	}
@@ -735,8 +798,11 @@ void dpi_inspect_payload(const struct dpi_ruleset *rs,
 	for (i = 0; i < rs->n_sigs; i++) {
 		const struct dpi_sig_rule *sr = &rs->sigs[i];
 		bool sr_blk;
+		bool needs_payload = (sr->n_bytes > 0 || sr->lit_len > 0 || sr->min_len > 0);
 		u8 j;
 
+		if (needs_payload && (!payload || len == 0))
+			continue;
 		if (sr->proto && sr->proto != proto)
 			continue;
 		if (sr->port_min || sr->port_max) {
@@ -772,7 +838,7 @@ void dpi_inspect_payload(const struct dpi_ruleset *rs,
 			res->app_slot = sr->app_slot;
 			return;
 		}
-		if (!res->matched) {
+		if (!res->matched && (len > 0 || sr->port_min || sr->port_max)) {
 			res->matched = true;
 			res->blocked = false;
 			res->cos = (sr->cos <= 7) ? sr->cos : DPI_COS_AUDIT;

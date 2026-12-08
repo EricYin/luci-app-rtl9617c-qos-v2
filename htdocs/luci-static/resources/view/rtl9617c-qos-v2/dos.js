@@ -7,10 +7,10 @@
 'require uci';
 'require rtl9617c-qos-v2.common as q';
 
-var callClsCmd = rpc.declare({ object: 'luci.rtl9617c-qos-v2', method: 'cls_cmd', params: ['cmd'] });
-var callStormCmd = rpc.declare({ object: 'luci.rtl9617c-qos-v2', method: 'storm_cmd', params: ['cmd'] });
-var callSpecPktCmd = rpc.declare({ object: 'luci.rtl9617c-qos-v2', method: 'specpkt_cmd', params: ['cmd'] });
-var callL2ClsCmd = rpc.declare({ object: 'luci.rtl9617c-qos-v2', method: 'l2_cls_cmd', params: ['cmd'] });
+var callClsCmd = rpc.declare({ object: 'luci.rtl9617c-qos-v2', method: 'cls_cmd', params: ['cmd'], expect: { '': {} }, reject: true });
+var callStormCmd = rpc.declare({ object: 'luci.rtl9617c-qos-v2', method: 'storm_cmd', params: ['cmd'], expect: { '': {} }, reject: true });
+var callSpecPktCmd = rpc.declare({ object: 'luci.rtl9617c-qos-v2', method: 'specpkt_cmd', params: ['cmd'], expect: { '': {} }, reject: true });
+var callL2ClsCmd = rpc.declare({ object: 'luci.rtl9617c-qos-v2', method: 'l2_cls_cmd', params: ['cmd'], expect: { '': {} }, reject: true });
 
 var DOS_LABELS = {
 	icmp_flood: _('ICMP Flood (massive ping request flooding)'),
@@ -32,6 +32,7 @@ var DOS_LABELS = {
 };
 
 function renderLiveDos(container, data) {
+	var canWrite = L.hasViewPermission();
 	var tf = (data && data.te_flow) || {};
 	var dos = (data && data.dos) || {};
 	var cls = (data && data.cls) || {};
@@ -165,10 +166,15 @@ function renderLiveDos(container, data) {
 										E('button', {
 											type: 'button',
 											class: 'cbi-button cbi-button-remove rq-btn-sm',
+											disabled: !canWrite ? 'disabled' : null,
 											click: function() {
 												callClsCmd('del ' + (r.profile || 'wan') + ' ' + (r.slot || '0')).then(function(res) {
 													if (res && res.ok)
 														ui.addNotification(null, E('p', _('Removed L3 CLS TCAM rule.')), 'info');
+													else
+														ui.addNotification(null, E('p', _('Command failed: %s').format((res && res.error) || _('Unknown error'))), 'warning');
+												}).catch(function(err) {
+													ui.addNotification(null, E('p', String(err && err.message ? err.message : err)), 'danger');
 												});
 											}
 										}, _('Delete'))
@@ -309,20 +315,22 @@ return view.extend({
 		o.rmempty = false;
 
 		return m.render().then(function(formNode) {
+			var canWrite = L.hasViewPermission();
+			var roDis = !canWrite ? 'disabled' : null;
 			var inpCls = E('input', {
-				type: 'text', class: 'cbi-input-text', style: 'flex:1;min-width:260px',
+				type: 'text', class: 'cbi-input-text', style: 'flex:1;min-width:260px', disabled: roDis,
 				placeholder: 'add profile=lan dst=10.20.0.0/16 action=redirect ldpid=pe0'
 			});
 			var inpStorm = E('input', {
-				type: 'text', class: 'cbi-input-text', style: 'flex:1;min-width:220px',
+				type: 'text', class: 'cbi-input-text', style: 'flex:1;min-width:220px', disabled: roDis,
 				placeholder: 'l2 set 6 bc 500 pps'
 			});
 			var inpSpec = E('input', {
-				type: 'text', class: 'cbi-input-text', style: 'flex:1;min-width:220px',
+				type: 'text', class: 'cbi-input-text', style: 'flex:1;min-width:220px', disabled: roDis,
 				placeholder: 'arp 1 192.168.2.0 255.255.255.0'
 			});
 			var inpL2Cls = E('input', {
-				type: 'text', class: 'cbi-input-text', style: 'flex:1;min-width:220px',
+				type: 'text', class: 'cbi-input-text', style: 'flex:1;min-width:220px', disabled: roDis,
 				placeholder: 'add 1 ethtype=0x8863 action=trap cos=6'
 			});
 
@@ -333,7 +341,7 @@ return view.extend({
 						ui.addNotification(null, E('p', okMsg), 'info');
 					else
 						ui.addNotification(null, E('p', _('Command failed: %s').format((res && res.error) || _('Unknown error'))), 'warning');
-				}).catch(function(err) { ui.addNotification(null, E('p', String(err)), 'danger'); });
+				}).catch(function(err) { ui.addNotification(null, E('p', String(err && err.message ? err.message : err)), 'danger'); });
 			};
 
 			var hwTools = E('div', { class: 'rq-card', style: 'margin-top:14px' }, [
@@ -344,25 +352,25 @@ return view.extend({
 					E('div', { style: 'display:flex;flex-wrap:wrap;gap:8px;align-items:center' }, [
 						E('strong', { style: 'min-width:130px' }, [_('L3 CLS TCAM:')]),
 						inpCls,
-						E('button', { type: 'button', class: 'cbi-button cbi-button-apply rq-btn-sm', click: function() { runCmd(callClsCmd, inpCls.value.trim(), _('Applied L3 CLS TCAM rule.')); } }, _('Apply')),
-						E('button', { type: 'button', class: 'cbi-button cbi-button-remove rq-btn-sm', click: function() { runCmd(callClsCmd, 'flush all', _('Flushed all user L3 CLS TCAM rules.')); } }, _('Flush All'))
+						E('button', { type: 'button', class: 'cbi-button cbi-button-apply rq-btn-sm', disabled: roDis, click: function() { runCmd(callClsCmd, inpCls.value.trim(), _('Applied L3 CLS TCAM rule.')); } }, _('Apply')),
+						E('button', { type: 'button', class: 'cbi-button cbi-button-remove rq-btn-sm', disabled: roDis, click: function() { runCmd(callClsCmd, 'flush all', _('Flushed all user L3 CLS TCAM rules.')); } }, _('Flush All'))
 					]),
 					E('div', { style: 'display:flex;flex-wrap:wrap;gap:8px;align-items:center' }, [
 						E('strong', { style: 'min-width:130px' }, [_('Storm Control:')]),
 						inpStorm,
-						E('button', { type: 'button', class: 'cbi-button cbi-button-apply rq-btn-sm', click: function() { runCmd(callStormCmd, inpStorm.value.trim(), _('Applied storm control policer.')); } }, _('Apply')),
-						E('button', { type: 'button', class: 'cbi-button cbi-button-remove rq-btn-sm', click: function() { runCmd(callStormCmd, 'reset', _('Reset all storm policers.')); } }, _('Reset'))
+						E('button', { type: 'button', class: 'cbi-button cbi-button-apply rq-btn-sm', disabled: roDis, click: function() { runCmd(callStormCmd, inpStorm.value.trim(), _('Applied storm control policer.')); } }, _('Apply')),
+						E('button', { type: 'button', class: 'cbi-button cbi-button-remove rq-btn-sm', disabled: roDis, click: function() { runCmd(callStormCmd, 'reset', _('Reset all storm policers.')); } }, _('Reset'))
 					]),
 					E('div', { style: 'display:flex;flex-wrap:wrap;gap:8px;align-items:center' }, [
 						E('strong', { style: 'min-width:130px' }, [_('SpecPkt / ARP:')]),
 						inpSpec,
-						E('button', { type: 'button', class: 'cbi-button cbi-button-apply rq-btn-sm', click: function() { runCmd(callSpecPktCmd, inpSpec.value.trim(), _('Applied special-packet / ARP hardware rule.')); } }, _('Apply'))
+						E('button', { type: 'button', class: 'cbi-button cbi-button-apply rq-btn-sm', disabled: roDis, click: function() { runCmd(callSpecPktCmd, inpSpec.value.trim(), _('Applied special-packet / ARP hardware rule.')); } }, _('Apply'))
 					]),
 					E('div', { style: 'display:flex;flex-wrap:wrap;gap:8px;align-items:center' }, [
 						E('strong', { style: 'min-width:130px' }, [_('L2 CLE_IGR:')]),
 						inpL2Cls,
-						E('button', { type: 'button', class: 'cbi-button cbi-button-apply rq-btn-sm', click: function() { runCmd(callL2ClsCmd, inpL2Cls.value.trim(), _('Applied L2 CLE_IGR TCAM rule.')); } }, _('Apply')),
-						E('button', { type: 'button', class: 'cbi-button cbi-button-remove rq-btn-sm', click: function() { runCmd(callL2ClsCmd, 'clear', _('Cleared all L2 CLE_IGR TCAM rules.')); } }, _('Clear All'))
+						E('button', { type: 'button', class: 'cbi-button cbi-button-apply rq-btn-sm', disabled: roDis, click: function() { runCmd(callL2ClsCmd, inpL2Cls.value.trim(), _('Applied L2 CLE_IGR TCAM rule.')); } }, _('Apply')),
+						E('button', { type: 'button', class: 'cbi-button cbi-button-remove rq-btn-sm', disabled: roDis, click: function() { runCmd(callL2ClsCmd, 'clear', _('Cleared all L2 CLE_IGR TCAM rules.')); } }, _('Clear All'))
 					])
 				])
 			]);

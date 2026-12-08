@@ -10,7 +10,9 @@
 var callMirrorCmd = rpc.declare({
 	object: 'luci.rtl9617c-qos-v2',
 	method: 'mirror_cmd',
-	params: [ 'cmd' ]
+	params: [ 'cmd' ],
+	expect: { '': {} },
+	reject: true
 });
 
 var FALLBACK_MIRROR_PORTS = [
@@ -50,6 +52,8 @@ function buildMirrorPortMap(ports) {
 }
 
 function renderLiveMirror(container, data) {
+	var canWrite = L.hasViewPermission();
+	var roDis = !canWrite ? 'disabled' : null;
 	var mirror = (data && data.mirror) || {};
 	var portMap = buildMirrorPortMap(data && (data.ni_ports || data.ports));
 	var enabled = !!mirror.enabled;
@@ -76,8 +80,8 @@ function renderLiveMirror(container, data) {
 			E('td', { class: 'rq-mono' }, [portMap.labels[String(s.dst_ldpid)] || ('Port #' + s.dst_ldpid)]),
 			E('td', {}, [
 				s.mode !== 'off'
-					? E('button', { type: 'button', class: 'cbi-button cbi-button-remove rq-btn-sm', click: function() { runMir('mire ' + s.session + ' off', _('Disabled L2FE MIRE session #%d.').format(s.session)); } }, _('Disable'))
-					: E('button', { type: 'button', class: 'cbi-button cbi-button-action rq-btn-sm', click: function() { runMir('mire ' + s.session + ' ingress 7 ' + portMap.lan1Port, _('Enabled MIRE #%d: PON (7) -> LAN1 (%s).').format(s.session, portMap.lan1Port)); } }, _('Mirror PON→LAN1'))
+					? E('button', { type: 'button', class: 'cbi-button cbi-button-remove rq-btn-sm', disabled: roDis, click: function() { runMir('mire ' + s.session + ' off', _('Disabled L2FE MIRE session #%d.').format(s.session)); } }, _('Disable'))
+					: E('button', { type: 'button', class: 'cbi-button cbi-button-action rq-btn-sm', disabled: roDis, click: function() { runMir('mire ' + s.session + ' ingress 7 ' + portMap.lan1Port, _('Enabled MIRE #%d: PON (7) -> LAN1 (%s).').format(s.session, portMap.lan1Port)); } }, _('Mirror PON→LAN1'))
 			])
 		]);
 	});

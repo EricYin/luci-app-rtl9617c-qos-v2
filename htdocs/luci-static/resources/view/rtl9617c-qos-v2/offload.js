@@ -11,7 +11,9 @@
 var callTunnelCmd = rpc.declare({
 	object: 'luci.rtl9617c-qos-v2',
 	method: 'tunnel_cmd',
-	params: [ 'cmd' ]
+	params: [ 'cmd' ],
+	expect: { '': {} },
+	reject: true
 });
 
 function fmtCount(n) {
@@ -26,6 +28,18 @@ function fmtCount(n) {
 }
 
 function renderLiveOffload(container, data) {
+	var canWrite = L.hasViewPermission();
+	var roDis = !canWrite ? 'disabled' : null;
+	var runTunnel = function(cmd, okMsg) {
+		return callTunnelCmd(cmd).then(function(res) {
+			if (res && res.ok)
+				ui.addNotification(null, E('p', okMsg), 'info');
+			else
+				ui.addNotification(null, E('p', _('Command failed: %s').format((res && res.error) || _('Unknown error'))), 'warning');
+		}).catch(function(err) {
+			ui.addNotification(null, E('p', String(err && err.message ? err.message : err)), 'danger');
+		});
+	};
 	var txOffload = (data && data.tx_offload) || {};
 	var nic = txOffload.nic_features || null;
 	var rxStats = txOffload.rx_stats || null;
@@ -212,33 +226,27 @@ function renderLiveOffload(container, data) {
 						E('button', {
 							type: 'button',
 							class: 'cbi-button rq-btn-sm ' + (tun.ecn_check ? 'cbi-button-remove' : 'cbi-button-positive'),
+							disabled: roDis,
 							click: function() {
 								var next = tun.ecn_check ? 0 : 1;
-								callTunnelCmd('ecn-check ' + next).then(function(res) {
-									if (res && res.ok)
-										ui.addNotification(null, E('p', _('Tunnel decap ECN pass-through set to %d.').format(next)), 'info');
-								});
+								runTunnel('ecn-check ' + next, _('Tunnel decap ECN pass-through set to %d.').format(next));
 							}
 						}, tun.ecn_check ? _('Disable ECN Decap Check') : _('Enable ECN Decap Check')),
 						E('button', {
 							type: 'button',
 							class: 'cbi-button rq-btn-sm ' + (tun.sixrd_remap ? 'cbi-button-remove' : 'cbi-button-action'),
+							disabled: roDis,
 							click: function() {
 								var cmd = tun.sixrd_remap ? '6rd-remap 0 0 0' : '6rd-remap 1 32 0';
-								callTunnelCmd(cmd).then(function(res) {
-									if (res && res.ok)
-										ui.addNotification(null, E('p', _('Updated 6RD DIP-Remap hardware config.')), 'info');
-								});
+								runTunnel(cmd, _('Updated 6RD DIP-Remap hardware config.'));
 							}
 						}, tun.sixrd_remap ? _('Disable 6RD DIP-Remap') : _('Enable 6RD DIP-Remap (/32)')),
 						E('button', {
 							type: 'button',
 							class: 'cbi-button cbi-button-neutral rq-btn-sm',
+							disabled: roDis,
 							click: function() {
-								callTunnelCmd('vxlan-dport 0 4789').then(function(res) {
-									if (res && res.ok)
-										ui.addNotification(null, E('p', _('Armed VXLAN UDP/4789 hardware parser.')), 'info');
-								});
+								runTunnel('vxlan-dport 0 4789', _('Armed VXLAN UDP/4789 hardware parser.'));
 							}
 						}, _('Arm VXLAN UDP/4789'))
 					])

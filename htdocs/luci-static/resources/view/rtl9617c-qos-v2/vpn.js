@@ -11,7 +11,9 @@
 var callCryptoCmd = rpc.declare({
 	object: 'luci.rtl9617c-qos-v2',
 	method: 'crypto_cmd',
-	params: [ 'cmd' ]
+	params: [ 'cmd' ],
+	expect: { '': {} },
+	reject: true
 });
 
 function makeTable(headers, rows, emptyText) {
@@ -29,6 +31,7 @@ function makeTable(headers, rows, emptyText) {
 }
 
 function renderLiveVpn(container, data) {
+	var canWrite = L.hasViewPermission();
 	var vpn = (data && data.vpn) || {};
 	var tun = vpn.tunnel || {};
 	var kmods = vpn.kmods || [];
@@ -247,7 +250,7 @@ function renderLiveVpn(container, data) {
 						return E('button', {
 							type: 'button',
 							class: 'cbi-button rq-btn-sm ' + (crypto.clk_mhz === mhz ? 'cbi-button-apply' : 'cbi-button-neutral'),
-							disabled: hw.pe_owned ? 'disabled' : null,
+							disabled: (!canWrite || hw.pe_owned) ? 'disabled' : null,
 							click: function() {
 								runCrypto('clock ' + mhz, _('Scaled crypto clock to %d MHz (10x NIST KAT verified).').format(mhz));
 							}
@@ -260,7 +263,7 @@ function renderLiveVpn(container, data) {
 						return E('button', {
 							type: 'button',
 							class: 'cbi-button rq-btn-sm ' + (hw.mode === m.id ? 'cbi-button-positive' : 'cbi-button-neutral'),
-							disabled: hw.pe_owned ? 'disabled' : null,
+							disabled: (!canWrite || hw.pe_owned) ? 'disabled' : null,
 							click: function() {
 								runCrypto('mode ' + m.id, _('Switched crypto scheduling mode to %s.').format(m.label));
 							}
@@ -269,7 +272,7 @@ function renderLiveVpn(container, data) {
 						E('button', {
 							type: 'button',
 							class: 'cbi-button cbi-button-action rq-btn-sm',
-							disabled: hw.pe_owned ? 'disabled' : null,
+							disabled: (!canWrite || hw.pe_owned) ? 'disabled' : null,
 							click: function() {
 								runCrypto('kat', _('On-chip crypto NIST CBC/GCM KAT passed.'));
 							}
@@ -277,7 +280,7 @@ function renderLiveVpn(container, data) {
 						E('button', {
 							type: 'button',
 							class: 'cbi-button cbi-button-action rq-btn-sm',
-							disabled: hw.pe_owned ? 'disabled' : null,
+							disabled: (!canWrite || hw.pe_owned) ? 'disabled' : null,
 							click: function() {
 								runCrypto('bench', _('Completed 1K–64K AES-128-GCM benchmark & TLS 1.3 16385B verification.'));
 							}

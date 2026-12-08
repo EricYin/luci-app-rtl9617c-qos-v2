@@ -38,6 +38,7 @@ return view.extend({
 		}
 
 		var lastRefresh = null;
+		var canWrite = L.hasViewPermission();
 
 		function renderLive(data) {
 			var dpi = data.dpi || {};
@@ -132,7 +133,7 @@ return view.extend({
 				]));
 			}
 
-			strictSel = E('select', { class: 'rq-sel', title: _('Strict Priority Top Bands') }, [
+			strictSel = E('select', { class: 'rq-sel', disabled: !canWrite ? 'disabled' : null, title: _('Strict Priority Top Bands') }, [
 				E('option', { value: '-1', selected: 'selected' }, _('Preset Default SP')),
 				E('option', { value: '0' }, _('0 SP (All WRR)')),
 				E('option', { value: '1' }, _('1 SP (Q7)')),
@@ -157,6 +158,7 @@ return view.extend({
 					return E('button', {
 						type: 'button',
 						class: 'btn cbi-button rq-btn-sm' + (curPreset === p.id ? ' cbi-button-apply' : ''),
+						disabled: !canWrite ? 'disabled' : null,
 						click: function() { applyQueuePreset(p.id, lastRefresh); }
 					}, [p.label]);
 				})).concat([
@@ -254,6 +256,7 @@ return view.extend({
 							E('button', {
 								type: 'button',
 								class: 'btn cbi-button rq-preset-action ' + (sc.id === 'clear' ? 'cbi-button-remove' : 'cbi-button-apply'),
+								disabled: !canWrite ? 'disabled' : null,
 								click: function() { applyScenario(sc.id, sc.title, lastRefresh); }
 							}, [sc.id === 'clear' ? _('Reset Now') : _('Apply Scenario')])
 						])
@@ -285,13 +288,21 @@ return view.extend({
 				extraControls: [
 					function(refreshFn) {
 						lastRefresh = refreshFn;
+						if (!canWrite)
+							return null;
 						return E('button', {
 							type: 'button',
 							class: 'btn cbi-button',
 							click: function() {
-								qos.callResetCounters().then(function() {
+								qos.callResetCounters().then(function(res) {
+									if (res && res.ok === false) {
+										ui.addNotification(null, E('p', {}, [_('Failed: %s').format(res.error || _('Unknown error'))]), 'warning');
+										return;
+									}
 									ui.addNotification(null, E('p', {}, [_('DPI & nftables hit counters reset.')]), 'info');
 									refreshFn();
+								}).catch(function(err) {
+									ui.addNotification(null, E('p', {}, [_('Failed: %s').format(err && err.message ? err.message : String(err))]), 'error');
 								});
 							}
 						}, [_('Reset Counters')]);

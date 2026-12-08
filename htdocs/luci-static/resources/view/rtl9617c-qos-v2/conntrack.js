@@ -90,9 +90,15 @@ return view.extend({
 							click: function() {
 								var v = qos.validUnicastMac(inpMac.value);
 								if (v !== true) { ui.addNotification(null, E('p', {}, [v]), 'warning'); return; }
-								qos.callQuickHostLimit(inpMac.value.trim(), inpName.value.trim(), 0, 0, true).then(function() {
+								qos.callQuickHostLimit(inpMac.value.trim(), inpName.value.trim(), 0, 0, true).then(function(res) {
 									ui.hideModal();
-									ui.addNotification(null, E('p', {}, [_('Removed hardware MAC rate limit for %s.').format(inpMac.value.trim())]), 'info');
+									if (res && res.ok === false)
+										ui.addNotification(null, E('p', {}, [_('Failed: %s').format(res.error || '')]), 'warning');
+									else
+										ui.addNotification(null, E('p', {}, [_('Removed hardware MAC rate limit for %s.').format(inpMac.value.trim())]), 'info');
+								}).catch(function(err) {
+									ui.hideModal();
+									ui.addNotification(null, E('p', {}, [_('Failed: %s').format(err && err.message ? err.message : String(err))]), 'error');
 								});
 							}
 						}, [_('Remove Limit')]),
@@ -110,6 +116,9 @@ return view.extend({
 											ui.addNotification(null, E('p', {}, [_('Hardware MAC limit applied to %s.').format(inpMac.value.trim())]), 'info');
 										else
 											ui.addNotification(null, E('p', {}, [_('Failed: %s').format(res ? res.error : '')]), 'warning');
+									}).catch(function(err) {
+										ui.hideModal();
+										ui.addNotification(null, E('p', {}, [_('Failed: %s').format(err && err.message ? err.message : String(err))]), 'error');
 									});
 							}
 						}, [_('Apply Hardware Limit')])
@@ -233,6 +242,7 @@ return view.extend({
 
 			summaryBadge.textContent = _('%d / %d flows').format(filtered.length, (data.flows || []).length);
 
+			var canWrite = L.hasViewPermission();
 			var rows = filtered.slice(0, 160).map(function(item) {
 				var f = item.flow;
 				var cli = item.cli;
@@ -269,14 +279,14 @@ return view.extend({
 						])
 					]),
 					E('td', {}, [
-						E('div', { class: 'rq-inline-acts' }, [
+						canWrite ? E('div', { class: 'rq-inline-acts' }, [
 							dpiAvail ? E('button', { type: 'button', class: 'rq-btn-xs' + (f.manual && f.cos === 6 ? ' is-on' : ''), title: _('Pin to Q6 (Game/Low-Latency)'), click: function() { doReclassify(f, '6'); } }, ['Q6']) : null,
 							dpiAvail ? E('button', { type: 'button', class: 'rq-btn-xs' + (f.manual && f.cos === 2 ? ' is-on' : ''), title: _('Pin to Q2 (Default)'), click: function() { doReclassify(f, '2'); } }, ['Q2']) : null,
 							dpiAvail ? E('button', { type: 'button', class: 'rq-btn-xs' + (f.manual && f.cos === 0 ? ' is-on' : ''), title: _('Demote to Q0 (Bulk/P2P)'), click: function() { doReclassify(f, '0'); } }, ['Q0']) : null,
 							(dpiAvail && f.manual) ? E('button', { type: 'button', class: 'rq-btn-xs', title: _('Clear manual pin'), click: function() { doReclassify(f, 'clear'); } }, ['↺']) : null,
 							E('button', { type: 'button', class: 'rq-btn-xs', title: _('One-Click Console Game UDP Boost (!=80,443 → Q6)'), click: function() { doConsoleBoost(cli); } }, [_('Game')]),
 							cli.mac ? E('button', { type: 'button', class: 'rq-btn-xs', title: _('Hardware MAC Rate Limit (Host Policing)'), click: function() { openHostLimitModal(cli); } }, [_('Limit')]) : null
-						])
+						]) : '—'
 					])
 				]);
 			});

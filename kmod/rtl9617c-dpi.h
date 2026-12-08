@@ -27,16 +27,25 @@ struct nf_conn;
 #define DPI_MARK_COS_MASK	0x07000000U
 /*
  * Persistent block state encoded strictly inside upper byte [31:24]:
- * DPI_MARK_DONE=0, DPI_MARK_COS_VALID=0, COS_BITS=7 (0x07000000).
- * Disjoint from all valid CoS marks (which require DPI_MARK_COS_VALID=1)
- * and leaves lower 24 bits untouched for OpenClash/mwan3/fw4.
+ * DPI_MARK_DONE=0, DPI_MARK_COS_VALID=0, COS_BITS=epoch (1..7).
+ * Disjoint from all valid CoS marks (which require DPI_MARK_COS_VALID=1),
+ * unclassified marks (COS_BITS=0), and lower 24 bits (OpenClash/mwan3/fw4).
+ * Cycling epoch 1..7 when any block rule is removed prevents evicted flows
+ * from being permanently blackholed after selective unblocking.
  */
 #define DPI_MARK_BLOCKED_MASK	(DPI_MARK_DONE | DPI_MARK_COS_VALID | DPI_MARK_COS_MASK)
-#define DPI_MARK_BLOCKED_VAL	DPI_MARK_COS_MASK
+#define DPI_MARK_BLOCKED_VAL(ep) (((u32)((ep) & 0x7U)) << DPI_MARK_COS_SHIFT)
+
+static inline u8 dpi_ct_blocked_epoch(u32 mark)
+{
+	if ((mark & (DPI_MARK_DONE | DPI_MARK_COS_VALID)) != 0)
+		return 0;
+	return (u8)((mark & DPI_MARK_COS_MASK) >> DPI_MARK_COS_SHIFT);
+}
 
 static inline bool dpi_ct_is_blocked_mark(u32 mark)
 {
-	return (mark & DPI_MARK_BLOCKED_MASK) == DPI_MARK_BLOCKED_VAL;
+	return dpi_ct_blocked_epoch(mark) != 0;
 }
 
 enum dpi_source_kind {
@@ -189,6 +198,12 @@ struct dpi_exempt_rule {
 	} addr;
 };
 
+struct dpi_staged_app_meta {
+	u8 seen;
+	u8 source;
+	char app_name[DPI_APP_NAME_LEN];
+};
+
 struct dpi_ruleset {
 	struct rcu_head rcu;
 	u32 gen;
@@ -202,6 +217,8 @@ struct dpi_ruleset {
 	u32 block_grp_mask;
 	u32 n_blocked_doms;
 	u32 n_blocked_sigs;
+	u32 staged_app_mark;
+	struct dpi_staged_app_meta *staged_apps;
 };
 
 struct dpi_tuple_key {
@@ -305,6 +322,7 @@ extern u32 dpi_app_count;
 extern spinlock_t dpi_flow_lock;
 extern struct hlist_head dpi_flow_ht[DPI_FLOW_HASH_BUCKETS];
 extern u32 dpi_flow_count;
+extern u8 dpi_block_epoch;
 
 extern spinlock_t dpi_audit_lock;
 extern struct dpi_audit_event *dpi_audit_ring;
@@ -313,15 +331,17 @@ extern u32 dpi_audit_count;
 
 /* dpi_main.c helpers */
 const char *dpi_source_name(u8 src);
-u16 dpi_find_or_add_app(const char *app_id, const char *app_name, u8 cos,
-			u8 src, u8 audit_grp);
-void dpi_commit_app_metadata(const struct dpi_ruleset *rs);
+u16 dpi_stage_app(struct dpi_ruleset *rs, const char *app_id,
+		  const char *app_name, u8 cos, u8 src, u8 audit_grp);
+void dpi_rollback_staged_apps(u32 mark);
+void dpi_commit_app_metadata(struct dpi_ruleset *rs);
 void dpi_record_app_hit(u16 app_slot, u64 bytes);
 void dpi_record_block(u16 app_slot, u8 audit_grp, u64 bytes, bool new_flow);
 void dpi_reset_block_stats(void);
 void dpi_reset_stats_all(void);
 void dpi_clear_all_flows(void);
-void dpi_rebind_flows_ruleset(const struct dpi_ruleset *rs);
+void dpi_rebind_flows_ruleset(const struct dpi_ruleset *old_rs,
+			      const struct dpi_ruleset *new_rs);
 void dpi_clear_audit_ring(void);
 void dpi_audit_emit(const struct dpi_tuple_key *key, const u8 *lan_mac,
 		    bool has_mac, u8 cos, u8 source, u8 audit_grp,
@@ -333,10 +353,15 @@ void dpi_ct_mark_update(struct nf_conn *ct, u32 set_bits, u32 clear_bits);
 
 /* dpi_parse.c helpers */
 u32 dpi_domain_hash(const char *s, size_t len);
+bool dpi_dom_rule_is_blocked(const struct dpi_ruleset *rs,
+			     const struct dpi_dom_rule *r);
 const struct dpi_dom_rule *dpi_lookup_domain_suffix(const struct dpi_ruleset *rs,
 						    const char *host, size_t len);
 bool dpi_is_exempt_rcu(const struct dpi_ruleset *rs, const struct dpi_tuple_key *key);
 size_t dpi_extract_dns_qname(const u8 *data, size_t len, char *out, size_t out_cap);
+void dpi_inspect_port_bsig(const struct dpi_ruleset *rs,
+			   u8 proto, u16 sport, u16 dport,
+			   struct dpi_match_result *res);
 void dpi_inspect_payload(const struct dpi_ruleset *rs,
 			 u8 proto, u16 sport, u16 dport,
 			 const u8 *payload, size_t len,

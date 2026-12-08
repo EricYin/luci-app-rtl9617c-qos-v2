@@ -946,14 +946,15 @@ if (mode == 'apply') {
 	rc += apply_fw4_dpi_gate(want_gate);
 } else if (mode == 'dpi-only' || mode == 'audit-only' || mode == 'applimit-only') {
 	ensure_conntrack_acct();
-	rc += apply_dpi(cfg.enabled, cfg.dpi_sec, cfg.global_sec, cfg.audit_sec, cfg.app_rules, cfg.consoles, null, cfg.app_limits, mode == 'applimit-only');
-	let want_gate = dpi_kmod_present() &&
-			((cfg.enabled && qos.is_truthy((cfg.dpi_sec || {}).enabled ?? '1') &&
-			  qos.is_truthy((cfg.dpi_sec || {}).delay_offload ?? '1')) ||
-			 qos.is_truthy((cfg.audit_sec || {}).enabled ?? '1') ||
-			 has_enabled_app_limits(cfg.enabled, cfg.app_limits));
-	ensure_fw4_include(want_gate);
-	apply_fw4_dpi_gate(want_gate);
+	let dpi_ok = dpi_kmod_present();
+	let audit_en = qos.is_truthy((cfg.audit_sec || {}).enabled ?? '1');
+	let has_lim = has_enabled_app_limits(cfg.enabled, cfg.app_limits);
+	let need_cat = (dpi_ok && (audit_en || has_lim || (cfg.enabled && qos.is_truthy(cfg.dpi_sec.enabled ?? '1')))) ||
+		       (cfg.enabled && length(cfg.app_rules) > 0);
+	let shared_catalog = need_cat ? qos.load_app_catalog() : null;
+	rc += apply_dpi(cfg.enabled, cfg.dpi_sec, cfg.global_sec, cfg.audit_sec, cfg.app_rules, cfg.consoles, shared_catalog, cfg.app_limits, mode == 'applimit-only');
+	/* Refresh nftables rules too so wait_for_sni transitions update DPI_MARK_DONE on classify/console_game rules */
+	rc += apply_nftables(cfg.enabled, cfg.classifies, cfg.global_sec, cfg.app_rules, cfg.dpi_sec, cfg.audit_sec, cfg.consoles, shared_catalog, cfg.app_limits);
 } else if (mode == 'ports-only') {
 	rc += apply_ports(cfg.enabled, cfg.ports, null);
 } else if (mode == 'hostpol-only') {

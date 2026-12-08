@@ -24,6 +24,7 @@ void dpi_ruleset_free(struct dpi_ruleset *rs)
 	kvfree(rs->doms);
 	kvfree(rs->sigs);
 	kvfree(rs->exempts);
+	kvfree(rs->staged_apps);
 	kfree(rs);
 }
 
@@ -45,10 +46,12 @@ static struct dpi_ruleset *dpi_ruleset_alloc(void)
 	rs->doms = kvcalloc(DPI_MAX_DOM_RULES, sizeof(*rs->doms), GFP_KERNEL);
 	rs->sigs = kvcalloc(DPI_MAX_SIG_RULES, sizeof(*rs->sigs), GFP_KERNEL);
 	rs->exempts = kvcalloc(DPI_MAX_EXEMPT, sizeof(*rs->exempts), GFP_KERNEL);
-	if (!rs->doms || !rs->sigs || !rs->exempts) {
+	rs->staged_apps = kvcalloc(DPI_MAX_APPS, sizeof(*rs->staged_apps), GFP_KERNEL);
+	if (!rs->doms || !rs->sigs || !rs->exempts || !rs->staged_apps) {
 		dpi_ruleset_free(rs);
 		return NULL;
 	}
+	rs->staged_app_mark = READ_ONCE(dpi_app_count);
 	for (i = 0; i < DPI_DOM_HASH_BUCKETS; i++)
 		INIT_HLIST_HEAD(&rs->dom_ht[i]);
 	return rs;
@@ -406,6 +409,7 @@ static int rules_handle_line(char *line)
 
 	if (strcmp(cmd, "begin") == 0) {
 		if (staged_rs) {
+			dpi_rollback_staged_apps(staged_rs->staged_app_mark);
 			dpi_ruleset_free(staged_rs);
 			staged_rs = NULL;
 		}
@@ -415,6 +419,7 @@ static int rules_handle_line(char *line)
 
 	if (strcmp(cmd, "abort") == 0) {
 		if (staged_rs) {
+			dpi_rollback_staged_apps(staged_rs->staged_app_mark);
 			dpi_ruleset_free(staged_rs);
 			staged_rs = NULL;
 		}
@@ -436,7 +441,7 @@ static int rules_handle_line(char *line)
 		rcu_assign_pointer(dpi_active_rs, new_rs);
 		staged_rs = NULL;
 		dpi_commit_app_metadata(new_rs);
-		dpi_rebind_flows_ruleset(new_rs);
+		dpi_rebind_flows_ruleset(old, new_rs);
 		if (old)
 			call_rcu(&old->rcu, dpi_ruleset_free_rcu);
 		return 0;
@@ -483,7 +488,7 @@ static int rules_handle_line(char *line)
 		dlen = strlen(dom);
 		if (dlen < 3 || dlen >= DPI_HOST_LEN)
 			return 0;
-		slot = dpi_find_or_add_app(aid, aname, (u8)cos, DPI_SRC_TLS_SNI, (u8)grp);
+		slot = dpi_stage_app(staged_rs, aid, aname, (u8)cos, DPI_SRC_TLS_SNI, (u8)grp);
 		r = &staged_rs->doms[staged_rs->n_doms];
 		for (i = 0; i < dlen; i++) {
 			char c = dom[i];
@@ -562,9 +567,9 @@ static int rules_handle_line(char *line)
 		sr->max_len = (u16)maxl;
 		sr->n_bytes = (u8)nb;
 		sr->lit_len = (u8)nl;
-		sr->app_slot = dpi_find_or_add_app(f[1], f[2], (u8)cos,
-						   (nb || nl) ? DPI_SRC_OAF_BYTES : DPI_SRC_PORT_SIG,
-						   (u8)grp);
+		sr->app_slot = dpi_stage_app(staged_rs, f[1], f[2], (u8)cos,
+					     (nb || nl) ? DPI_SRC_OAF_BYTES : DPI_SRC_PORT_SIG,
+					     (u8)grp);
 		staged_rs->n_sigs++;
 		if (is_blk)
 			staged_rs->n_blocked_sigs++;
@@ -758,13 +763,48 @@ static ssize_t reclassify_write(struct file *file, const char __user *ubuf,
 		 * dpi_flow_lock so a concurrent ruleset commit cannot race DPI_MARK_DONE.
 		 */
 		spin_lock_bh(&dpi_flow_lock);
-		fe = is_clear ? dpi_flow_lookup_locked(&okey, khash) :
-				dpi_flow_upsert_locked(&okey, khash);
-		if (!is_clear && !fe) {
-			oom_err = true;
-		} else if (fe) {
-			is_blocked = !!(fe->flags & DPI_FFLAG_BLOCKED);
-			if (is_clear) {
+		{
+			u32 cur_mark = 0;
+			bool ct_blocked = false;
+#ifdef CONFIG_NF_CONNTRACK_MARK
+			cur_mark = READ_ONCE(ct->mark);
+			ct_blocked = (dpi_ct_blocked_epoch(cur_mark) == READ_ONCE(dpi_block_epoch)) &&
+				     dpi_ct_is_blocked_mark(cur_mark);
+#endif
+			fe = dpi_flow_lookup_locked(&okey, khash);
+			is_blocked = (fe && (fe->flags & DPI_FFLAG_BLOCKED)) || ct_blocked;
+
+			if (!is_clear && is_blocked) {
+				/* Never allow reclassify to overwrite or unblock a blocked flow */
+			} else if (!is_clear) {
+				if (!fe)
+					fe = dpi_flow_upsert_locked(&okey, khash);
+				if (!fe) {
+					oom_err = true;
+				} else {
+					bool l7_done = !!(fe->flags & (DPI_FFLAG_DONE | DPI_FFLAG_L7_SEEN)) ||
+						       fe->host[0] != '\0';
+					u32 set_bits = DPI_MARK_MANUAL | DPI_MARK_COS_VALID |
+						       ((cos & 0x7U) << DPI_MARK_COS_SHIFT);
+					u32 clr_bits = DPI_MARK_COS_MASK | DPI_MARK_BT;
+
+					fe->cos = (u8)cos;
+					fe->manual_cos = (u8)cos;
+					fe->source = DPI_SRC_MANUAL;
+					fe->flags |= DPI_FFLAG_MANUAL | DPI_FFLAG_COS_VALID;
+					fe->flags &= ~DPI_FFLAG_BT;
+					if (l7_done) {
+						fe->flags |= DPI_FFLAG_DONE | DPI_FFLAG_L7_SEEN;
+						set_bits |= DPI_MARK_DONE;
+					} else {
+						/* Pre-handshake pin: defer DPI_MARK_DONE until L7 check */
+						fe->flags &= ~DPI_FFLAG_DONE;
+						clr_bits |= DPI_MARK_DONE;
+					}
+					fe->last_jiffies = jiffies;
+					dpi_ct_mark_update(ct, set_bits, clr_bits);
+				}
+			} else if (fe) {
 				fe->flags &= ~(DPI_FFLAG_MANUAL | DPI_FFLAG_COS_VALID);
 				fe->manual_cos = DPI_COS_AUDIT;
 				if (!is_blocked) {
@@ -773,9 +813,10 @@ static ssize_t reclassify_write(struct file *file, const char __user *ubuf,
 				}
 				fe->last_jiffies = jiffies;
 				if (is_blocked) {
-					dpi_ct_mark_update(ct, 0,
-							   DPI_MARK_DONE | DPI_MARK_MANUAL |
-							   DPI_MARK_COS_VALID | DPI_MARK_COS_MASK);
+					/* Preserve persistent DPI_MARK_BLOCKED_VAL while stripping MANUAL */
+					dpi_ct_mark_update(ct,
+							   DPI_MARK_BLOCKED_VAL(READ_ONCE(dpi_block_epoch)),
+							   DPI_MARK_BLOCKED_MASK | DPI_MARK_MANUAL);
 				} else {
 					u32 set_b = (fe->flags & DPI_FFLAG_L7_SEEN) ? DPI_MARK_DONE : 0;
 
@@ -783,33 +824,14 @@ static ssize_t reclassify_write(struct file *file, const char __user *ubuf,
 							   DPI_MARK_MANUAL | DPI_MARK_COS_VALID |
 							   DPI_MARK_COS_MASK);
 				}
-			} else if (!is_blocked) {
-				bool l7_done = !!(fe->flags & (DPI_FFLAG_DONE | DPI_FFLAG_L7_SEEN)) ||
-					       fe->host[0] != '\0';
-				u32 set_bits = DPI_MARK_MANUAL | DPI_MARK_COS_VALID |
-					       ((cos & 0x7U) << DPI_MARK_COS_SHIFT);
-				u32 clr_bits = DPI_MARK_COS_MASK | DPI_MARK_BT;
-
-				fe->cos = (u8)cos;
-				fe->manual_cos = (u8)cos;
-				fe->source = DPI_SRC_MANUAL;
-				fe->flags |= DPI_FFLAG_MANUAL | DPI_FFLAG_COS_VALID;
-				fe->flags &= ~DPI_FFLAG_BT;
-				if (l7_done) {
-					fe->flags |= DPI_FFLAG_DONE | DPI_FFLAG_L7_SEEN;
-					set_bits |= DPI_MARK_DONE;
-				} else {
-					/* Pre-handshake pin: defer DPI_MARK_DONE until L7 check */
-					fe->flags &= ~DPI_FFLAG_DONE;
-					clr_bits |= DPI_MARK_DONE;
-				}
-				fe->last_jiffies = jiffies;
-				dpi_ct_mark_update(ct, set_bits, clr_bits);
+			} else if (is_blocked) {
+				/* Evicted blocked flow: strip MANUAL only, keep DPI_MARK_BLOCKED_VAL */
+				dpi_ct_mark_update(ct, 0, DPI_MARK_MANUAL);
+			} else {
+				/* is_clear && !fe && !is_blocked: clear manual override mark bits on ct */
+				dpi_ct_mark_update(ct, 0,
+						   DPI_MARK_MANUAL | DPI_MARK_COS_VALID | DPI_MARK_COS_MASK);
 			}
-		} else {
-			/* is_clear && !fe: clear manual override mark bits on ct */
-			dpi_ct_mark_update(ct, 0,
-					   DPI_MARK_MANUAL | DPI_MARK_COS_VALID | DPI_MARK_COS_MASK);
 		}
 		spin_unlock_bh(&dpi_flow_lock);
 
@@ -1019,6 +1041,7 @@ void dpi_proc_exit(void)
 
 	mutex_lock(&dpi_rules_lock);
 	if (staged_rs) {
+		dpi_rollback_staged_apps(staged_rs->staged_app_mark);
 		dpi_ruleset_free(staged_rs);
 		staged_rs = NULL;
 	}

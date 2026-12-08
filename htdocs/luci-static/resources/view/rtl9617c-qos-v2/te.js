@@ -10,16 +10,22 @@
 var callPieCmd = rpc.declare({
 	object: 'luci.rtl9617c-qos-v2',
 	method: 'pie_cmd',
-	params: [ 'cmd' ]
+	params: [ 'cmd' ],
+	expect: { '': {} },
+	reject: true
 });
 
 var callPfcCmd = rpc.declare({
 	object: 'luci.rtl9617c-qos-v2',
 	method: 'pfc_cmd',
-	params: [ 'mode' ]
+	params: [ 'mode' ],
+	expect: { '': {} },
+	reject: true
 });
 
 function renderLiveTe(container, data) {
+	var canWrite = L.hasViewPermission();
+	var roDis = !canWrite ? 'disabled' : null;
 	var tf = (data && data.te_flow) || {};
 	var fe = (data && data.fe_summary) || {};
 	var hp = (data && data.hostpol) || {};
@@ -150,10 +156,10 @@ function renderLiveTe(container, data) {
 							: (pfc.unsupported ? _('No XGE6 port on this board (2.5G uses GE Port 4)') : _('Awaiting updated kernel'))
 					]),
 					pfc.available ? E('div', { style: 'display:flex;flex-wrap:wrap;gap:6px;margin-top:8px' }, [
-						E('button', { type: 'button', class: 'cbi-button rq-btn-sm ' + (pfc.qbb_tx && pfc.qbb_rx ? 'cbi-button-apply' : 'cbi-button-neutral'), click: function() { runPfc('on'); } }, _('PFC On (TX+RX)')),
-						E('button', { type: 'button', class: 'cbi-button rq-btn-sm cbi-button-neutral', click: function() { runPfc('tx'); } }, _('TX Only')),
-						E('button', { type: 'button', class: 'cbi-button rq-btn-sm cbi-button-neutral', click: function() { runPfc('rx'); } }, _('RX Only')),
-						E('button', { type: 'button', class: 'cbi-button rq-btn-sm cbi-button-remove', click: function() { runPfc('off'); } }, _('PFC Off'))
+						E('button', { type: 'button', class: 'cbi-button rq-btn-sm ' + (pfc.qbb_tx && pfc.qbb_rx ? 'cbi-button-apply' : 'cbi-button-neutral'), disabled: roDis, click: function() { runPfc('on'); } }, _('PFC On (TX+RX)')),
+						E('button', { type: 'button', class: 'cbi-button rq-btn-sm cbi-button-neutral', disabled: roDis, click: function() { runPfc('tx'); } }, _('TX Only')),
+						E('button', { type: 'button', class: 'cbi-button rq-btn-sm cbi-button-neutral', disabled: roDis, click: function() { runPfc('rx'); } }, _('RX Only')),
+						E('button', { type: 'button', class: 'cbi-button rq-btn-sm cbi-button-remove', disabled: roDis, click: function() { runPfc('off'); } }, _('PFC Off'))
 					]) : E('span')
 				])
 		]),
@@ -164,6 +170,7 @@ function renderLiveTe(container, data) {
 					E('button', {
 						type: 'button',
 						class: 'cbi-button rq-btn-sm ' + (pie.cm_selection ? 'cbi-button-remove' : 'cbi-button-positive'),
+						disabled: roDis,
 						click: function() {
 							runPie(pie.cm_selection ? 'enable 0' : 'enable 1',
 								pie.cm_selection ? _('Disabled L3TE Hardware PIE AQM.') : _('Enabled L3TE Hardware PIE AQM (switched from WRED).'));
@@ -172,21 +179,25 @@ function renderLiveTe(container, data) {
 					E('button', {
 						type: 'button',
 						class: 'cbi-button cbi-button-action rq-btn-sm',
+						disabled: roDis,
 						click: function() { runPie('target all all 15000 5000 150000 100000', _('Applied 15 ms PIE target latency across all 16 VoQs.')); }
 					}, _('Preset: 15ms Target')),
 					E('button', {
 						type: 'button',
 						class: 'cbi-button cbi-button-action rq-btn-sm',
+						disabled: roDis,
 						click: function() { runPie('target all all 5000 2000 50000 50000', _('Applied 5 ms low-latency PIE target across all 16 VoQs.')); }
 					}, _('Preset: 5ms Esports')),
 					E('button', {
 						type: 'button',
 						class: 'cbi-button cbi-button-neutral rq-btn-sm',
+						disabled: roDis,
 						click: function() { runPie('rate all 1000 2500', _('Configured PIE service/peak rate (1000 / 2500 Mbps).')); }
 					}, _('Rate: 1G / 2.5G')),
 					E('button', {
 						type: 'button',
 						class: 'cbi-button cbi-button-neutral rq-btn-sm',
+						disabled: roDis,
 						click: function() { runPie('reset', _('Reset L3TE PIE hardware defaults.')); }
 					}, _('Reset Defaults'))
 				]),
