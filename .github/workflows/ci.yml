@@ -39,12 +39,15 @@ jobs:
           "$tmpdir/build/ucode" -L "$tmpdir/build/*.so" -L "$PWD/root/usr/share/ucode/*.uc" tests/test_qos_v2.uc
           mkdir -p "$tmpdir/stubs"
           printf 'export function cursor() { return null; }\n' > "$tmpdir/stubs/uci.uc"
+          for mod in root/usr/share/ucode/rtl9617c/*.uc; do
+            "$tmpdir/build/ucode" -L "$tmpdir/build/*.so" -L "$tmpdir/stubs/*.uc" -L "$PWD/root/usr/share/ucode/*.uc" -cmodule -o "$tmpdir/uc.out" "$mod"
+          done
           for uc in \
             root/usr/libexec/rtl9617c-audit-logger \
             root/usr/libexec/rtl9617c-qos-v2-apply \
             root/usr/libexec/rtl9617c-qos-v2-autorate \
             root/usr/share/rpcd/ucode/luci.rtl9617c-qos-v2; do
-            "$tmpdir/build/ucode" -L "$tmpdir/build/*.so" -L "$tmpdir/stubs/*.uc" -L "$PWD/root/usr/share/ucode/*.uc" -c "$uc"
+            "$tmpdir/build/ucode" -L "$tmpdir/build/*.so" -L "$tmpdir/stubs/*.uc" -L "$PWD/root/usr/share/ucode/*.uc" -c -o "$tmpdir/uc.out" "$uc"
           done
 
       - name: Validate shell scripts, JS views, JSON, PO parity, and CSS
