@@ -64,7 +64,7 @@ function ensureCss() {
 	document.head.appendChild(E('link', {
 		id: id,
 		rel: 'stylesheet',
-		href: L.resource('rtl9617c-qos-v2/common.css') + '?v=20261206a'
+		href: L.resource('rtl9617c-qos-v2/common.css') + '?v=20261208a'
 	}));
 }
 

@@ -79,14 +79,19 @@ static const struct dpi_dom_rule *dpi_lookup_domain_exact(const struct dpi_rules
 {
 	u32 h = dpi_domain_hash(host, len);
 	u32 bkt = h & (DPI_DOM_HASH_BUCKETS - 1);
-	const struct dpi_dom_rule *r;
+	const struct dpi_dom_rule *r, *best = NULL;
 
+	/* Prefer blocked exact rule over non-blocked regardless of insertion order */
 	hlist_for_each_entry(r, &rs->dom_ht[bkt], hnode) {
 		if (r->hash == h && r->dom_len == len &&
-		    memcmp(r->domain, host, len) == 0)
-			return r;
+		    memcmp(r->domain, host, len) == 0) {
+			if (r->blocked)
+				return r;
+			if (!best)
+				best = r;
+		}
 	}
-	return NULL;
+	return best;
 }
 
 /* Match exact host and parent suffixes (e.g. a.b.douyinvod.com -> douyinvod.com).

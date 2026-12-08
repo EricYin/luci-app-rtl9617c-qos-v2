@@ -256,12 +256,29 @@ function apply_audit_hw(pol2_en, audit_plan) {
 	return { errors, labels_changed };
 }
 
+function dpi_kmod_present() {
+	return !!(access(qos.dpi_proc_file('config'), 'w') && access(qos.dpi_proc_file('rules'), 'w'));
+}
+
 function apply_dpi(enabled, dpi_sec, global_sec, audit_sec, app_sections, console_sections, catalog, app_limits, force_flush) {
 	dpi_sec = dpi_sec || {};
 	global_sec = global_sec || {};
 	audit_sec = audit_sec || {};
 	let cfg_path = qos.dpi_proc_file('config');
 	let rules_path = qos.dpi_proc_file('rules');
+	let dry_run = !!getenv('RTL9617C_DRY_RUN');
+
+	/*
+	 * Pure hardware QoS mode (kmod-rtl9617c-dpi not installed/loaded):
+	 * Skip loading the 302-app catalog and OAF signatures, keep L3TE POL2
+	 * cleanly disabled (without kmod-rtl9617c-dpi, rtl_fe_audit_bind() can
+	 * only classify flows into #31 other), and avoid spamming syslog.
+	 */
+	if (!dry_run && !dpi_kmod_present()) {
+		let hw_off = apply_audit_hw(false, null);
+		return hw_off.errors;
+	}
+
 	let dpi_en = enabled && qos.is_truthy(dpi_sec.enabled ?? '1');
 	let audit_en = qos.is_truthy(audit_sec.enabled ?? '1');
 	let audit_dns = qos.is_truthy(audit_sec.dns_audit ?? '0') ? 1 : 0;
@@ -752,9 +769,10 @@ function apply_nftables(enabled, classify_sections, global_sec, app_sections, dp
 	}
 	apply_dnsmasq_nftset(gen.dnsmasq_conf);
 
-	let want_gate = (enabled && qos.is_truthy((dpi_sec || {}).enabled ?? '1') &&
-			 qos.is_truthy((dpi_sec || {}).delay_offload ?? '1')) ||
-			audit_en || has_lim;
+	let want_gate = dpi_kmod_present() &&
+			((enabled && qos.is_truthy((dpi_sec || {}).enabled ?? '1') &&
+			  qos.is_truthy((dpi_sec || {}).delay_offload ?? '1')) ||
+			 audit_en || has_lim);
 	ensure_fw4_include(want_gate);
 	apply_fw4_dpi_gate(want_gate);
 	return 0;
@@ -902,10 +920,12 @@ let rc = 0;
 
 if (mode == 'apply') {
 	ensure_conntrack_acct();
+	let dpi_ok = dpi_kmod_present();
 	let audit_en = qos.is_truthy((cfg.audit_sec || {}).enabled ?? '1');
 	let has_lim = has_enabled_app_limits(cfg.enabled, cfg.app_limits);
-	let shared_catalog = (audit_en || has_lim || (cfg.enabled && (qos.is_truthy(cfg.dpi_sec.enabled ?? '1') || length(cfg.app_rules) > 0)))
-		? qos.load_app_catalog() : null;
+	let need_cat = (dpi_ok && (audit_en || has_lim || (cfg.enabled && qos.is_truthy(cfg.dpi_sec.enabled ?? '1')))) ||
+		       (cfg.enabled && length(cfg.app_rules) > 0);
+	let shared_catalog = need_cat ? qos.load_app_catalog() : null;
 	rc += apply_dpi(cfg.enabled, cfg.dpi_sec, cfg.global_sec, cfg.audit_sec, cfg.app_rules, cfg.consoles, shared_catalog, cfg.app_limits, false);
 	rc += apply_hostpol(cfg.enabled, cfg.hosts);
 	rc += apply_dos(cfg.enabled, cfg.global_sec);
@@ -918,18 +938,20 @@ if (mode == 'apply') {
 } else if (mode == 'nft-only') {
 	rc += apply_nftables(cfg.enabled, cfg.classifies, cfg.global_sec, cfg.app_rules, cfg.dpi_sec, cfg.audit_sec, cfg.consoles, null, cfg.app_limits);
 } else if (mode == 'gate-only') {
-	let want_gate = (cfg.enabled && qos.is_truthy((cfg.dpi_sec || {}).enabled ?? '1') &&
-			 qos.is_truthy((cfg.dpi_sec || {}).delay_offload ?? '1')) ||
-			qos.is_truthy((cfg.audit_sec || {}).enabled ?? '1') ||
-			has_enabled_app_limits(cfg.enabled, cfg.app_limits);
+	let want_gate = dpi_kmod_present() &&
+			((cfg.enabled && qos.is_truthy((cfg.dpi_sec || {}).enabled ?? '1') &&
+			  qos.is_truthy((cfg.dpi_sec || {}).delay_offload ?? '1')) ||
+			 qos.is_truthy((cfg.audit_sec || {}).enabled ?? '1') ||
+			 has_enabled_app_limits(cfg.enabled, cfg.app_limits));
 	rc += apply_fw4_dpi_gate(want_gate);
 } else if (mode == 'dpi-only' || mode == 'audit-only' || mode == 'applimit-only') {
 	ensure_conntrack_acct();
 	rc += apply_dpi(cfg.enabled, cfg.dpi_sec, cfg.global_sec, cfg.audit_sec, cfg.app_rules, cfg.consoles, null, cfg.app_limits, mode == 'applimit-only');
-	let want_gate = (cfg.enabled && qos.is_truthy((cfg.dpi_sec || {}).enabled ?? '1') &&
-			 qos.is_truthy((cfg.dpi_sec || {}).delay_offload ?? '1')) ||
-			qos.is_truthy((cfg.audit_sec || {}).enabled ?? '1') ||
-			has_enabled_app_limits(cfg.enabled, cfg.app_limits);
+	let want_gate = dpi_kmod_present() &&
+			((cfg.enabled && qos.is_truthy((cfg.dpi_sec || {}).enabled ?? '1') &&
+			  qos.is_truthy((cfg.dpi_sec || {}).delay_offload ?? '1')) ||
+			 qos.is_truthy((cfg.audit_sec || {}).enabled ?? '1') ||
+			 has_enabled_app_limits(cfg.enabled, cfg.app_limits));
 	ensure_fw4_include(want_gate);
 	apply_fw4_dpi_gate(want_gate);
 } else if (mode == 'ports-only') {

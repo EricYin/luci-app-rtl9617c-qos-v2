@@ -152,9 +152,28 @@ return view.extend({
 
 		var tableWrap = E('div');
 		var summaryBadge = E('span', { class: 'rq-badge' }, ['0']);
+		var tipNote = E('p', { class: 'rq-note', style: 'margin-top:10px' }, [
+			_('Tip: Clicking Q6 / Q2 / Q0 writes the upper ct->mark bits in kmod-rtl9617c-dpi and seamlessly re-installs the flow into L3FE hardware with the new queue. Hardware-offloaded flows show cumulative conntrack counters synced periodically; live rate reflects conntrack byte deltas.')
+		]);
+
+		function syncDpiControls(dpiAvail) {
+			Array.prototype.forEach.call(filterSel.options, function(opt) {
+				if (opt.value === 'dpi' || opt.value === 'bt' || opt.value === 'manual')
+					opt.style.display = dpiAvail ? '' : 'none';
+			});
+			if (!dpiAvail && (queueFilter === 'dpi' || queueFilter === 'bt' || queueFilter === 'manual')) {
+				queueFilter = 'all';
+				filterSel.value = 'all';
+			}
+			tipNote.textContent = dpiAvail
+				? _('Tip: Clicking Q6 / Q2 / Q0 writes the upper ct->mark bits in kmod-rtl9617c-dpi and seamlessly re-installs the flow into L3FE hardware with the new queue. Hardware-offloaded flows show cumulative conntrack counters synced periodically; live rate reflects conntrack byte deltas.')
+				: _('Tip: Pure hardware QoS mode (kmod-rtl9617c-dpi not loaded). Use Game boost or Limit for hardware console UDP priority and ASIC MAC Host Policing.');
+		}
 
 		function renderTable(data) {
 			lastData = data;
+			var dpiAvail = !!(data && data.dpi_available);
+			syncDpiControls(dpiAvail);
 			var nowMs = data.uptime_ms || Date.now();
 			var dtSec = (prevTsMs > 0 && nowMs > prevTsMs) ? ((nowMs - prevTsMs) / 1000) : 0;
 			var nextBytes = {}, nextPkts = {};
@@ -249,10 +268,10 @@ return view.extend({
 					]),
 					E('td', {}, [
 						E('div', { class: 'rq-inline-acts' }, [
-							E('button', { type: 'button', class: 'rq-btn-xs' + (f.manual && f.cos === 6 ? ' is-on' : ''), title: _('Pin to Q6 (Game/Low-Latency)'), click: function() { doReclassify(f, '6'); } }, ['Q6']),
-							E('button', { type: 'button', class: 'rq-btn-xs' + (f.manual && f.cos === 2 ? ' is-on' : ''), title: _('Pin to Q2 (Default)'), click: function() { doReclassify(f, '2'); } }, ['Q2']),
-							E('button', { type: 'button', class: 'rq-btn-xs' + (f.manual && f.cos === 0 ? ' is-on' : ''), title: _('Demote to Q0 (Bulk/P2P)'), click: function() { doReclassify(f, '0'); } }, ['Q0']),
-							f.manual ? E('button', { type: 'button', class: 'rq-btn-xs', title: _('Clear manual pin'), click: function() { doReclassify(f, 'clear'); } }, ['↺']) : null,
+							dpiAvail ? E('button', { type: 'button', class: 'rq-btn-xs' + (f.manual && f.cos === 6 ? ' is-on' : ''), title: _('Pin to Q6 (Game/Low-Latency)'), click: function() { doReclassify(f, '6'); } }, ['Q6']) : null,
+							dpiAvail ? E('button', { type: 'button', class: 'rq-btn-xs' + (f.manual && f.cos === 2 ? ' is-on' : ''), title: _('Pin to Q2 (Default)'), click: function() { doReclassify(f, '2'); } }, ['Q2']) : null,
+							dpiAvail ? E('button', { type: 'button', class: 'rq-btn-xs' + (f.manual && f.cos === 0 ? ' is-on' : ''), title: _('Demote to Q0 (Bulk/P2P)'), click: function() { doReclassify(f, '0'); } }, ['Q0']) : null,
+							(dpiAvail && f.manual) ? E('button', { type: 'button', class: 'rq-btn-xs', title: _('Clear manual pin'), click: function() { doReclassify(f, 'clear'); } }, ['↺']) : null,
 							E('button', { type: 'button', class: 'rq-btn-xs', title: _('One-Click Console Game UDP Boost (!=80,443 → Q6)'), click: function() { doConsoleBoost(cli); } }, [_('Game')]),
 							cli.mac ? E('button', { type: 'button', class: 'rq-btn-xs', title: _('Hardware MAC Rate Limit (Host Policing)'), click: function() { openHostLimitModal(cli); } }, [_('Limit')]) : null
 						])
@@ -282,9 +301,7 @@ return view.extend({
 			qos.card(_('Active Conntrack & Hardware Flow Inspector'), summaryBadge, [
 				E('div', { class: 'rq-toolbar' }, [searchInput, filterSel, sortSel]),
 				tableWrap,
-				E('p', { class: 'rq-note', style: 'margin-top:10px' }, [
-					_('Tip: Clicking Q6 / Q2 / Q0 writes the upper ct->mark bits in kmod-rtl9617c-dpi and seamlessly re-installs the flow into L3FE hardware with the new queue. Hardware-offloaded flows show cumulative conntrack counters synced periodically; live rate reflects conntrack byte deltas.')
-				])
+				tipNote
 			])
 		]);
 

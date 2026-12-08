@@ -1250,6 +1250,8 @@ const methods = {
 	oaf_save: {
 		args: { text: '' },
 		call: function(req) {
+			if (!access(qos.dpi_proc_file('status'), 'r'))
+				return { ok: false, error: 'kmod-rtl9617c-dpi is not loaded (pure hardware QoS mode)' };
 			let raw = '' + (req.args.text ?? '');
 			if (length(raw) > 262144)
 				return { ok: false, error: 'OAF config exceeds 256 KB limit' };
@@ -1337,6 +1339,7 @@ const methods = {
 				}
 			};
 
+			let dpi_avail = !!access(qos.dpi_proc_file('status'), 'r');
 			if (preset == 'gaming') {
 				ctx.set('rtl9617c_qos_v2', 'global', 'enabled', '1');
 				ctx.set('rtl9617c_qos_v2', 'global', 'small_pkt_prio', '1');
@@ -1345,11 +1348,11 @@ const methods = {
 				ctx.set('rtl9617c_qos_v2', 'global', 'default_cos', '2');
 				ctx.set('rtl9617c_qos_v2', 'global', 'wred_enabled', '1');
 				ctx.set('rtl9617c_qos_v2', 'global', 'queue_preset', 'esports');
-				ctx.set('rtl9617c_qos_v2', 'dpi', 'enabled', '1');
-				ctx.set('rtl9617c_qos_v2', 'dpi', 'delay_offload', '1');
-				ctx.set('rtl9617c_qos_v2', 'dpi', 'anti_bt', '1');
-				ctx.set('rtl9617c_qos_v2', 'dpi', 'elephant_enabled', '1');
-				ctx.set('rtl9617c_qos_v2', 'dpi', 'pps_guard_enabled', '1');
+				ctx.set('rtl9617c_qos_v2', 'dpi', 'enabled', dpi_avail ? '1' : '0');
+				ctx.set('rtl9617c_qos_v2', 'dpi', 'delay_offload', dpi_avail ? '1' : '0');
+				ctx.set('rtl9617c_qos_v2', 'dpi', 'anti_bt', dpi_avail ? '1' : '0');
+				ctx.set('rtl9617c_qos_v2', 'dpi', 'elephant_enabled', dpi_avail ? '1' : '0');
+				ctx.set('rtl9617c_qos_v2', 'dpi', 'pps_guard_enabled', dpi_avail ? '1' : '0');
 				sync_queue_preset_ports('esports');
 				add_sec('app_rule', { enabled: '1', match_type: 'category', category: 'mobile_game', cos: '6' });
 				add_sec('app_rule', { enabled: '1', match_type: 'category', category: 'pc_game', cos: '6' });
@@ -1366,7 +1369,8 @@ const methods = {
 				ctx.set('rtl9617c_qos_v2', 'global', 'default_cos', '2');
 				ctx.set('rtl9617c_qos_v2', 'global', 'wred_enabled', '1');
 				ctx.set('rtl9617c_qos_v2', 'global', 'queue_preset', 'smart_default');
-				ctx.set('rtl9617c_qos_v2', 'dpi', 'enabled', '1');
+				ctx.set('rtl9617c_qos_v2', 'dpi', 'enabled', dpi_avail ? '1' : '0');
+				ctx.set('rtl9617c_qos_v2', 'dpi', 'delay_offload', dpi_avail ? '1' : '0');
 				sync_queue_preset_ports('smart_default');
 				add_sec('app_rule', { enabled: '1', match_type: 'category', category: 'voice_meeting', cos: '6' });
 				add_sec('app_rule', { enabled: '1', match_type: 'category', category: 'remote_desk', cos: '5' });
@@ -1964,6 +1968,8 @@ const methods = {
 		args: { enabled: true, quic_sni: true, dns_audit: false, storage_mode: 'auto', usb_path: '', retain_days: 7 },
 		call: function(req) {
 			let en = qos.is_truthy(req.args.enabled ?? '1');
+			if (en && !access(qos.dpi_proc_file('status'), 'r'))
+				return { ok: false, error: 'kmod-rtl9617c-dpi is not loaded (pure hardware QoS mode)' };
 			let quic = qos.is_truthy(req.args.quic_sni ?? '1');
 			let dns = qos.is_truthy(req.args.dns_audit ?? '0');
 			let mode = '' + (req.args.storage_mode || 'auto');
@@ -2101,7 +2107,7 @@ const methods = {
 					grp,
 					pol2_ul: (!is_block && grp > 0) ? grp : 0,
 					pol2_dl: (!is_block && grp > 0) ? (32 + grp) : 0,
-					hw_active: is_block ? !!(dpi.available && dpi.block_supported) : !!(hw && audit_mib.available && audit_mib.enabled),
+					hw_active: is_block ? !!(dpi.available && dpi.block_supported) : !!(dpi.available && hw && audit_mib.available && audit_mib.enabled),
 					hw_ul_kbps: hw ? (hw.ul_kbps || 0) : 0,
 					hw_dl_kbps: hw ? (hw.dl_kbps || 0) : 0,
 					ul_bytes: hw ? (hw.ul_bytes || 0) : 0,
@@ -2143,6 +2149,8 @@ const methods = {
 	applimit_save: {
 		args: { id: '', enabled: true, name: '', match_type: 'domain', app_ids: '', domains: '', category: '', dynamic_type: '', ul_kbps: 0, dl_kbps: 0, action: 'limit' },
 		call: function(req) {
+			if (!access(qos.dpi_proc_file('status'), 'r'))
+				return { ok: false, error: 'kmod-rtl9617c-dpi is not loaded (pure hardware QoS mode)' };
 			let action = trim('' + (req.args.action ?? 'limit')) == 'block' ? 'block' : 'limit';
 			let ul = action == 'block' ? 0 : qos.parse_uint(req.args.ul_kbps ?? '0', 0, qos.HOSTPOL_RATE_MAX_KBPS);
 			let dl = action == 'block' ? 0 : qos.parse_uint(req.args.dl_kbps ?? '0', 0, qos.HOSTPOL_RATE_MAX_KBPS);

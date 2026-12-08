@@ -1998,26 +1998,37 @@ return view.extend({
 			});
 		}
 
+		var oafSaveBtn = E('button', { type: 'button', class: 'btn cbi-button cbi-button-apply rq-btn-sm', click: saveOaf }, [_('Save & Hot-Reload DPI')]);
+		var oafNoDpiNote = E('div', { class: 'rq-cat-result is-error', style: 'display:none;margin-bottom:10px' }, [
+			E('strong', {}, [_('Pure Hardware QoS Mode (No Kernel DPI): ')]),
+			_('OpenAppFilter byte signatures require kmod-rtl9617c-dpi (not installed in pure hardware QoS mode).')
+		]);
+
 		var oafCard = qos.card(_('OpenAppFilter (feature.cfg) Live Signature Editor'), oafBadge, [
+			oafNoDpiNote,
 			E('p', { class: 'rq-note', style: 'margin-top:0' }, [
 				_('Complements the visual App Signature Catalog above with native OAF byte-offset signatures (e.g. 00:33|01:66), URI literals, port ranges, and @Q0..@Q7 queue overrides. Hot-reloads atomically via RCU.')
 			]),
 			oafArea,
 			oafMsg,
 			E('div', { class: 'rq-actions-row' }, [
-				E('button', { type: 'button', class: 'btn cbi-button cbi-button-apply rq-btn-sm', click: saveOaf }, [_('Save & Hot-Reload DPI')]),
+				oafSaveBtn,
 				E('button', { type: 'button', class: 'btn cbi-button rq-btn-sm', click: resetOaf }, [_('Restore Default OAF Rules')])
 			])
 		]);
 
 		function renderTopLive(data) {
 			var dpi = (data && data.dpi) || {};
+			var dpiAvail = !!dpi.available;
 			var nft = (data && data.nft) || { active: false, rules: {}, app_sets: {}, app_ip_total: 0 };
 			var activeAppRules = 0;
 			uci.sections('rtl9617c_qos_v2', 'app_rule', function(sec) {
 				if (sec.enabled !== '0')
 					activeAppRules++;
 			});
+
+			oafSaveBtn.disabled = !dpiAvail;
+			oafNoDpiNote.style.display = dpiAvail ? 'none' : '';
 
 			var appSetSummary = [];
 			Object.keys(nft.app_sets || {}).sort().reverse().forEach(function(k) {
@@ -2057,9 +2068,13 @@ return view.extend({
 						_('%d apps · %d domains').format(catIndex.appCount || 302, catIndex.domainTotal || 0)
 					]),
 					E('p', { class: 'rq-note' }, [
-						appSetSummary.length
-							? _('Dual-Engine Active (TLS SNI + DNS nftset + %d ports) · %s').format(catIndex.portTotal || 0, appSetSummary.join(' · '))
-							: _('Curated ZTE-compatible catalog (%d apps · %d ports). Applying rules feeds both kernel TLS SNI DPI (DoH-proof) and dnsmasq nftset.').format(catIndex.appCount || 302, catIndex.portTotal || 0)
+						dpiAvail
+							? (appSetSummary.length
+								? _('Dual-Engine Active (TLS SNI + DNS nftset + %d ports) · %s').format(catIndex.portTotal || 0, appSetSummary.join(' · '))
+								: _('Curated ZTE-compatible catalog (%d apps · %d ports). Applying rules feeds both kernel TLS SNI DPI (DoH-proof) and dnsmasq nftset.').format(catIndex.appCount || 302, catIndex.portTotal || 0))
+							: (appSetSummary.length
+								? _('Hardware-Only Mode: DNS nftset + %d port rules · %s').format(catIndex.portTotal || 0, appSetSummary.join(' · '))
+								: _('Hardware-Only Mode: applying rules feeds dnsmasq nftset and nftables port rules (%d apps · %d ports). Install kmod-rtl9617c-dpi to add first-packet TLS/QUIC SNI and OAF DPI.').format(catIndex.appCount || 302, catIndex.portTotal || 0))
 					]),
 					E('div', { class: 'rq-actions-row' }, [
 						E('button', {
@@ -2081,20 +2096,24 @@ return view.extend({
 				]
 			);
 
-			var dpiTone = !dpi.available ? 'warn' : (dpi.enabled ? 'good' : 'warn');
-			var dpiText = !dpi.available ? _('Hardware Only (No DPI)') : (dpi.enabled ? (nft.dpi_gate ? _('Active · Delay Gate') : _('Active · Passive')) : _('Paused'));
+			var dpiTone = !dpiAvail ? 'warn' : (dpi.enabled ? 'good' : 'warn');
+			var dpiText = !dpiAvail ? _('Hardware Only (No DPI)') : (dpi.enabled ? (nft.dpi_gate ? _('Active · Delay Gate') : _('Active · Passive')) : _('Paused'));
 			var dpiCard = qos.card(_('First-Packet DPI & Tracked IPs'), qos.badge(dpiText, dpiTone), [
 				E('div', { class: 'rq-kpi' }, [
-					_('%d DPI rules · %d tracked IPs').format((dpi.dom_rules || 0) + (dpi.sig_rules || 0), nft.app_ip_total || 0)
+					dpiAvail
+						? _('%d DPI rules · %d tracked IPs').format((dpi.dom_rules || 0) + (dpi.sig_rules || 0), nft.app_ip_total || 0)
+						: _('%d tracked IPs').format(nft.app_ip_total || 0)
 				]),
 				E('p', { class: 'rq-note' }, [
-					_('SNI %d · QUIC %d · HTTP %d · OAF %d · Anti-BT %d · Active nft: %d').format(
-						dpi.sni_hits || 0, dpi.quic_hits || 0, dpi.http_hits || 0, dpi.oaf_hits || 0, dpi.bt_hits || 0,
-						Object.keys(nft.rules || {}).length)
+					dpiAvail
+						? _('SNI %d · QUIC %d · HTTP %d · OAF %d · Anti-BT %d · Active nft: %d').format(
+							dpi.sni_hits || 0, dpi.quic_hits || 0, dpi.http_hits || 0, dpi.oaf_hits || 0, dpi.bt_hits || 0,
+							Object.keys(nft.rules || {}).length)
+						: _('Pure hardware QoS mode active: L3FE/L3TE hardware queues, dnsmasq nftset, Host Policing, Port Shaper, and WRED run at wire speed with zero DPI overhead.')
 				]),
 				E('div', { class: 'rq-actions-row' }, [
-					E('a', { href: L.url('admin/network/rtl9617c_qos_v2/applimit'), class: 'btn cbi-button cbi-button-action rq-btn-sm' }, [_('App & Domain Limits ↗')]),
-					E('a', { href: L.url('admin/network/rtl9617c_audit'), class: 'btn cbi-button rq-btn-sm' }, [_('Hardware Audit ↗')]),
+					dpiAvail ? E('a', { href: L.url('admin/network/rtl9617c_qos_v2/applimit'), class: 'btn cbi-button cbi-button-action rq-btn-sm' }, [_('App & Domain Limits ↗')]) : null,
+					dpiAvail ? E('a', { href: L.url('admin/network/rtl9617c_audit'), class: 'btn cbi-button rq-btn-sm' }, [_('Hardware Audit ↗')]) : null,
 					E('a', { href: L.url('admin/network/rtl9617c_qos_v2/conntrack'), class: 'btn cbi-button rq-btn-sm' }, [_('Inspect Live Connections ↗')]),
 					E('a', { href: L.url('admin/network/rtl9617c_qos_v2/cockpit'), class: 'btn cbi-button rq-btn-sm' }, [_('Scenario Presets ↗')])
 				])

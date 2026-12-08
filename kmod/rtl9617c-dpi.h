@@ -178,6 +178,7 @@ struct dpi_exempt_rule {
 
 struct dpi_ruleset {
 	struct rcu_head rcu;
+	u32 gen;
 	struct hlist_head dom_ht[DPI_DOM_HASH_BUCKETS];
 	struct dpi_dom_rule *doms;
 	u32 n_doms;
@@ -214,9 +215,10 @@ struct dpi_flow_entry {
 	u32 hash;
 	u16 app_slot;
 	u8 cos;
+	u8 manual_cos;
 	u8 source;
 	u8 audit_grp;
-	u8 flags;	/* bit0=done, bit1=bt, bit2=manual, bit3=exempt, bit4=cos_valid */
+	u8 flags;	/* bit0=done, bit1=bt, bit2=manual, bit3=exempt, bit4=cos_valid, bit5=blocked, bit6=l7_seen */
 	u8 lan_mac[6];
 	bool has_mac;
 	bool audit_logged;
@@ -235,6 +237,7 @@ struct dpi_flow_entry {
 #define DPI_FFLAG_EXEMPT	BIT(3)
 #define DPI_FFLAG_COS_VALID	BIT(4)
 #define DPI_FFLAG_BLOCKED	BIT(5)
+#define DPI_FFLAG_L7_SEEN	BIT(6)
 
 struct dpi_match_result {
 	bool matched;

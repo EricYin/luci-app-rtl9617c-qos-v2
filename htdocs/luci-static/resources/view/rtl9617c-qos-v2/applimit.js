@@ -629,19 +629,26 @@ return view.extend({
 					totalHwDrops += Number(r.drop_pkts || 0);
 			});
 
+			var dpiAvail = !!dpi.available;
+
+			var noDpiBanner = !dpiAvail ? E('div', { class: 'rq-cat-result is-error', style: 'margin-bottom:14px' }, [
+				E('strong', {}, [_('Pure Hardware QoS Mode (No Kernel DPI): ')]),
+				_('kmod-rtl9617c-dpi is not installed or loaded. App/domain rate limiting, DPI blocking, and POL2 behavior auditing are disabled; L3FE/L3TE hardware QoS, ETS/SP queues, Host Policing, Port Shaper, WRED, and DoS remain active.')
+			]) : null;
+
 			var qosPausedBanner = (d.qos_enabled === false) ? E('div', { class: 'rq-cat-result is-error', style: 'margin-bottom:14px' }, [
 				E('strong', {}, [_('Master QoS Service is Disabled: ')]),
 				_('App & domain hardware rate limits and block rules are paused while Master Smart SQM v2 is off. Enable it in Live SQM Cockpit or Per-Device Rate Limiting.')
 			]) : null;
 
-			var kmodBlockWarnBanner = (activeBlockedCnt > 0 && dpi.available && !d.block_supported) ? E('div', { class: 'rq-cat-result is-error', style: 'margin-bottom:14px' }, [
+			var kmodBlockWarnBanner = (activeBlockedCnt > 0 && dpiAvail && !d.block_supported) ? E('div', { class: 'rq-cat-result is-error', style: 'margin-bottom:14px' }, [
 				E('strong', {}, [_('Kernel DPI Module Upgrade Needed: ')]),
 				_('Active block rules require kmod-rtl9617c-dpi v2.2.0+. Please upgrade the package or firmware so DPI blocking takes effect.')
 			]) : null;
 
 			/* KPI Row */
-			var engineTone = !mib.available ? 'danger' : (mib.enabled ? 'good' : 'warn');
-			var engineBadge = !mib.available ? _('Kernel POL2 Offline') : (mib.enabled ? _('POL2 ASIC Ready') : _('Standby'));
+			var engineTone = !dpiAvail ? 'warn' : (!mib.available ? 'danger' : (mib.enabled ? 'good' : 'warn'));
+			var engineBadge = !dpiAvail ? _('Hardware Only (No DPI)') : (!mib.available ? _('Kernel POL2 Offline') : (mib.enabled ? _('POL2 ASIC Ready') : _('Standby')));
 			var k1 = qos.card(_('Active App Limits & Blacklist'), qos.badge(engineBadge, engineTone), [
 				E('div', { class: 'rq-kpi' }, [
 					_('%d limited · %d blocked (%d total)').format(activeLimitedCnt, activeBlockedCnt, rules.length)
@@ -715,7 +722,7 @@ return view.extend({
 				}, [_('+ Add App / Domain Limit')])
 			]) : null;
 
-			var presetCard = canWrite ? qos.card(_('Quick Rate-Limit & Block Presets'), headerActs, [
+			var presetCard = (canWrite && dpiAvail) ? qos.card(_('Quick Rate-Limit & Block Presets'), headerActs, [
 				E('div', { class: 'rq-applim-presets' }, presetBtns),
 				E('p', { class: 'rq-note', style: 'margin:8px 0 0' }, [
 					_('Click any preset to pre-fill apps/domains, click "+ Block App / Domain" to blacklist any app or domain immediately, or click "+ Add App / Domain Limit" for custom speed caps.')
@@ -911,6 +918,7 @@ return view.extend({
 				]);
 
 			dom.content(liveMount, [
+				noDpiBanner,
 				qosPausedBanner,
 				kmodBlockWarnBanner,
 				qos.guideCard(_('How to Use (App & Domain Rate Limiting & Blacklist)'), [
@@ -955,7 +963,7 @@ return view.extend({
 		);
 		/* Ensure latest common.css cache-buster even if browser held an older common.js */
 		var cssLink = document.getElementById('rtl9617c-qos-v2-css');
-		var wantHref = L.resource('rtl9617c-qos-v2/common.css') + '?v=20261206a';
+		var wantHref = L.resource('rtl9617c-qos-v2/common.css') + '?v=20261208a';
 		if (cssLink && cssLink.getAttribute('href') !== wantHref)
 			cssLink.setAttribute('href', wantHref);
 		return pageEl;

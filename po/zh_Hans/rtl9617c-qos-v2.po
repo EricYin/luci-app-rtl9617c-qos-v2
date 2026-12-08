@@ -2949,3 +2949,42 @@ msgid "LAN1 Port (2.5G · Port #4)"
 msgstr "LAN1 端口 (2.5G · 端口 #4)"
 msgid "Ready"
 msgstr "就绪"
+
+msgid "%d tracked IPs"
+msgstr "%d 个追踪 IP"
+
+msgid "2-SP · ETS + WRED + Voice/Remote & Web Hash"
+msgstr "2 严格队列 · ETS + WRED + 语音/远程与网页散列"
+
+msgid "3-SP · ETS + WRED + Port & DNS Rules + ACK"
+msgstr "3 严格队列 · ETS + WRED + 端口/DNS 规则 + ACK"
+
+msgid "Guarantees smooth voice/remote ports and balanced multi-tab browsing across Q4/Q3/Q2 in pure hardware QoS mode."
+msgstr "在纯硬件流控模式下优先保障语音/远程桌面端口，并通过 Q4/Q3/Q2 均衡多标签网页浏览。"
+
+msgid "Hardware-Only Mode: DNS nftset + %d port rules · %s"
+msgstr "纯硬件模式：DNS nftset + %d 条端口规则 · %s"
+
+msgid "Hardware-Only Mode: applying rules feeds dnsmasq nftset and nftables port rules (%d apps · %d ports). Install kmod-rtl9617c-dpi to add first-packet TLS/QUIC SNI and OAF DPI."
+msgstr "纯硬件模式：下发规则后将联动 dnsmasq nftset 与 nftables 端口规则（%d 款应用 · %d 组端口）。如需首包 TLS/QUIC SNI 与 OAF 深度识别，请安装 kmod-rtl9617c-dpi。"
+
+msgid "OpenAppFilter byte signatures require kmod-rtl9617c-dpi (not installed in pure hardware QoS mode)."
+msgstr "OpenAppFilter 字节特征规则依赖 kmod-rtl9617c-dpi（当前为纯硬件流控模式，未安装该内核模块）。"
+
+msgid "Prioritizes game/voice ports, dnsmasq app domains, and pure ACKs into Q6 with WRED active in pure hardware QoS mode."
+msgstr "在纯硬件流控模式下优先将游戏/语音端口、dnsmasq 应用域名与纯 ACK 送入 Q6，并启用 WRED 抗缓冲膨胀。"
+
+msgid "Pure Hardware QoS Mode (No Kernel DPI): "
+msgstr "纯硬件流控模式（无内核 DPI）："
+
+msgid "Pure hardware QoS mode active: L3FE/L3TE hardware queues, dnsmasq nftset, Host Policing, Port Shaper, and WRED run at wire speed with zero DPI overhead."
+msgstr "当前以纯硬件流控模式运行：L3FE/L3TE 硬件队列、dnsmasq nftset、终端限速、端口整形与 WRED 全线速生效，零内核 DPI 开销。"
+
+msgid "Tip: Pure hardware QoS mode (kmod-rtl9617c-dpi not loaded). Use Game boost or Limit for hardware console UDP priority and ASIC MAC Host Policing."
+msgstr "提示：当前为纯硬件流控模式（未加载 kmod-rtl9617c-dpi）。可直接使用「游戏」一键主机 UDP 加速或「限速」配置 ASIC 硬件 MAC 限速。"
+
+msgid "kmod-rtl9617c-dpi is not installed or loaded. App/domain rate limiting, DPI blocking, and POL2 behavior auditing are disabled; L3FE/L3TE hardware QoS, ETS/SP queues, Host Policing, Port Shaper, WRED, and DoS remain active."
+msgstr "未安装或未加载 kmod-rtl9617c-dpi。应用/域名限速、DPI 黑名单阻断与 POL2 行为审计已停用；L3FE/L3TE 硬件流控、ETS/SP 队列、终端限速、端口整形、WRED 与 DoS 防护正常运行。"
+
+msgid "kmod-rtl9617c-dpi is not loaded (pure hardware QoS mode)"
+msgstr "未加载 kmod-rtl9617c-dpi（当前为纯硬件流控模式）"

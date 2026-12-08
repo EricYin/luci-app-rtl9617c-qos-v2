@@ -422,11 +422,15 @@ static int rules_handle_line(char *line)
 	}
 
 	if (strcmp(cmd, "commit") == 0) {
+		static u32 commit_gen;
 		struct dpi_ruleset *old, *new_rs;
 
 		if (!staged_rs)
 			return -EINVAL;
 		new_rs = staged_rs;
+		new_rs->gen = ++commit_gen;
+		if (new_rs->gen == 0)
+			new_rs->gen = ++commit_gen;
 		old = rcu_dereference_protected(dpi_active_rs,
 						lockdep_is_held(&dpi_rules_lock));
 		rcu_assign_pointer(dpi_active_rs, new_rs);
@@ -731,6 +735,7 @@ static ssize_t reclassify_write(struct file *file, const char __user *ubuf,
 		struct dpi_tuple_key okey;
 		struct dpi_flow_entry *fe;
 		bool is_blocked = false;
+		bool oom_err = false;
 		u32 khash;
 
 		memset(&okey, 0, sizeof(okey));
@@ -747,45 +752,73 @@ static ssize_t reclassify_write(struct file *file, const char __user *ubuf,
 			okey.ip.v6.dst = ot->dst.u3.in6;
 		}
 		khash = dpi_tuple_hash(&okey);
+		/*
+		 * Perform flow-table update and lock-free ct->mark update together under
+		 * dpi_flow_lock so a concurrent ruleset commit cannot race DPI_MARK_DONE.
+		 */
 		spin_lock_bh(&dpi_flow_lock);
 		fe = is_clear ? dpi_flow_lookup_locked(&okey, khash) :
 				dpi_flow_upsert_locked(&okey, khash);
-		if (fe) {
+		if (!is_clear && !fe) {
+			oom_err = true;
+		} else if (fe) {
 			is_blocked = !!(fe->flags & DPI_FFLAG_BLOCKED);
 			if (is_clear) {
 				fe->flags &= ~(DPI_FFLAG_MANUAL | DPI_FFLAG_COS_VALID);
-				if (!is_blocked)
+				fe->manual_cos = DPI_COS_AUDIT;
+				if (!is_blocked) {
+					fe->cos = DPI_COS_AUDIT;
 					fe->source = DPI_SRC_NONE;
+				}
 				fe->last_jiffies = jiffies;
+				if (is_blocked) {
+					dpi_ct_mark_update(ct, 0,
+							   DPI_MARK_DONE | DPI_MARK_MANUAL |
+							   DPI_MARK_COS_VALID | DPI_MARK_COS_MASK);
+				} else {
+					u32 set_b = (fe->flags & DPI_FFLAG_L7_SEEN) ? DPI_MARK_DONE : 0;
+
+					dpi_ct_mark_update(ct, set_b,
+							   DPI_MARK_MANUAL | DPI_MARK_COS_VALID |
+							   DPI_MARK_COS_MASK);
+				}
 			} else if (!is_blocked) {
+				bool l7_done = !!(fe->flags & (DPI_FFLAG_DONE | DPI_FFLAG_L7_SEEN)) ||
+					       fe->host[0] != '\0';
+				u32 set_bits = DPI_MARK_MANUAL | DPI_MARK_COS_VALID |
+					       ((cos & 0x7U) << DPI_MARK_COS_SHIFT);
+				u32 clr_bits = DPI_MARK_COS_MASK | DPI_MARK_BT;
+
 				fe->cos = (u8)cos;
+				fe->manual_cos = (u8)cos;
 				fe->source = DPI_SRC_MANUAL;
-				fe->flags |= DPI_FFLAG_DONE | DPI_FFLAG_MANUAL | DPI_FFLAG_COS_VALID;
+				fe->flags |= DPI_FFLAG_MANUAL | DPI_FFLAG_COS_VALID;
 				fe->flags &= ~DPI_FFLAG_BT;
+				if (l7_done) {
+					fe->flags |= DPI_FFLAG_DONE | DPI_FFLAG_L7_SEEN;
+					set_bits |= DPI_MARK_DONE;
+				} else {
+					/* Pre-handshake pin: defer DPI_MARK_DONE until L7 check */
+					fe->flags &= ~DPI_FFLAG_DONE;
+					clr_bits |= DPI_MARK_DONE;
+				}
 				fe->last_jiffies = jiffies;
+				dpi_ct_mark_update(ct, set_bits, clr_bits);
 			}
+		} else {
+			/* is_clear && !fe: clear manual override mark bits on ct */
+			dpi_ct_mark_update(ct, 0,
+					   DPI_MARK_MANUAL | DPI_MARK_COS_VALID | DPI_MARK_COS_MASK);
 		}
 		spin_unlock_bh(&dpi_flow_lock);
 
+		if (oom_err) {
+			nf_ct_put(ct);
+			return -ENOMEM;
+		}
 		if (is_blocked && !is_clear) {
 			nf_ct_put(ct);
 			return -EPERM;
-		}
-
-		if (is_clear) {
-			if (is_blocked) {
-				dpi_ct_mark_update(ct, 0,
-						   DPI_MARK_DONE | DPI_MARK_MANUAL |
-						   DPI_MARK_COS_VALID | DPI_MARK_COS_MASK);
-			} else {
-				dpi_ct_mark_update(ct, DPI_MARK_DONE,
-						   DPI_MARK_MANUAL | DPI_MARK_COS_VALID |
-						   DPI_MARK_COS_MASK);
-			}
-		} else {
-			u32 set_bits = DPI_MARK_DONE | DPI_MARK_MANUAL | DPI_MARK_COS_VALID |
-				       ((cos & 0x7U) << DPI_MARK_COS_SHIFT);
-			dpi_ct_mark_update(ct, set_bits, DPI_MARK_COS_MASK | DPI_MARK_BT);
 		}
 	}
 

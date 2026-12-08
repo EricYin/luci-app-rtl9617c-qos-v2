@@ -649,8 +649,9 @@ return view.extend({
 			var rs = st.ring_summary || { total_in_ring: 0, unique_devices: 0, unique_hosts: 0, sources: {} };
 			var sto = st.storage || { has_usb_host: false, mounts: [], active_mode: 'ram' };
 
-			var mibTone = !mib.available ? 'danger' : (mib.enabled ? 'good' : 'warn');
-			var mibBadge = !mib.available ? _('Kernel Offline') : (mib.enabled ? _('POL2 64-Slot Active') : _('Paused'));
+			var dpiAvail = !!dpi.available;
+			var mibTone = !dpiAvail ? 'warn' : (!mib.available ? 'danger' : (mib.enabled ? 'good' : 'warn'));
+			var mibBadge = !dpiAvail ? _('Hardware Only (No DPI)') : (!mib.available ? _('Kernel Offline') : (mib.enabled ? _('POL2 64-Slot Active') : _('Paused')));
 			var k1 = qos.card(_('POL2 Hardware Total Traffic'), qos.badge(mibBadge, mibTone), [
 				E('div', { class: 'rq-kpi' }, [qos.formatBytes(mib.total_bytes || 0)]),
 				E('p', { class: 'rq-note' }, [
@@ -681,7 +682,7 @@ return view.extend({
 			var ringCnt = dpi.audit_ring_count != null ? dpi.audit_ring_count : (rs.total_in_ring || 0);
 			var ringCap = dpi.audit_ring_cap || 4096;
 			var srcs = rs.sources || {};
-			var k3 = qos.card(_('Behavior Audit Events'), qos.badge(dpi.audit_enabled ? _('Capturing') : _('Paused'), dpi.audit_enabled ? 'good' : 'warn'), [
+			var k3 = qos.card(_('Behavior Audit Events'), qos.badge(!dpiAvail ? _('Unavailable') : (dpi.audit_enabled ? _('Capturing') : _('Paused')), !dpiAvail ? 'warn' : (dpi.audit_enabled ? 'good' : 'warn')), [
 				E('div', { class: 'rq-kpi' }, [_('%d / %d in ring').format(ringCnt, ringCap)]),
 				E('p', { class: 'rq-note' }, [
 					_('Total captured: %d · %d devices · %d unique domains').format(
@@ -720,7 +721,14 @@ return view.extend({
 				])
 			]);
 
-			dom.content(kpiMount, [E('div', { class: 'rq-grid' }, [k1, k2, k3, k4])]);
+			var noDpiBanner = !dpiAvail ? E('div', { class: 'rq-cat-result is-error', style: 'margin-bottom:14px' }, [
+				E('strong', {}, [_('Pure Hardware QoS Mode (No Kernel DPI): ')]),
+				_('kmod-rtl9617c-dpi is not installed or loaded. App/domain rate limiting, DPI blocking, and POL2 behavior auditing are disabled; L3FE/L3TE hardware QoS, ETS/SP queues, Host Policing, Port Shaper, WRED, and DoS remain active.')
+			]) : null;
+			dom.content(kpiMount, [
+				noDpiBanner,
+				E('div', { class: 'rq-grid' }, [k1, k2, k3, k4])
+			]);
 		}
 
 		function renderTabBar() {
@@ -2104,7 +2112,8 @@ return view.extend({
 				]));
 			}
 
-			var saveBtn = canWrite ? E('button', {
+			var dpiAvailCfg = !!((state.status && state.status.dpi) || {}).available;
+			var saveBtn = (canWrite && dpiAvailCfg) ? E('button', {
 				type: 'button',
 				class: 'btn cbi-button cbi-button-apply rq-btn-sm',
 				disabled: state.savingCfg ? 'disabled' : null,

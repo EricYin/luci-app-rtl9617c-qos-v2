@@ -61,7 +61,8 @@
 			"path": "rtl9617c-qos-v2/applimit"
 		},
 		"depends": {
-			"acl": [ "luci-app-rtl9617c-qos-v2" ]
+			"acl": [ "luci-app-rtl9617c-qos-v2" ],
+			"fs": { "/proc/rtl9617c_dpi/status": "file" }
 		}
 	},
 	"admin/network/rtl9617c_qos_v2/ports": {
@@ -138,7 +139,8 @@
 			"path": "rtl9617c-qos-v2/audit"
 		},
 		"depends": {
-			"acl": [ "luci-app-rtl9617c-qos-v2" ]
+			"acl": [ "luci-app-rtl9617c-qos-v2" ],
+			"fs": { "/proc/rtl9617c_dpi/status": "file" }
 		}
 	}
 }

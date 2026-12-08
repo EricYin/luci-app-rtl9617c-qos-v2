@@ -3,7 +3,7 @@ include $(INCLUDE_DIR)/kernel.mk
 
 PKG_NAME:=luci-app-rtl9617c-qos-v2
 PKG_VERSION:=2.0.0
-PKG_RELEASE:=12
+PKG_RELEASE:=13
 PKG_LICENSE:=GPL-2.0-or-later
 PKG_BUILD_DEPENDS:=luci-base/host
 PKG_CONFIG_DEPENDS:=CONFIG_PACKAGE_luci-app-rtl9617c-qos-v2_WITH_DPI
@@ -85,7 +85,9 @@ define Build/Prepare
 endef
 
 define Build/Compile
+ifneq ($(CONFIG_PACKAGE_kmod-rtl9617c-dpi),)
 	+$(KERNEL_MAKE) M="$(PKG_BUILD_DIR)/kmod" modules
+endif
 endef
 
 define Package/luci-app-rtl9617c-qos-v2/install

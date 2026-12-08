@@ -106,7 +106,7 @@ src-git rtl9617c https://github.com/crysister/rtl9617c-packages.git
 ./scripts/feeds install -a -p rtl9617c
 ```
 
-Select `LuCI → Applications → luci-app-rtl9617c-qos-v2` in `make menuconfig` (automatically pulls `kmod-rtl9617c-dpi` and required `tc`/`kmod-sched-*` dependencies). Mutually exclusive with [luci-app-rtl9617c-qos](https://github.com/crysister/luci-app-rtl9617c-qos/blob/main/README_EN.md) (v1).
+Select `LuCI → Applications → luci-app-rtl9617c-qos-v2` in `make menuconfig` (`PACKAGE_luci-app-rtl9617c-qos-v2_WITH_DPI=y` by default pulls `kmod-rtl9617c-dpi` and required `tc`/`kmod-sched-*` dependencies; set `WITH_DPI=n` to build **Pure Hardware QoS mode** with zero DPI kmod overhead and hidden DPI-only pages, replacing legacy [luci-app-rtl9617c-qos](https://github.com/crysister/luci-app-rtl9617c-qos/blob/main/README_EN.md) v1).
 
 ---
 

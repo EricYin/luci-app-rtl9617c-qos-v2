@@ -49,9 +49,10 @@ return view.extend({
 			var curPreset = data.queue_preset || 'smart_default';
 
 			/* 1. Top 4 KPI Cards */
-			var dpiTone = !dpi.available ? 'warn' : (dpi.enabled ? 'good' : 'warn');
-			var dpiText = !dpi.available ? _('Hardware Only (No DPI)') : (dpi.enabled ? (nft.dpi_gate ? _('Active · Delay Gate') : _('Active · Passive')) : _('Paused'));
-			var dpiCard = qos.card(_('First-Packet L7 DPI'), qos.badge(dpiText, dpiTone), [
+			var dpiAvail = !!dpi.available;
+			var dpiTone = !dpiAvail ? 'info' : (dpi.enabled ? 'good' : 'warn');
+			var dpiText = !dpiAvail ? _('Hardware Only (No DPI)') : (dpi.enabled ? (nft.dpi_gate ? _('Active · Delay Gate') : _('Active · Passive')) : _('Paused'));
+			var dpiCard = qos.card(_('First-Packet L7 DPI'), qos.badge(dpiText, dpiTone), dpiAvail ? [
 				E('div', { class: 'rq-kpi' }, [_('%d classified').format(dpi.flows_classified || 0)]),
 				E('p', { class: 'rq-note' }, [
 					_('SNI %d · QUIC %d · HTTP %d · OAF %d · Anti-BT %d').format(
@@ -61,6 +62,11 @@ return view.extend({
 					_('Elephant %d · PPS Guard %d · Manual %d · Rules %d/%d').format(
 						dpi.elephant_hits || 0, dpi.pps_guard_hits || 0, dpi.manual_overrides || 0,
 						dpi.dom_rules || 0, dpi.sig_rules || 0)
+				])
+			] : [
+				E('div', { class: 'rq-kpi' }, [_('Hardware Only (No DPI)')]),
+				E('p', { class: 'rq-note' }, [
+					_('Pure hardware QoS mode active: L3FE/L3TE hardware queues, dnsmasq nftset, Host Policing, Port Shaper, and WRED run at wire speed with zero DPI overhead.')
 				])
 			]);
 
@@ -208,18 +214,32 @@ return view.extend({
 						E('span', { class: 'rq-note', style: 'margin:0;font-weight:600' }, [
 							_('POL2 Hardware Traffic (%s total):').format(qos.formatBytes(auditMib.total_bytes || 0))
 						]),
-						E('a', { href: L.url('admin/network/rtl9617c_audit'), class: 'btn cbi-button rq-btn-sm' }, [_('Open Hardware Behavior Audit ↗')])
+						dpiAvail ? E('a', { href: L.url('admin/network/rtl9617c_audit'), class: 'btn cbi-button rq-btn-sm' }, [_('Open Hardware Behavior Audit ↗')]) : null
 					]),
 					E('div', { class: 'rq-pill-cloud' }, pol2Pills)
-				]) : E('div', { class: 'rq-actions-row' }, [
+				]) : (dpiAvail ? E('div', { class: 'rq-actions-row' }, [
 					E('a', { href: L.url('admin/network/rtl9617c_audit'), class: 'btn cbi-button rq-btn-sm' }, [_('Open Hardware Behavior Audit ↗')])
-				])
+				]) : null)
 			]);
 
 			/* 4. One-Click Scenario Presets */
 			var scenarios = [
-				{ id: 'gaming', title: _('Esports Gaming & Anti-Bloat'), tag: _('3-SP · DPI + Anti-BT + Elephant + ACK'), desc: _('Prioritizes mobile/PC/console games, voice, and pure ACKs into Q6 while demoting BT/P2P & large downloads to Q0/Q1 with WRED active.') },
-				{ id: 'office', title: _('Remote Work & Meetings'), tag: _('2-SP · Voice + Remote + Web Hash'), desc: _('Guarantees smooth video meetings, RDP/SSH, and balanced multi-tab browsing across Q4/Q3/Q2 while keeping bulk downloads in Q0.') },
+				{
+					id: 'gaming',
+					title: _('Esports Gaming & Anti-Bloat'),
+					tag: dpiAvail ? _('3-SP · DPI + Anti-BT + Elephant + ACK') : _('3-SP · ETS + WRED + Port & DNS Rules + ACK'),
+					desc: dpiAvail
+						? _('Prioritizes mobile/PC/console games, voice, and pure ACKs into Q6 while demoting BT/P2P & large downloads to Q0/Q1 with WRED active.')
+						: _('Prioritizes game/voice ports, dnsmasq app domains, and pure ACKs into Q6 with WRED active in pure hardware QoS mode.')
+				},
+				{
+					id: 'office',
+					title: _('Remote Work & Meetings'),
+					tag: dpiAvail ? _('2-SP · Voice + Remote + Web Hash') : _('2-SP · ETS + WRED + Voice/Remote & Web Hash'),
+					desc: dpiAvail
+						? _('Guarantees smooth video meetings, RDP/SSH, and balanced multi-tab browsing across Q4/Q3/Q2 while keeping bulk downloads in Q0.')
+						: _('Guarantees smooth voice/remote ports and balanced multi-tab browsing across Q4/Q3/Q2 in pure hardware QoS mode.')
+				},
 				{ id: 'small_only', title: _('Lightweight Small-Packet'), tag: _('Zero DPI · Pure ACK + Small UDP'), desc: _('Minimal rule footprint: prioritizes small interactive packets and pure TCP ACKs without first-packet DPI delay.') },
 				{ id: 'clear', title: _('Reset to Clean Defaults'), tag: _('Disable QoS Rules & DPI'), desc: _('Clears custom SQM rules, disables DPI delayed offload gate, and restores standard wire-speed hardware forwarding.') }
 			];

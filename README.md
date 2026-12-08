@@ -106,7 +106,7 @@ src-git rtl9617c https://github.com/crysister/rtl9617c-packages.git
 ./scripts/feeds install -a -p rtl9617c
 ```
 
-在 `make menuconfig` 中勾选 `LuCI → Applications → luci-app-rtl9617c-qos-v2`（会自动拉取 `kmod-rtl9617c-dpi` 及所需 `tc` / `kmod-sched-*` 模块）。
+在 `make menuconfig` 中勾选 `LuCI → Applications → luci-app-rtl9617c-qos-v2`（默认勾选子选项 `PACKAGE_luci-app-rtl9617c-qos-v2_WITH_DPI=y`，自动拉取 `kmod-rtl9617c-dpi` 及所需 `tc` / `kmod-sched-*` 模块；取消勾选 `WITH_DPI` 即可编译**纯硬件流控模式**，零额外内核模块开销并自动隐藏 DPI/行为审计专属页面，直接替代经典 v1）。
 
 > 与经典轻量版 [luci-app-rtl9617c-qos](https://github.com/crysister/luci-app-rtl9617c-qos)（v1）互斥，编译时二选一即可；推荐大多数玩家直接选用 **v2**。
 
