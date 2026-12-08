@@ -260,7 +260,7 @@ function dpi_kmod_present() {
 	return !!(access(qos.dpi_proc_file('config'), 'w') && access(qos.dpi_proc_file('rules'), 'w'));
 }
 
-function apply_dpi(enabled, dpi_sec, global_sec, audit_sec, app_sections, console_sections, catalog, app_limits, force_flush) {
+function apply_dpi(enabled, dpi_sec, global_sec, audit_sec, app_sections, console_sections, catalog, app_limits, force_flush, flush_state) {
 	dpi_sec = dpi_sec || {};
 	global_sec = global_sec || {};
 	audit_sec = audit_sec || {};
@@ -373,14 +373,25 @@ function apply_dpi(enabled, dpi_sec, global_sec, audit_sec, app_sections, consol
 		errors++;
 	}
 	/*
-	 * When POL2 group bindings changed (e.g. a new app/domain rate limit was added,
-	 * modified, or removed), flush the hardware flowtable once after rules commit so
-	 * already-established flows immediately re-offload into their updated POL2 slot
-	 * with zero TCP/UDP disconnection.
+	 * Defer hardware flowtable flush until after apply_nftables() updates
+	 * wait_for_sni / fw4 offload gate so flows cannot re-offload under stale
+	 * nftables rules during the commit window.
 	 */
-	if (r2.ok && (force_flush || hw_res.labels_changed || has_blocks))
-		write_whole_proc(cfg_path, 'flush_offload\n');
+	if (r2.ok && (force_flush || hw_res.labels_changed || has_blocks)) {
+		if (flush_state)
+			flush_state.needed = true;
+		else
+			write_whole_proc(cfg_path, 'flush_offload\n');
+	}
 	return errors;
+}
+
+function flush_dpi_offload() {
+	if (getenv('RTL9617C_DRY_RUN'))
+		return;
+	let cfg_path = qos.dpi_proc_file('config');
+	if (access(cfg_path, 'w'))
+		write_whole_proc(cfg_path, 'flush_offload\n');
 }
 
 /*
@@ -926,7 +937,8 @@ if (mode == 'apply') {
 	let need_cat = (dpi_ok && (audit_en || has_lim || (cfg.enabled && qos.is_truthy(cfg.dpi_sec.enabled ?? '1')))) ||
 		       (cfg.enabled && length(cfg.app_rules) > 0);
 	let shared_catalog = need_cat ? qos.load_app_catalog() : null;
-	rc += apply_dpi(cfg.enabled, cfg.dpi_sec, cfg.global_sec, cfg.audit_sec, cfg.app_rules, cfg.consoles, shared_catalog, cfg.app_limits, false);
+	let flush_state = { needed: false };
+	rc += apply_dpi(cfg.enabled, cfg.dpi_sec, cfg.global_sec, cfg.audit_sec, cfg.app_rules, cfg.consoles, shared_catalog, cfg.app_limits, false, flush_state);
 	rc += apply_hostpol(cfg.enabled, cfg.hosts);
 	rc += apply_dos(cfg.enabled, cfg.global_sec);
 	rc += apply_policers_and_wred(cfg.enabled, cfg.global_sec, cfg.flow_policers, cfg.group_policers);
@@ -934,6 +946,8 @@ if (mode == 'apply') {
 	rc += apply_tx_offload(cfg.enabled, cfg.global_sec);
 	rc += apply_wan_mcast_drop(cfg.enabled, cfg.global_sec);
 	rc += apply_nftables(cfg.enabled, cfg.classifies, cfg.global_sec, cfg.app_rules, cfg.dpi_sec, cfg.audit_sec, cfg.consoles, shared_catalog, cfg.app_limits);
+	if (flush_state.needed)
+		flush_dpi_offload();
 	rc += apply_ports(cfg.enabled, cfg.ports, null);
 } else if (mode == 'nft-only') {
 	rc += apply_nftables(cfg.enabled, cfg.classifies, cfg.global_sec, cfg.app_rules, cfg.dpi_sec, cfg.audit_sec, cfg.consoles, null, cfg.app_limits);
@@ -952,9 +966,12 @@ if (mode == 'apply') {
 	let need_cat = (dpi_ok && (audit_en || has_lim || (cfg.enabled && qos.is_truthy(cfg.dpi_sec.enabled ?? '1')))) ||
 		       (cfg.enabled && length(cfg.app_rules) > 0);
 	let shared_catalog = need_cat ? qos.load_app_catalog() : null;
-	rc += apply_dpi(cfg.enabled, cfg.dpi_sec, cfg.global_sec, cfg.audit_sec, cfg.app_rules, cfg.consoles, shared_catalog, cfg.app_limits, mode == 'applimit-only');
-	/* Refresh nftables rules too so wait_for_sni transitions update DPI_MARK_DONE on classify/console_game rules */
+	let flush_state = { needed: false };
+	rc += apply_dpi(cfg.enabled, cfg.dpi_sec, cfg.global_sec, cfg.audit_sec, cfg.app_rules, cfg.consoles, shared_catalog, cfg.app_limits, mode == 'applimit-only', flush_state);
+	/* Refresh nftables rules before flushing offload so wait_for_sni & fw4 gate are already armed */
 	rc += apply_nftables(cfg.enabled, cfg.classifies, cfg.global_sec, cfg.app_rules, cfg.dpi_sec, cfg.audit_sec, cfg.consoles, shared_catalog, cfg.app_limits);
+	if (flush_state.needed)
+		flush_dpi_offload();
 } else if (mode == 'ports-only') {
 	rc += apply_ports(cfg.enabled, cfg.ports, null);
 } else if (mode == 'hostpol-only') {

@@ -173,12 +173,12 @@ void dpi_commit_app_metadata(struct dpi_ruleset *rs)
 	spin_lock_bh(&dpi_apps_lock);
 	for (i = 1; i <= dpi_app_count && i < DPI_MAX_APPS; i++) {
 		dpi_apps[i].blocked = 0;
+		dpi_apps[i].audit_grp = 0;
+		dpi_apps[i].cos = DPI_COS_AUDIT;
 		if (rs->staged_apps && rs->staged_apps[i].seen) {
 			strscpy(dpi_apps[i].app_name, rs->staged_apps[i].app_name,
 				DPI_APP_NAME_LEN);
 			dpi_apps[i].source = rs->staged_apps[i].source;
-			dpi_apps[i].audit_grp = 0;
-			dpi_apps[i].cos = DPI_COS_AUDIT;
 		}
 	}
 	for (i = 0; i < rs->n_doms; i++) {
@@ -493,17 +493,48 @@ static bool dpi_ruleset_removed_blocks(const struct dpi_ruleset *old_rs,
 	return false;
 }
 
+struct dpi_ct_sweep_ctx {
+	u8 cur_epoch;
+	bool clear_stale_blocked;
+	bool clear_done;
+};
+
+/*
+ * Invoked under nf_conntrack bucket spinlock by nf_ct_iterate_cleanup_net().
+ * Must never acquire dpi_flow_lock; performs only lock-free cmpxchg ct->mark
+ * sanitization and always returns 0 so no conntrack entries are deleted.
+ */
+static int dpi_ct_rebind_sweep_cb(struct nf_conn *ct, void *data)
+{
+#ifdef CONFIG_NF_CONNTRACK_MARK
+	const struct dpi_ct_sweep_ctx *ctx = data;
+	u32 mark = READ_ONCE(ct->mark);
+
+	if (ctx->clear_stale_blocked && dpi_ct_is_blocked_mark(mark) &&
+	    dpi_ct_blocked_epoch(mark) != ctx->cur_epoch)
+		dpi_ct_mark_update(ct, 0, DPI_MARK_BLOCKED_MASK);
+	if (ctx->clear_done && (mark & DPI_MARK_DONE))
+		dpi_ct_mark_update(ct, 0, DPI_MARK_DONE);
+#endif
+	return 0;
+}
+
 /* Re-evaluate active flows' POL2 audit/rate-limit group and block state after an atomic ruleset commit. */
 void dpi_rebind_flows_ruleset(const struct dpi_ruleset *old_rs,
 			      const struct dpi_ruleset *rs)
 {
 	bool blocks_removed;
+	bool old_had_blocks;
+	bool new_has_blocks;
 	u8 cur_epoch;
 	u32 bkt, i;
 
 	if (!rs)
 		return;
 
+	old_had_blocks = old_rs &&
+		(old_rs->n_blocked_doms || old_rs->n_blocked_sigs || old_rs->block_grp_mask);
+	new_has_blocks = !!(rs->n_blocked_doms || rs->n_blocked_sigs || rs->block_grp_mask);
 	blocks_removed = dpi_ruleset_removed_blocks(old_rs, rs);
 
 	spin_lock_bh(&dpi_flow_lock);
@@ -549,28 +580,31 @@ void dpi_rebind_flows_ruleset(const struct dpi_ruleset *old_rs,
 
 				dr = dpi_lookup_domain_suffix(rs, fe->host, strlen(fe->host));
 				if (dr) {
+					bool dr_blk = dpi_dom_rule_is_blocked(rs, dr);
+
 					dom_matched = true;
-					if (!(fe->flags & DPI_FFLAG_BT) &&
-					    fe->source != DPI_SRC_ELEPHANT &&
-					    fe->source != DPI_SRC_PPS_GUARD) {
+					if (dr_blk) {
+						now_blocked = true;
+						fe->audit_grp = dr->audit_grp;
+						fe->app_slot = dr->app_slot;
+					} else if (!(fe->flags & DPI_FFLAG_BT) &&
+						   fe->source != DPI_SRC_ELEPHANT &&
+						   fe->source != DPI_SRC_PPS_GUARD) {
 						fe->audit_grp = dr->audit_grp;
 						fe->app_slot = dr->app_slot;
 						if (!is_manual)
 							matched_cos = dr->cos;
 					}
-					if (dpi_dom_rule_is_blocked(rs, dr))
-						now_blocked = true;
 				} else if (!(fe->flags & DPI_FFLAG_BT) &&
 					   fe->source != DPI_SRC_ELEPHANT &&
-					   fe->source != DPI_SRC_PPS_GUARD &&
-					   fe->audit_grp > 0 &&
-					   fe->audit_grp < DPI_AUDIT_GRP_BT) {
-					fe->audit_grp = DPI_AUDIT_GRP_OTHER;
+					   fe->source != DPI_SRC_PPS_GUARD) {
+					if (fe->audit_grp > 0 && fe->audit_grp < DPI_AUDIT_GRP_BT)
+						fe->audit_grp = DPI_AUDIT_GRP_OTHER;
 					fe->app_slot = 0;
 				}
 			}
 
-			if (!now_blocked && rs->n_sigs > 0) {
+			if (!now_blocked) {
 				u16 sp = ntohs(fe->key.sport);
 				u16 dp = ntohs(fe->key.dport);
 				bool matched = false;
@@ -582,14 +616,18 @@ void dpi_rebind_flows_ruleset(const struct dpi_ruleset *old_rs,
 							 sr->min_len || sr->max_len);
 					bool hit = false;
 
+					if (sr->proto && sr->proto != fe->key.proto)
+						continue;
 					if (is_oaf) {
-						/* Re-evaluate already-identified OAF flows by preserved app_slot */
-						if (prev_app_slot != 0 &&
-						    sr->app_slot == prev_app_slot)
+						/* Re-evaluate only genuine OAF flows matching app_slot & port/proto */
+						if (fe->source == DPI_SRC_OAF_BYTES &&
+						    prev_app_slot != 0 &&
+						    sr->app_slot == prev_app_slot &&
+						    ((!sr->port_min && !sr->port_max) ||
+						     (dp >= sr->port_min && dp <= sr->port_max) ||
+						     (sp >= sr->port_min && sp <= sr->port_max)))
 							hit = true;
 					} else {
-						if (sr->proto && sr->proto != fe->key.proto)
-							continue;
 						if (!sr->port_min && !sr->port_max)
 							continue;
 						if ((dp >= sr->port_min && dp <= sr->port_max) ||
@@ -613,10 +651,13 @@ void dpi_rebind_flows_ruleset(const struct dpi_ruleset *old_rs,
 						matched = true;
 					}
 				}
-				if (best_sig && !dom_matched &&
-				    !(fe->flags & DPI_FFLAG_BT) &&
-				    fe->source != DPI_SRC_ELEPHANT &&
-				    fe->source != DPI_SRC_PPS_GUARD) {
+				if (best_sig && now_blocked) {
+					fe->audit_grp = best_sig->audit_grp;
+					fe->app_slot = best_sig->app_slot;
+				} else if (best_sig && !dom_matched &&
+					   !(fe->flags & DPI_FFLAG_BT) &&
+					   fe->source != DPI_SRC_ELEPHANT &&
+					   fe->source != DPI_SRC_PPS_GUARD) {
 					fe->audit_grp = best_sig->audit_grp;
 					fe->app_slot = best_sig->app_slot;
 					if (!is_manual)
@@ -627,9 +668,9 @@ void dpi_rebind_flows_ruleset(const struct dpi_ruleset *old_rs,
 				    fe->source != DPI_SRC_ELEPHANT &&
 				    fe->source != DPI_SRC_PPS_GUARD &&
 				    (fe->source == DPI_SRC_PORT_SIG ||
-				     fe->source == DPI_SRC_OAF_BYTES) &&
-				    fe->audit_grp > 0 && fe->audit_grp < DPI_AUDIT_GRP_BT) {
-					fe->audit_grp = DPI_AUDIT_GRP_OTHER;
+				     fe->source == DPI_SRC_OAF_BYTES)) {
+					if (fe->audit_grp > 0 && fe->audit_grp < DPI_AUDIT_GRP_BT)
+						fe->audit_grp = DPI_AUDIT_GRP_OTHER;
 					fe->app_slot = 0;
 				}
 			}
@@ -669,6 +710,29 @@ void dpi_rebind_flows_ruleset(const struct dpi_ruleset *old_rs,
 		}
 	}
 	spin_unlock_bh(&dpi_flow_lock);
+
+	/*
+	 * Sweep conntrack table lock-freely outside dpi_flow_lock:
+	 *  - On block removal: clear any stale evicted DPI_MARK_BLOCKED marks
+	 *    from older epochs immediately so 7-epoch wraparound can never
+	 *    resurrect a previously unblocked idle flow.
+	 *  - On 0 -> >0 blocks transition: clear stale DPI_MARK_DONE marks
+	 *    (e.g. stamped when dpi=0/audit=0) so pre-existing flows evaluate
+	 *    newly enabled port bsig rules after offload flush.
+	 */
+	if (blocks_removed || (!old_had_blocks && new_has_blocks)) {
+		struct dpi_ct_sweep_ctx sweep = {
+			.cur_epoch = cur_epoch,
+			.clear_stale_blocked = blocks_removed,
+			.clear_done = (!old_had_blocks && new_has_blocks),
+		};
+		struct nf_ct_iter_data iter_data = {
+			.net = &init_net,
+			.data = &sweep,
+		};
+
+		nf_ct_iterate_cleanup_net(dpi_ct_rebind_sweep_cb, &iter_data);
+	}
 }
 
 u32 dpi_tuple_hash(const struct dpi_tuple_key *key)
@@ -717,13 +781,12 @@ static void dpi_flow_evict_one_locked(u32 start_bkt)
 	struct dpi_flow_entry *oldest_blocked = NULL;
 
 	/*
-	 * Bounded O(16 buckets) scan: prefer evicting non-blocked entries,
-	 * falling back to oldest blocked entry (DPI_MARK_BLOCKED is persisted
-	 * in ct->mark). If local window is empty, probe a rotating cursor window
-	 * so skewed bucket distributions cannot starve eviction.
+	 * Prefer evicting non-blocked entries across the table before ever
+	 * falling back to evicting a blocked entry so active blocked flows
+	 * remain tracked in dpi_flow_ht for accurate selective unblock/stats.
 	 */
 	dpi_flow_evict_scan_window(start_bkt, &oldest, &oldest_blocked);
-	if (!oldest && !oldest_blocked) {
+	if (!oldest) {
 		u32 tries;
 
 		for (tries = 0; tries < DPI_FLOW_HASH_BUCKETS / 16; tries++) {
@@ -731,7 +794,7 @@ static void dpi_flow_evict_one_locked(u32 start_bkt)
 
 			dpi_evict_cursor = (cur + 16) & (DPI_FLOW_HASH_BUCKETS - 1);
 			dpi_flow_evict_scan_window(cur, &oldest, &oldest_blocked);
-			if (oldest || oldest_blocked)
+			if (oldest)
 				break;
 		}
 	}
@@ -1108,6 +1171,7 @@ static unsigned int dpi_forward_hook(void *priv, struct sk_buff *skb,
 	u8 out_cos = 0;
 	bool out_cos_valid = false;
 	bool out_blocked = false;
+	bool blocked_recheck = false;
 	u8 out_src = DPI_SRC_NONE;
 	u8 out_grp = 0;
 	u16 out_app = 0;
@@ -1334,6 +1398,7 @@ static unsigned int dpi_forward_hook(void *priv, struct sk_buff *skb,
 	/* Fast-drop path for already-blocked flows (bypasses payload inspection and max_pkts cutoff) */
 	if (unlikely(has_blocks)) {
 		bool already_blocked = false;
+		bool re_done = false;
 		u16 b_app = 0;
 		u8 b_grp = 0;
 
@@ -1342,12 +1407,31 @@ static unsigned int dpi_forward_hook(void *priv, struct sk_buff *skb,
 			struct dpi_flow_entry *bfe = dpi_flow_lookup_locked(&key, khash);
 
 			if (bfe && (bfe->flags & DPI_FFLAG_BLOCKED)) {
+				u8 cur_epoch = READ_ONCE(dpi_block_epoch);
+
 				bfe->pkts++;
 				bfe->bytes += skb->len;
 				bfe->last_jiffies = jiffies;
 				b_app = bfe->app_slot;
 				b_grp = bfe->audit_grp;
 				already_blocked = true;
+				if (!dpi_ct_is_blocked_mark(mark) ||
+				    dpi_ct_blocked_epoch(mark) != cur_epoch)
+					dpi_ct_mark_update(ct,
+							   DPI_MARK_BLOCKED_VAL(cur_epoch),
+							   DPI_MARK_BLOCKED_MASK);
+			} else if (bfe && (bfe->flags & DPI_FFLAG_DONE) &&
+				   ct_pkts > max_pkts && rs_gen == dpi_active_gen) {
+				/*
+				 * Flow already passed current ruleset rebind and is finalized;
+				 * re-stamp DPI_MARK_DONE immediately after a 0->blocks sweep
+				 * so benign flows return to HW offload on the very next packet.
+				 */
+				bfe->pkts++;
+				bfe->bytes += skb->len;
+				bfe->last_jiffies = jiffies;
+				dpi_ct_mark_update(ct, DPI_MARK_DONE, 0);
+				re_done = true;
 			}
 		}
 		spin_unlock_bh(&dpi_flow_lock);
@@ -1355,6 +1439,10 @@ static unsigned int dpi_forward_hook(void *priv, struct sk_buff *skb,
 			rcu_read_unlock();
 			dpi_record_block(b_app, b_grp, skb->len, false);
 			return NF_DROP;
+		}
+		if (re_done) {
+			rcu_read_unlock();
+			return NF_ACCEPT;
 		}
 	}
 
@@ -1373,7 +1461,7 @@ static unsigned int dpi_forward_hook(void *priv, struct sk_buff *skb,
 					      ntohs(key.sport), ntohs(key.dport),
 					      &res);
 		rcu_read_unlock();
-		if (!res.blocked && !is_exempt && eleph_bytes > 0 &&
+		if (!res.blocked && !is_manual_flow && !is_exempt && eleph_bytes > 0 &&
 		    ct_pkts < eleph_max_pkts && ct_bytes < eleph_bytes &&
 		    ct_bytes >= (u64)ct_pkts * 512ULL)
 			return NF_ACCEPT;
@@ -1471,6 +1559,7 @@ static unsigned int dpi_forward_hook(void *priv, struct sk_buff *skb,
 			 */
 			if (fe->flags & DPI_FFLAG_BLOCKED) {
 				out_blocked = true;
+				blocked_recheck = true;
 				out_app = fe->app_slot;
 				out_grp = fe->audit_grp;
 				out_cos = DPI_COS_BLOCK;
@@ -1492,7 +1581,8 @@ static unsigned int dpi_forward_hook(void *priv, struct sk_buff *skb,
 					(out_grp > 0 && out_grp <= DPI_AUDIT_GRP_MAX &&
 					 !!(block_grp_mask & BIT(out_grp)));
 
-				fe->flags |= DPI_FFLAG_L7_SEEN;
+				if (pay_len > 0 || res.host[0])
+					fe->flags |= DPI_FFLAG_L7_SEEN;
 				if (out_blocked) {
 					out_cos = DPI_COS_BLOCK;
 					out_cos_valid = false;
@@ -1595,6 +1685,7 @@ static unsigned int dpi_forward_hook(void *priv, struct sk_buff *skb,
 					fe->flags |= DPI_FFLAG_DONE;
 					if (fe_manual && fe->manual_cos <= 7) {
 						out_cos = fe->manual_cos;
+						fe->cos = out_cos;
 						out_cos_valid = qos_enabled;
 					}
 				}
@@ -1639,7 +1730,7 @@ static unsigned int dpi_forward_hook(void *priv, struct sk_buff *skb,
 				}
 			} else if (res.host[0]) {
 				finalize_done = true;
-			} else if (!is_exempt && eleph_bytes > 0 &&
+			} else if (!is_manual_flow && !is_exempt && eleph_bytes > 0 &&
 				   total_bytes >= eleph_bytes) {
 				out_src = DPI_SRC_ELEPHANT;
 				out_grp = DPI_AUDIT_GRP_ELEPHANT;
@@ -1710,7 +1801,7 @@ static unsigned int dpi_forward_hook(void *priv, struct sk_buff *skb,
 			       out_grp, out_app, emit_host, total_bytes);
 
 	if (out_blocked) {
-		dpi_record_block(out_app, out_grp, skb->len, true);
+		dpi_record_block(out_app, out_grp, skb->len, !blocked_recheck);
 		return NF_DROP;
 	}
 

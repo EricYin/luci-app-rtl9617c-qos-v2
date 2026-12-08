@@ -731,6 +731,8 @@ void dpi_inspect_payload(const struct dpi_ruleset *rs,
 					if (dr_blk || !res->matched) {
 						res->matched = true;
 						res->blocked = dr_blk;
+						if (dr_blk)
+							res->is_bt = false;
 						res->cos = dr_blk ? DPI_COS_BLOCK :
 							   ((dr->cos <= 7) ? dr->cos : DPI_COS_AUDIT);
 						res->source = DPI_SRC_TLS_SNI;
@@ -752,6 +754,8 @@ void dpi_inspect_payload(const struct dpi_ruleset *rs,
 						if (dr_blk || !res->matched) {
 							res->matched = true;
 							res->blocked = dr_blk;
+							if (dr_blk)
+								res->is_bt = false;
 							res->cos = dr_blk ? DPI_COS_BLOCK :
 								   ((dr->cos <= 7) ? dr->cos : DPI_COS_AUDIT);
 							res->source = DPI_SRC_HTTP_HOST;
@@ -778,6 +782,8 @@ void dpi_inspect_payload(const struct dpi_ruleset *rs,
 					if (dr_blk || !res->matched) {
 						res->matched = true;
 						res->blocked = dr_blk;
+						if (dr_blk)
+							res->is_bt = false;
 						res->cos = dr_blk ? DPI_COS_BLOCK :
 							   ((dr->cos <= 7) ? dr->cos : DPI_COS_AUDIT);
 						res->source = DPI_SRC_QUIC_SNI;
@@ -832,13 +838,19 @@ void dpi_inspect_payload(const struct dpi_ruleset *rs,
 		if (sr_blk) {
 			res->matched = true;
 			res->blocked = true;
+			res->is_bt = false;
 			res->cos = DPI_COS_BLOCK;
 			res->source = (sr->n_bytes || sr->lit_len) ? DPI_SRC_OAF_BYTES : DPI_SRC_PORT_SIG;
 			res->audit_grp = sr->audit_grp;
 			res->app_slot = sr->app_slot;
 			return;
 		}
-		if (!res->matched && (len > 0 || sr->port_min || sr->port_max)) {
+		/*
+		 * Defer non-blocked port-only classification until an L4 payload packet arrives
+		 * (len > 0) so TCP SYN packets never prematurely finalize DPI_MARK_DONE before
+		 * TLS SNI / HTTP Host / OAF byte block rules can inspect the first payload.
+		 */
+		if (!res->matched && len > 0) {
 			res->matched = true;
 			res->blocked = false;
 			res->cos = (sr->cos <= 7) ? sr->cos : DPI_COS_AUDIT;

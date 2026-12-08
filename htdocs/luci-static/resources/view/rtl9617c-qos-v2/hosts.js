@@ -59,8 +59,12 @@ function renderLiveHosts(container, data, prevData, hints) {
 			class: 'btn cbi-button',
 			click: function() {
 				clearBtn.disabled = true;
-				q.callClearHostMib(mac).then(function() {
+				q.callClearHostMib(mac).then(function(res) {
 					clearBtn.disabled = false;
+					if (res && res.ok === false) {
+						ui.addNotification(null, E('p', {}, [_('Clear failed: %s').format(res.error || '')]), 'error');
+						return;
+					}
 					ui.addNotification(null, E('p', {}, [_('Cleared cumulative traffic counters for device %s.').format(mac)]), 'info');
 				}).catch(function(err) {
 					clearBtn.disabled = false;
@@ -106,8 +110,12 @@ function renderLiveHosts(container, data, prevData, hints) {
 		class: 'btn cbi-button',
 		click: function() {
 			clearAllBtn.disabled = true;
-			q.callClearHostMib('').then(function() {
+			q.callClearHostMib('').then(function(res) {
 				clearAllBtn.disabled = false;
+				if (res && res.ok === false) {
+					ui.addNotification(null, E('p', {}, [_('Clear failed: %s').format(res.error || '')]), 'error');
+					return;
+				}
 				ui.addNotification(null, E('p', {}, [_('Cleared cumulative traffic counters for all devices.')]), 'info');
 			}).catch(function(err) {
 				clearAllBtn.disabled = false;

@@ -438,9 +438,9 @@ static int rules_handle_line(char *line)
 			new_rs->gen = ++commit_gen;
 		old = rcu_dereference_protected(dpi_active_rs,
 						lockdep_is_held(&dpi_rules_lock));
+		dpi_commit_app_metadata(new_rs);
 		rcu_assign_pointer(dpi_active_rs, new_rs);
 		staged_rs = NULL;
-		dpi_commit_app_metadata(new_rs);
 		dpi_rebind_flows_ruleset(old, new_rs);
 		if (old)
 			call_rcu(&old->rcu, dpi_ruleset_free_rcu);
@@ -762,17 +762,30 @@ static ssize_t reclassify_write(struct file *file, const char __user *ubuf,
 		 * Perform flow-table update and lock-free ct->mark update together under
 		 * dpi_flow_lock so a concurrent ruleset commit cannot race DPI_MARK_DONE.
 		 */
-		spin_lock_bh(&dpi_flow_lock);
 		{
-			u32 cur_mark = 0;
-			bool ct_blocked = false;
+			bool rs_has_blocks = false;
+			const struct dpi_ruleset *active_rs;
+
+			rcu_read_lock();
+			active_rs = rcu_dereference(dpi_active_rs);
+			if (active_rs)
+				rs_has_blocks = !!(active_rs->n_blocked_doms ||
+						   active_rs->n_blocked_sigs ||
+						   active_rs->block_grp_mask);
+			rcu_read_unlock();
+
+			spin_lock_bh(&dpi_flow_lock);
+			{
+				u32 cur_mark = 0;
+				bool ct_blocked = false;
 #ifdef CONFIG_NF_CONNTRACK_MARK
-			cur_mark = READ_ONCE(ct->mark);
-			ct_blocked = (dpi_ct_blocked_epoch(cur_mark) == READ_ONCE(dpi_block_epoch)) &&
-				     dpi_ct_is_blocked_mark(cur_mark);
+				cur_mark = READ_ONCE(ct->mark);
+				ct_blocked = rs_has_blocks &&
+					     dpi_ct_is_blocked_mark(cur_mark) &&
+					     (dpi_ct_blocked_epoch(cur_mark) == READ_ONCE(dpi_block_epoch));
 #endif
-			fe = dpi_flow_lookup_locked(&okey, khash);
-			is_blocked = (fe && (fe->flags & DPI_FFLAG_BLOCKED)) || ct_blocked;
+				fe = dpi_flow_lookup_locked(&okey, khash);
+				is_blocked = (fe && (fe->flags & DPI_FFLAG_BLOCKED)) || ct_blocked;
 
 			if (!is_clear && is_blocked) {
 				/* Never allow reclassify to overwrite or unblock a blocked flow */
@@ -832,8 +845,9 @@ static ssize_t reclassify_write(struct file *file, const char __user *ubuf,
 				dpi_ct_mark_update(ct, 0,
 						   DPI_MARK_MANUAL | DPI_MARK_COS_VALID | DPI_MARK_COS_MASK);
 			}
+			}
+			spin_unlock_bh(&dpi_flow_lock);
 		}
-		spin_unlock_bh(&dpi_flow_lock);
 
 		if (oom_err) {
 			nf_ct_put(ct);

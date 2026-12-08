@@ -180,6 +180,7 @@ return view.extend({
 				? _('Tip: Clicking Q6 / Q2 / Q0 writes the upper ct->mark bits in kmod-rtl9617c-dpi and seamlessly re-installs the flow into L3FE hardware with the new queue. Hardware-offloaded flows show cumulative conntrack counters synced periodically; live rate reflects conntrack byte deltas.')
 				: _('Tip: Pure hardware QoS mode (kmod-rtl9617c-dpi not loaded). Use Game boost or Limit for hardware console UDP priority and ASIC MAC Host Policing.');
 		}
+		syncDpiControls(false);
 
 		function renderTable(data) {
 			lastData = data;
