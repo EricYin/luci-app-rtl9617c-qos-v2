@@ -5,22 +5,28 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   checks:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
 
       - name: Install build deps for host ucode & gettext
         run: sudo apt-get update -qq && sudo apt-get install -y -qq cmake libjson-c-dev gettext
 
-      - name: Build host ucode (fs + math) and run QoS v2 unit tests
+      - name: Build host ucode (fs + math), compile-check scripts, and run QoS v2 unit tests
         run: |
           set -euo pipefail
           tmpdir=$(mktemp -d)
           trap 'rm -rf "$tmpdir"' EXIT
-          git clone --depth=1 https://github.com/jow-/ucode.git "$tmpdir/ucode"
+          UCODE_SHA="dcfb42fce160eba72cb351875cf3380d6c00270e"
+          git init -q "$tmpdir/ucode"
+          git -C "$tmpdir/ucode" fetch --depth=1 https://github.com/jow-/ucode.git "$UCODE_SHA"
+          git -C "$tmpdir/ucode" checkout -q FETCH_HEAD
           cmake -S "$tmpdir/ucode" -B "$tmpdir/build" \
             -DFS_SUPPORT=ON -DMATH_SUPPORT=ON \
             -DDEBUG_SUPPORT=OFF -DIO_SUPPORT=OFF -DNETADDR_SUPPORT=OFF \
@@ -31,8 +37,17 @@ jobs:
             -DDIGEST_SUPPORT=OFF -DDIGEST_SUPPORT_EXTENDED=OFF
           cmake --build "$tmpdir/build" -j"$(nproc)"
           "$tmpdir/build/ucode" -L "$tmpdir/build/*.so" -L "$PWD/root/usr/share/ucode/*.uc" tests/test_qos_v2.uc
+          mkdir -p "$tmpdir/stubs"
+          printf 'export function cursor() { return null; }\n' > "$tmpdir/stubs/uci.uc"
+          for uc in \
+            root/usr/libexec/rtl9617c-audit-logger \
+            root/usr/libexec/rtl9617c-qos-v2-apply \
+            root/usr/libexec/rtl9617c-qos-v2-autorate \
+            root/usr/share/rpcd/ucode/luci.rtl9617c-qos-v2; do
+            "$tmpdir/build/ucode" -L "$tmpdir/build/*.so" -L "$tmpdir/stubs/*.uc" -L "$PWD/root/usr/share/ucode/*.uc" -c "$uc"
+          done
 
-      - name: Validate shell scripts, JS views, JSON, PO, and CSS
+      - name: Validate shell scripts, JS views, JSON, PO parity, and CSS
         run: |
           set -euo pipefail
           for s in \
@@ -47,12 +62,70 @@ jobs:
           done
           msgfmt -c -o /dev/null po/zh_Hans/rtl9617c-qos-v2.po
           python3 - <<'PY'
-          import glob, json
+          import glob, json, os, re
+
           for path in glob.glob("**/*.json", recursive=True):
               with open(path, encoding="utf-8") as f:
                   json.load(f)
+
+          def unescape(s):
+              out, i, n = [], 0, len(s)
+              while i < n:
+                  if s[i] == '\\' and i + 1 < n:
+                      c = s[i + 1]
+                      out.append({'n': '\n', 't': '\t', 'r': '\r', '"': '"', "'": "'", '\\': '\\'}.get(c, c))
+                      i += 2
+                  else:
+                      out.append(s[i])
+                      i += 1
+              return ''.join(out)
+
+          str_re = re.compile(r"(?<![A-Za-z0-9_$])_\(\s*('(?:\\.|[^'\\])*'|\"(?:\\.|[^\"\\])*\")")
+          js_keys = set()
+          for path in glob.glob("htdocs/**/*.js", recursive=True):
+              txt = open(path, encoding="utf-8").read()
+              for m in str_re.finditer(txt):
+                  js_keys.add(unescape(m.group(1)[1:-1]))
+
+          entries, dups, empty = {}, [], []
+          cur_id = cur_str = mode = None
+          for raw in open("po/zh_Hans/rtl9617c-qos-v2.po", encoding="utf-8"):
+              line = raw.strip()
+              if not line or line.startswith('#'):
+                  continue
+              if line.startswith('msgid '):
+                  if cur_id is not None and cur_id != "":
+                      if cur_id in entries:
+                          dups.append(cur_id)
+                      entries[cur_id] = cur_str
+                      if cur_str == "":
+                          empty.append(cur_id)
+                  cur_id = unescape(line[6:].strip()[1:-1])
+                  cur_str = ""
+                  mode = 'id'
+              elif line.startswith('msgstr '):
+                  cur_str = unescape(line[7:].strip()[1:-1])
+                  mode = 'str'
+              elif line.startswith('"'):
+                  val = unescape(line[1:-1])
+                  if mode == 'id':
+                      cur_id += val
+                  elif mode == 'str':
+                      cur_str += val
+          if cur_id is not None and cur_id != "":
+              if cur_id in entries:
+                  dups.append(cur_id)
+              entries[cur_id] = cur_str
+              if cur_str == "":
+                  empty.append(cur_id)
+
+          missing = sorted(k for k in js_keys if k not in entries)
+          assert not missing, f"Missing zh_Hans PO keys: {missing[:20]}"
+          assert not dups, f"Duplicate PO msgids: {dups[:10]}"
+          assert not empty, f"Empty PO msgstrs: {empty[:10]}"
+
           css = open("htdocs/luci-static/resources/rtl9617c-qos-v2/common.css", encoding="utf-8").read()
           assert css.count("{") == css.count("}"), "Unbalanced braces in common.css"
           assert 'not([data-argon-mode="light"])' not in css, "Regressed dark-mode selector in common.css"
-          print("QoS v2 static checks: PASS")
+          print(f"QoS v2 static checks: PASS ({len(js_keys)} JS keys, {len(entries)} PO entries, 0 missing/dups/empty)")
           PY
