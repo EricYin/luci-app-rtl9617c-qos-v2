@@ -84,11 +84,14 @@ define Build/Prepare
 	$(CP) ./root/. $(PKG_BUILD_DIR)/root/
 endef
 
-define Build/Compile
 ifneq ($(CONFIG_PACKAGE_kmod-rtl9617c-dpi),)
+define Build/Compile
 	+$(KERNEL_MAKE) M="$(PKG_BUILD_DIR)/kmod" modules
-endif
 endef
+else
+define Build/Compile
+endef
+endif
 
 define Package/luci-app-rtl9617c-qos-v2/install
 	$(INSTALL_DIR) $(1)/www
