@@ -32,7 +32,7 @@ define Package/luci-app-rtl9617c-qos-v2
   TITLE:=RTL9617C Smart Hardware SQM v2 & Live Cockpit UI
   PKGARCH:=all
   CONFLICTS:=luci-app-rtl9617c-qos
-  DEPENDS:=@TARGET_rtl9617c +kmod-rtl9617c-dpi +luci-base +tc +kmod-sched-core +kmod-sched-flower +kmod-sched-act-police +kmod-sched-mqprio +rpcd-mod-ucode +ucode-mod-fs +ucode-mod-uci
+  DEPENDS:=@TARGET_rtl9617c +kmod-rtl9617c-dpi +luci-base +tc +kmod-sched-core +kmod-sched-flower +kmod-sched-act-police +rpcd-mod-ucode +ucode-mod-fs +ucode-mod-uci
   URL:=https://github.com/crysister/luci-app-rtl9617c-qos-v2
 endef
 

@@ -44,9 +44,12 @@ html[data-argon-mode] .rq-cat-modal {
 .rtlqos *, .rtlqos *::before, .rtlqos *::after,
 .rq-cat-modal *, .rq-cat-modal *::before, .rq-cat-modal *::after { box-sizing: border-box; }
 
+/* Apply system-dark fallback only on themes that support auto dark mode (never on light-only Material / OpenWrt2020 or Vantage Light) */
 @media (prefers-color-scheme: dark) {
-	:root:not([data-argon-mode="light"]):not([data-darkmode="false"]) .rtlqos,
-	:root:not([data-argon-mode="light"]):not([data-darkmode="false"]) .rq-cat-modal {
+	html[data-argon-mode="normal"] .rtlqos,
+	html[data-argon-mode="normal"] .rq-cat-modal,
+	html[data-vt-look-theme]:not([data-darkmode="false"]) .rtlqos,
+	html[data-vt-look-theme]:not([data-darkmode="false"]) .rq-cat-modal {
 		--rq-border: var(--v-line, var(--border-color, #3c3c3c));
 		--rq-border-2: var(--v-line-2, var(--control-border, #515151));
 		--rq-muted: var(--v-text-3, var(--muted-text, #adb5bd));

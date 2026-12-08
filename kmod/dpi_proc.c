@@ -723,21 +723,14 @@ static ssize_t reclassify_write(struct file *file, const char __user *ubuf,
 		return -ENOENT;
 
 	ct = nf_ct_tuplehash_to_ctrack(h);
-	if (is_clear) {
-		dpi_ct_mark_update(ct, DPI_MARK_DONE,
-				   DPI_MARK_MANUAL | DPI_MARK_COS_VALID | DPI_MARK_COS_MASK);
-	} else {
-		u32 set_bits = DPI_MARK_DONE | DPI_MARK_MANUAL | DPI_MARK_COS_VALID |
-			       ((cos & 0x7U) << DPI_MARK_COS_SHIFT);
-		dpi_ct_mark_update(ct, set_bits, DPI_MARK_COS_MASK | DPI_MARK_BT);
-	}
 	was_offloaded = test_bit(IPS_OFFLOAD_BIT, &ct->status);
 
-	/* Sync our flow table metadata using the canonical original tuple */
+	/* Sync our flow table metadata first so active policy blocks are never bypassed */
 	{
 		const struct nf_conntrack_tuple *ot = &ct->tuplehash[IP_CT_DIR_ORIGINAL].tuple;
 		struct dpi_tuple_key okey;
 		struct dpi_flow_entry *fe;
+		bool is_blocked = false;
 		u32 khash;
 
 		memset(&okey, 0, sizeof(okey));
@@ -755,20 +748,45 @@ static ssize_t reclassify_write(struct file *file, const char __user *ubuf,
 		}
 		khash = dpi_tuple_hash(&okey);
 		spin_lock_bh(&dpi_flow_lock);
-		fe = dpi_flow_upsert_locked(&okey, khash);
+		fe = is_clear ? dpi_flow_lookup_locked(&okey, khash) :
+				dpi_flow_upsert_locked(&okey, khash);
 		if (fe) {
+			is_blocked = !!(fe->flags & DPI_FFLAG_BLOCKED);
 			if (is_clear) {
 				fe->flags &= ~(DPI_FFLAG_MANUAL | DPI_FFLAG_COS_VALID);
-				fe->source = DPI_SRC_NONE;
-			} else {
+				if (!is_blocked)
+					fe->source = DPI_SRC_NONE;
+				fe->last_jiffies = jiffies;
+			} else if (!is_blocked) {
 				fe->cos = (u8)cos;
 				fe->source = DPI_SRC_MANUAL;
 				fe->flags |= DPI_FFLAG_DONE | DPI_FFLAG_MANUAL | DPI_FFLAG_COS_VALID;
 				fe->flags &= ~DPI_FFLAG_BT;
+				fe->last_jiffies = jiffies;
 			}
-			fe->last_jiffies = jiffies;
 		}
 		spin_unlock_bh(&dpi_flow_lock);
+
+		if (is_blocked && !is_clear) {
+			nf_ct_put(ct);
+			return -EPERM;
+		}
+
+		if (is_clear) {
+			if (is_blocked) {
+				dpi_ct_mark_update(ct, 0,
+						   DPI_MARK_DONE | DPI_MARK_MANUAL |
+						   DPI_MARK_COS_VALID | DPI_MARK_COS_MASK);
+			} else {
+				dpi_ct_mark_update(ct, DPI_MARK_DONE,
+						   DPI_MARK_MANUAL | DPI_MARK_COS_VALID |
+						   DPI_MARK_COS_MASK);
+			}
+		} else {
+			u32 set_bits = DPI_MARK_DONE | DPI_MARK_MANUAL | DPI_MARK_COS_VALID |
+				       ((cos & 0x7U) << DPI_MARK_COS_SHIFT);
+			dpi_ct_mark_update(ct, set_bits, DPI_MARK_COS_MASK | DPI_MARK_BT);
+		}
 	}
 
 	nf_ct_put(ct);
@@ -789,29 +807,49 @@ static const struct proc_ops reclassify_fops = {
 	.proc_lseek = noop_llseek,
 };
 
-/* --- /proc/rtl9617c_dpi/audit_log (newest-first atomic snapshot of ring) --- */
-struct audit_log_snap {
-	u32 count;
-	struct dpi_audit_event items[];
+/* --- /proc/rtl9617c_dpi/audit_log (newest-first cursor over ring, no bulk lock copy) --- */
+struct audit_log_cursor {
+	u64 start_head;
+	u32 total;
+	struct dpi_audit_event cur;
 };
+
+static void *audit_log_fetch(struct audit_log_cursor *cur, loff_t pos)
+{
+	u64 target_seq;
+	bool ok = false;
+
+	if (!cur || pos < 0 || (u64)pos >= cur->total)
+		return NULL;
+
+	target_seq = cur->start_head - (u64)pos;
+
+	spin_lock_bh(&dpi_audit_lock);
+	if (dpi_audit_ring && dpi_audit_count > 0 &&
+	    target_seq > 0 && target_seq <= dpi_audit_next_seq &&
+	    (dpi_audit_next_seq - target_seq) < (u64)dpi_audit_count) {
+		const struct dpi_audit_event *src =
+			&dpi_audit_ring[(target_seq - 1) & DPI_AUDIT_RING_MASK];
+
+		if (src->seq == target_seq) {
+			cur->cur = *src;
+			ok = true;
+		}
+	}
+	spin_unlock_bh(&dpi_audit_lock);
+
+	return ok ? &cur->cur : NULL;
+}
 
 static void *audit_log_seq_start(struct seq_file *m, loff_t *pos)
 {
-	struct audit_log_snap *snap = m->private;
-
-	if (!snap || *pos >= snap->count)
-		return NULL;
-	return &snap->items[*pos];
+	return audit_log_fetch(m->private, *pos);
 }
 
 static void *audit_log_seq_next(struct seq_file *m, void *v, loff_t *pos)
 {
-	struct audit_log_snap *snap = m->private;
-
 	(*pos)++;
-	if (!snap || *pos >= snap->count)
-		return NULL;
-	return &snap->items[*pos];
+	return audit_log_fetch(m->private, *pos);
 }
 
 static void audit_log_seq_stop(struct seq_file *m, void *v)
@@ -867,10 +905,8 @@ static atomic_t audit_log_readers = ATOMIC_INIT(0);
 
 static int audit_log_open(struct inode *inode, struct file *file)
 {
-	struct audit_log_snap *snap = NULL;
+	struct audit_log_cursor *cur;
 	struct seq_file *m;
-	u32 alloc_cnt, cnt, i;
-	u64 head;
 	int ret;
 
 	if (atomic_inc_return(&audit_log_readers) > DPI_AUDIT_MAX_READERS) {
@@ -878,34 +914,26 @@ static int audit_log_open(struct inode *inode, struct file *file)
 		return -EBUSY;
 	}
 
-	alloc_cnt = min_t(u32, READ_ONCE(dpi_audit_count), DPI_AUDIT_RING_SIZE);
-	if (alloc_cnt > 0 && dpi_audit_ring) {
-		snap = vmalloc(struct_size(snap, items, alloc_cnt));
-		if (!snap) {
-			atomic_dec(&audit_log_readers);
-			return -ENOMEM;
-		}
-
-		spin_lock_bh(&dpi_audit_lock);
-		cnt = min_t(u32, dpi_audit_count, alloc_cnt);
-		head = dpi_audit_next_seq;
-		snap->count = cnt;
-		for (i = 0; i < cnt; i++) {
-			u64 idx = (head - 1 - i) & DPI_AUDIT_RING_MASK;
-
-			snap->items[i] = dpi_audit_ring[idx];
-		}
-		spin_unlock_bh(&dpi_audit_lock);
+	cur = kzalloc(sizeof(*cur), GFP_KERNEL);
+	if (!cur) {
+		atomic_dec(&audit_log_readers);
+		return -ENOMEM;
 	}
+
+	spin_lock_bh(&dpi_audit_lock);
+	cur->start_head = dpi_audit_next_seq;
+	cur->total = dpi_audit_ring ?
+		     min_t(u32, dpi_audit_count, DPI_AUDIT_RING_SIZE) : 0;
+	spin_unlock_bh(&dpi_audit_lock);
 
 	ret = seq_open(file, &audit_log_seq_ops);
 	if (ret) {
-		vfree(snap);
+		kfree(cur);
 		atomic_dec(&audit_log_readers);
 		return ret;
 	}
 	m = file->private_data;
-	m->private = snap;
+	m->private = cur;
 	return 0;
 }
 
@@ -914,7 +942,7 @@ static int audit_log_release(struct inode *inode, struct file *file)
 	struct seq_file *m = file->private_data;
 
 	if (m && m->private) {
-		vfree(m->private);
+		kfree(m->private);
 		m->private = NULL;
 	}
 	atomic_dec(&audit_log_readers);

@@ -333,8 +333,9 @@ void dpi_rebind_flows_ruleset(const struct dpi_ruleset *rs)
 
 		hlist_for_each_entry(fe, &dpi_flow_ht[bkt], hnode) {
 			bool was_blocked = !!(fe->flags & DPI_FFLAG_BLOCKED);
+			bool is_manual = !!(fe->flags & DPI_FFLAG_MANUAL);
 			bool now_blocked = false;
-			u8 matched_cos = DPI_COS_AUDIT;
+			u8 matched_cos = is_manual ? fe->cos : DPI_COS_AUDIT;
 
 			if (fe->flags & DPI_FFLAG_BT) {
 				fe->audit_grp = DPI_AUDIT_GRP_BT;
@@ -344,58 +345,76 @@ void dpi_rebind_flows_ruleset(const struct dpi_ruleset *rs)
 				fe->audit_grp = DPI_AUDIT_GRP_ELEPHANT;
 				now_blocked = !!(rs->block_grp_mask & BIT(DPI_AUDIT_GRP_ELEPHANT));
 				matched_cos = READ_ONCE(dpi_cfg.elephant_cos);
-			} else if (fe->flags & DPI_FFLAG_MANUAL) {
-				now_blocked = (fe->audit_grp > 0 && fe->audit_grp <= DPI_AUDIT_GRP_MAX &&
-					       (rs->block_grp_mask & BIT(fe->audit_grp)));
-				matched_cos = fe->cos;
 			} else if (fe->source == DPI_SRC_PPS_GUARD) {
 				now_blocked = (rs->block_grp_mask & BIT(DPI_AUDIT_GRP_PPS)) != 0;
 				matched_cos = fe->cos;
-			} else if (fe->host[0]) {
-				const struct dpi_dom_rule *dr;
+			} else {
+				/*
+				 * Always evaluate domain and port-signature blocks even for
+				 * manually prioritized flows so newly added block rules cannot
+				 * be bypassed by a prior manual CoS override.
+				 */
+				if (is_manual && fe->audit_grp > 0 &&
+				    fe->audit_grp <= DPI_AUDIT_GRP_MAX &&
+				    (rs->block_grp_mask & BIT(fe->audit_grp)))
+					now_blocked = true;
 
-				dr = dpi_lookup_domain_suffix(rs, fe->host, strlen(fe->host));
-				if (dr) {
-					fe->audit_grp = dr->audit_grp;
-					fe->app_slot = dr->app_slot;
-					matched_cos = dr->cos;
-					now_blocked = (dr->blocked != 0) ||
-						(dr->audit_grp > 0 && dr->audit_grp <= DPI_AUDIT_GRP_MAX &&
-						 (rs->block_grp_mask & BIT(dr->audit_grp)));
-				} else if (fe->audit_grp > 0 && fe->audit_grp < DPI_AUDIT_GRP_BT) {
-					fe->audit_grp = DPI_AUDIT_GRP_OTHER;
-					fe->app_slot = 0;
-				}
-			} else if (rs->n_sigs > 0) {
-				u16 sp = ntohs(fe->key.sport);
-				u16 dp = ntohs(fe->key.dport);
-				bool matched = false;
+				if (fe->host[0]) {
+					const struct dpi_dom_rule *dr;
 
-				for (i = 0; i < rs->n_sigs; i++) {
-					const struct dpi_sig_rule *sr = &rs->sigs[i];
-
-					if (sr->n_bytes || sr->lit_len || sr->min_len || sr->max_len)
-						continue;
-					if (sr->proto && sr->proto != fe->key.proto)
-						continue;
-					if (!sr->port_min && !sr->port_max)
-						continue;
-					if ((dp >= sr->port_min && dp <= sr->port_max) ||
-					    (sp >= sr->port_min && sp <= sr->port_max)) {
-						fe->audit_grp = sr->audit_grp;
-						fe->app_slot = sr->app_slot;
-						matched_cos = sr->cos;
-						now_blocked = (sr->blocked != 0) ||
-							(sr->audit_grp > 0 && sr->audit_grp <= DPI_AUDIT_GRP_MAX &&
-							 (rs->block_grp_mask & BIT(sr->audit_grp)));
-						matched = true;
-						break;
+					dr = dpi_lookup_domain_suffix(rs, fe->host, strlen(fe->host));
+					if (dr) {
+						if (!is_manual) {
+							fe->audit_grp = dr->audit_grp;
+							fe->app_slot = dr->app_slot;
+							matched_cos = dr->cos;
+						}
+						if (dr->blocked != 0 ||
+						    (dr->audit_grp > 0 &&
+						     dr->audit_grp <= DPI_AUDIT_GRP_MAX &&
+						     (rs->block_grp_mask & BIT(dr->audit_grp))))
+							now_blocked = true;
+					} else if (!is_manual && fe->audit_grp > 0 &&
+						   fe->audit_grp < DPI_AUDIT_GRP_BT) {
+						fe->audit_grp = DPI_AUDIT_GRP_OTHER;
+						fe->app_slot = 0;
 					}
-				}
-				if (!matched && fe->source == DPI_SRC_PORT_SIG &&
-				    fe->audit_grp > 0 && fe->audit_grp < DPI_AUDIT_GRP_BT) {
-					fe->audit_grp = DPI_AUDIT_GRP_OTHER;
-					fe->app_slot = 0;
+				} else if (rs->n_sigs > 0) {
+					u16 sp = ntohs(fe->key.sport);
+					u16 dp = ntohs(fe->key.dport);
+					bool matched = false;
+
+					for (i = 0; i < rs->n_sigs; i++) {
+						const struct dpi_sig_rule *sr = &rs->sigs[i];
+
+						if (sr->n_bytes || sr->lit_len || sr->min_len || sr->max_len)
+							continue;
+						if (sr->proto && sr->proto != fe->key.proto)
+							continue;
+						if (!sr->port_min && !sr->port_max)
+							continue;
+						if ((dp >= sr->port_min && dp <= sr->port_max) ||
+						    (sp >= sr->port_min && sp <= sr->port_max)) {
+							if (!is_manual) {
+								fe->audit_grp = sr->audit_grp;
+								fe->app_slot = sr->app_slot;
+								matched_cos = sr->cos;
+							}
+							if (sr->blocked != 0 ||
+							    (sr->audit_grp > 0 &&
+							     sr->audit_grp <= DPI_AUDIT_GRP_MAX &&
+							     (rs->block_grp_mask & BIT(sr->audit_grp))))
+								now_blocked = true;
+							matched = true;
+							break;
+						}
+					}
+					if (!is_manual && !matched &&
+					    fe->source == DPI_SRC_PORT_SIG &&
+					    fe->audit_grp > 0 && fe->audit_grp < DPI_AUDIT_GRP_BT) {
+						fe->audit_grp = DPI_AUDIT_GRP_OTHER;
+						fe->app_slot = 0;
+					}
 				}
 			}
 
