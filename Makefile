@@ -6,6 +6,7 @@ PKG_VERSION:=2.0.0
 PKG_RELEASE:=12
 PKG_LICENSE:=GPL-2.0-or-later
 PKG_BUILD_DEPENDS:=luci-base/host
+PKG_CONFIG_DEPENDS:=CONFIG_PACKAGE_luci-app-rtl9617c-qos-v2_WITH_DPI
 
 include $(INCLUDE_DIR)/package.mk
 
@@ -32,8 +33,21 @@ define Package/luci-app-rtl9617c-qos-v2
   TITLE:=RTL9617C Smart Hardware SQM v2 & Live Cockpit UI
   PKGARCH:=all
   CONFLICTS:=luci-app-rtl9617c-qos
-  DEPENDS:=@TARGET_rtl9617c +kmod-rtl9617c-dpi +luci-base +tc +kmod-sched-core +kmod-sched-flower +kmod-sched-act-police +rpcd-mod-ucode +ucode-mod-fs +ucode-mod-uci
+  DEPENDS:=@TARGET_rtl9617c +PACKAGE_luci-app-rtl9617c-qos-v2_WITH_DPI:kmod-rtl9617c-dpi +luci-base +tc +kmod-sched-core +kmod-sched-flower +kmod-sched-act-police +rpcd-mod-ucode +ucode-mod-fs +ucode-mod-uci
   URL:=https://github.com/crysister/luci-app-rtl9617c-qos-v2
+endef
+
+define Package/luci-app-rtl9617c-qos-v2/config
+  config PACKAGE_luci-app-rtl9617c-qos-v2_WITH_DPI
+    bool "Include kernel first-packet L7 DPI engine (kmod-rtl9617c-dpi)"
+    depends on PACKAGE_luci-app-rtl9617c-qos-v2
+    default y
+    help
+      Pulls in kmod-rtl9617c-dpi for TLS/QUIC SNI, OpenAppFilter, BitTorrent,
+      elephant-flow detection, and behavior audit logging. Disable this option
+      to run Smart Hardware SQM v2 in pure hardware QoS mode (L3FE/L3TE/ETS/
+      Host Policing/Port Shaper/WRED/DoS) with zero extra kernel module
+      overhead, replacing legacy luci-app-rtl9617c-qos (v1).
 endef
 
 define Package/luci-app-rtl9617c-qos-v2/description

@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build deps for host ucode & gettext
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq cmake libjson-c-dev gettext
+
+      - name: Build host ucode (fs + math) and run QoS v2 unit tests
+        run: |
+          set -euo pipefail
+          tmpdir=$(mktemp -d)
+          trap 'rm -rf "$tmpdir"' EXIT
+          git clone --depth=1 https://github.com/jow-/ucode.git "$tmpdir/ucode"
+          cmake -S "$tmpdir/ucode" -B "$tmpdir/build" \
+            -DFS_SUPPORT=ON -DMATH_SUPPORT=ON \
+            -DDEBUG_SUPPORT=OFF -DIO_SUPPORT=OFF -DNETADDR_SUPPORT=OFF \
+            -DFFI_SUPPORT=OFF -DUBUS_SUPPORT=OFF -DUCI_SUPPORT=OFF \
+            -DRTNL_SUPPORT=OFF -DNL80211_SUPPORT=OFF -DRESOLV_SUPPORT=OFF \
+            -DSTRUCT_SUPPORT=OFF -DULOOP_SUPPORT=OFF -DLOG_SUPPORT=OFF \
+            -DSOCKET_SUPPORT=OFF -DSERIAL_SUPPORT=OFF -DZLIB_SUPPORT=OFF \
+            -DDIGEST_SUPPORT=OFF -DDIGEST_SUPPORT_EXTENDED=OFF
+          cmake --build "$tmpdir/build" -j"$(nproc)"
+          "$tmpdir/build/ucode" -L "$tmpdir/build/*.so" -L "$PWD/root/usr/share/ucode/*.uc" tests/test_qos_v2.uc
+
+      - name: Validate shell scripts, JS views, JSON, PO, and CSS
+        run: |
+          set -euo pipefail
+          for s in \
+            root/etc/init.d/rtl9617c-qos-v2 \
+            root/etc/hotplug.d/iface/90-rtl9617c-qos-v2 \
+            root/etc/hotplug.d/firewall/90-rtl9617c-qos-v2 \
+            root/usr/libexec/rtl9617c-qos-v2-fw4-include; do
+            sh -n "$s"
+          done
+          for js in htdocs/luci-static/resources/view/rtl9617c-qos-v2/*.js htdocs/luci-static/resources/rtl9617c-qos-v2/*.js; do
+            node --check "$js"
+          done
+          msgfmt -c -o /dev/null po/zh_Hans/rtl9617c-qos-v2.po
+          python3 - <<'PY'
+          import glob, json
+          for path in glob.glob("**/*.json", recursive=True):
+              with open(path, encoding="utf-8") as f:
+                  json.load(f)
+          css = open("htdocs/luci-static/resources/rtl9617c-qos-v2/common.css", encoding="utf-8").read()
+          assert css.count("{") == css.count("}"), "Unbalanced braces in common.css"
+          assert 'not([data-argon-mode="light"])' not in css, "Regressed dark-mode selector in common.css"
+          print("QoS v2 static checks: PASS")
+          PY

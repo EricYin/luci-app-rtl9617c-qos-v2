@@ -931,5 +931,27 @@ assert_eq('dom_san_count', nft_dom.app_domain_count, 1);
 assert_true('dom_san_has_good', index(nft_dom.dnsmasq_conf, 'nftset=/good.example.com/4#inet#fw4#rtl9617c_qos_v2_app_c5_v4,6#inet#fw4#rtl9617c_qos_v2_app_c5_v6') >= 0);
 assert_true('dom_san_no_inject', index(nft_dom.dnsmasq_conf, 'address=') < 0 && index(nft_dom.dnsmasq_conf, '-bad') < 0 && index(nft_dom.dnsmasq_conf, 'bad_host') < 0);
 
+/* Hardware-only (no kmod-rtl9617c-dpi) graceful degradation checks */
+let null_dpi_st = q.parse_dpi_status(null);
+assert_eq('hwonly_dpi_unavail', null_dpi_st.available, false);
+assert_eq('hwonly_dpi_apps_empty', length(q.parse_dpi_apps(null)), 0);
+assert_eq('hwonly_dpi_flows_empty', length(q.parse_dpi_flows(null).items), 0);
+assert_eq('hwonly_audit_empty', length(q.parse_audit_log(null, 64)), 0);
+let nft_hwonly = q.build_nft_rules_v2(
+	true,
+	[{ '.name': 'voip_dscp', enabled: '1', proto: 'udp', dport: '5060', cos: '6' }],
+	{ enabled: '1', pure_ack_boost: '1', web_jhash: '1' },
+	[{ '.name': 'app_dom', enabled: '1', match_type: 'app', app_id: 'c_evil', cos: '5' }],
+	bad_dom_cat,
+	{ enabled: '0', delay_offload: '0' },
+	[],
+	false,
+	false
+);
+assert_true('hwonly_no_dpi_mark_rules', index(nft_hwonly.content, '__dpi_q') < 0);
+assert_true('hwonly_keeps_classify', index(nft_hwonly.content, 'rtl9617c-qos-v2:voip_dscp') >= 0);
+assert_true('hwonly_keeps_dnsmasq_nftset', index(nft_hwonly.content, 'rtl9617c_qos_v2_app_c5_v4') >= 0);
+assert_true('hwonly_keeps_pure_ack', index(nft_hwonly.content, '__pure_ack') >= 0);
+
 print(`test_qos_v2: ${passed} passed, ${failed} failed\n`);
 exit(failed > 0 ? 1 : 0);

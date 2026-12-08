@@ -2081,8 +2081,8 @@ return view.extend({
 				]
 			);
 
-			var dpiTone = !dpi.available ? 'danger' : (dpi.enabled ? 'good' : 'warn');
-			var dpiText = !dpi.available ? _('Kernel Module Offline') : (dpi.enabled ? (nft.dpi_gate ? _('Active · Delay Gate') : _('Active · Passive')) : _('Paused'));
+			var dpiTone = !dpi.available ? 'warn' : (dpi.enabled ? 'good' : 'warn');
+			var dpiText = !dpi.available ? _('Hardware Only (No DPI)') : (dpi.enabled ? (nft.dpi_gate ? _('Active · Delay Gate') : _('Active · Passive')) : _('Paused'));
 			var dpiCard = qos.card(_('First-Packet DPI & Tracked IPs'), qos.badge(dpiText, dpiTone), [
 				E('div', { class: 'rq-kpi' }, [
 					_('%d DPI rules · %d tracked IPs').format((dpi.dom_rules || 0) + (dpi.sig_rules || 0), nft.app_ip_total || 0)

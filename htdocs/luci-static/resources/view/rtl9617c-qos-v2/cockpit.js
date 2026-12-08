@@ -49,8 +49,8 @@ return view.extend({
 			var curPreset = data.queue_preset || 'smart_default';
 
 			/* 1. Top 4 KPI Cards */
-			var dpiTone = !dpi.available ? 'danger' : (dpi.enabled ? 'good' : 'warn');
-			var dpiText = !dpi.available ? _('Kernel Module Offline') : (dpi.enabled ? (nft.dpi_gate ? _('Active · Delay Gate') : _('Active · Passive')) : _('Paused'));
+			var dpiTone = !dpi.available ? 'warn' : (dpi.enabled ? 'good' : 'warn');
+			var dpiText = !dpi.available ? _('Hardware Only (No DPI)') : (dpi.enabled ? (nft.dpi_gate ? _('Active · Delay Gate') : _('Active · Passive')) : _('Paused'));
 			var dpiCard = qos.card(_('First-Packet L7 DPI'), qos.badge(dpiText, dpiTone), [
 				E('div', { class: 'rq-kpi' }, [_('%d classified').format(dpi.flows_classified || 0)]),
 				E('p', { class: 'rq-note' }, [

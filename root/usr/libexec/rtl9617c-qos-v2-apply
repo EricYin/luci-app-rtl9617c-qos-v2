@@ -678,7 +678,8 @@ function apply_nftables(enabled, classify_sections, global_sec, app_sections, dp
 	let dpi_en = enabled && qos.is_truthy((dpi_sec || {}).enabled ?? '1');
 	let dpi_kmod_ok = access(qos.dpi_proc_file('config'), 'w') == true;
 	let skip_dom_nftset = dpi_en && dpi_kmod_ok && !qos.is_truthy((dpi_sec || {}).dnsmasq_nftset ?? '0');
-	let gen = qos.build_nft_rules_v2(enabled, classify_sections, global_sec, app_sections, catalog, dpi_sec, console_sections, audit_en || has_lim, skip_dom_nftset);
+	let eff_dpi_sec = dpi_kmod_ok ? dpi_sec : { enabled: '0', delay_offload: '0' };
+	let gen = qos.build_nft_rules_v2(enabled, classify_sections, global_sec, app_sections, catalog, eff_dpi_sec, console_sections, dpi_kmod_ok && (audit_en || has_lim), skip_dom_nftset);
 	for (let w in gen.warnings)
 		log_warn(w);
 

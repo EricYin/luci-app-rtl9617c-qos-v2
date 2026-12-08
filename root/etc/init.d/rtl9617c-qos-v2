@@ -32,7 +32,7 @@ start_service() {
 		procd_close_instance
 	fi
 
-	if [ "$audit_en" = "1" ] && [ "$audit_mode" = "usb" ] && [ -x "$AUDIT_LOG_BIN" ]; then
+	if [ "$audit_en" = "1" ] && [ "$audit_mode" = "usb" ] && [ -d /proc/rtl9617c_dpi ] && [ -x "$AUDIT_LOG_BIN" ]; then
 		procd_open_instance audit_logger
 		procd_set_param command "$AUDIT_LOG_BIN"
 		procd_set_param respawn 3600 10 5
