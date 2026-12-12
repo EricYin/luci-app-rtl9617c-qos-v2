@@ -83,8 +83,12 @@ function read_hostpol_fresh() {
 	if (initial == null)
 		return qos.parse_hostpol(null);
 	let pre = qos.parse_hostpol(initial);
-	for (let item in pre.items)
-		write_debugfs_cmd(path, 'mib ' + item.idx);
+	if (length(pre.items) == 0)
+		return pre;
+	if (!write_debugfs_cmd(path, 'mib all')) {
+		for (let item in pre.items)
+			write_debugfs_cmd(path, 'mib ' + item.idx);
+	}
 	return qos.parse_hostpol(readfile(path));
 }
 
