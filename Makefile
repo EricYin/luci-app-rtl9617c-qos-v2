@@ -3,7 +3,7 @@ include $(INCLUDE_DIR)/kernel.mk
 
 PKG_NAME:=luci-app-rtl9617c-qos-v2
 PKG_VERSION:=2.0.0
-PKG_RELEASE:=18
+PKG_RELEASE:=19
 PKG_LICENSE:=GPL-2.0-or-later
 PKG_BUILD_DEPENDS:=luci-base/host
 PKG_CONFIG_DEPENDS:=CONFIG_PACKAGE_luci-app-rtl9617c-qos-v2_WITH_DPI CONFIG_PACKAGE_kmod-rtl9617c-dpi
@@ -98,6 +98,8 @@ define Package/luci-app-rtl9617c-qos-v2/install
 	cp -pR $(PKG_BUILD_DIR)/htdocs/* $(1)/www/
 	$(INSTALL_DIR) $(1)/
 	cp -pR $(PKG_BUILD_DIR)/root/* $(1)/
+	$(INSTALL_DIR) $(1)/usr/bin
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/root/usr/bin/rtl9617c-qos-probe $(1)/usr/bin/rtl9617c-qos-probe
 	$(INSTALL_DIR) $(1)/usr/libexec
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/root/usr/libexec/rtl9617c-qos-v2-apply $(1)/usr/libexec/rtl9617c-qos-v2-apply
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/root/usr/libexec/rtl9617c-qos-v2-autorate $(1)/usr/libexec/rtl9617c-qos-v2-autorate
@@ -121,7 +123,8 @@ endef
 define Package/luci-app-rtl9617c-qos-v2/postinst
 #!/bin/sh
 if [ -z "$${IPKG_INSTROOT}" ]; then
-	for f in /usr/share/rpcd/ucode/luci.rtl9617c-qos-v2 \
+	for f in /usr/bin/rtl9617c-qos-probe \
+		 /usr/share/rpcd/ucode/luci.rtl9617c-qos-v2 \
 		 /usr/libexec/rtl9617c-qos-v2-apply \
 		 /usr/libexec/rtl9617c-qos-v2-autorate \
 		 /usr/libexec/rtl9617c-qos-v2-fw4-include \
@@ -134,6 +137,7 @@ if [ -z "$${IPKG_INSTROOT}" ]; then
 	rm -f /etc/nftables.d/90-rtl9617c-qos.nft
 	[ -f /usr/share/ucode/rtl9617c/qos_v2.uc ] && chmod 0644 /usr/share/ucode/rtl9617c/qos_v2.uc
 	[ -f /usr/share/ucode/rtl9617c/qos_v2_hw.uc ] && chmod 0644 /usr/share/ucode/rtl9617c/qos_v2_hw.uc
+	[ -f /usr/share/ucode/rtl9617c/qos_v2_probe.uc ] && chmod 0644 /usr/share/ucode/rtl9617c/qos_v2_probe.uc
 	[ -f /usr/share/rtl9617c-qos-v2/app_signatures.json ] && chmod 0644 /usr/share/rtl9617c-qos-v2/app_signatures.json
 	[ -f /usr/share/rtl9617c-qos-v2/custom_oaf.cfg ] && chmod 0644 /usr/share/rtl9617c-qos-v2/custom_oaf.cfg
 	rm -f /tmp/luci-indexcache.*

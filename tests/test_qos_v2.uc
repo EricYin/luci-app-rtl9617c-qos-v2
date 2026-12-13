@@ -4,6 +4,7 @@
 
 import { readfile } from 'fs';
 import * as q from 'rtl9617c.qos_v2';
+import * as probe from 'rtl9617c.qos_v2_probe';
 
 let passed = 0, failed = 0;
 
@@ -1027,6 +1028,181 @@ assert_eq('rb_coex_ets', join(' ', rb_coex[1]),
 let rb_mq = q.build_port_rollback_cmds('lan1', q.parse_tc_qdisc('qdisc mq 0: root \n'));
 assert_eq('rb_mq_len1', length(rb_mq), 1);
 assert_eq('rb_mq_del', join(' ', rb_mq[0]), 'tc qdisc del dev lan1 root');
+
+/* 19. CLI QoS v2 Diagnostic Probe (parsers, deltas, root-cause detectors, formatter) */
+let p_fe_st = probe.parse_fe_state('available=1 enabled=1 prepared=1 pon_attached=1 bindings=5 error=0 flows=42 hash_entries=65536 counter_slots=32 counted_flows=42 activity_flows=0 installs=1000 deletes=958 rejected=0 bridge_flows=0\n');
+assert_eq('probe_fe_enabled', p_fe_st.enabled, true);
+assert_eq('probe_fe_bindings', p_fe_st.bindings, 5);
+assert_eq('probe_fe_flows', p_fe_st.flows, 42);
+
+let p_flows_ok = probe.parse_fe_flows(join('\n', [
+	'ipv4 cookie=1 in=wlan0 out=eth0 hash=10 counter=0 cos=2 cos_set=1 proto=6 packets=100 bytes=120000 learned=0 deleting=0 pol=160 host=1 pol2=31 deepq=1 hsrc=aa:bb:cc:dd:ee:01 dst=00:11:22:33:44:55',
+	'ipv4 cookie=2 in=eth0 out=wlan0 hash=11 counter=1 cos=2 cos_set=1 proto=6 packets=200 bytes=280000 learned=0 deleting=0 pol=161 host=1 pol2=63 deepq=1 hsrc=00:11:22:33:44:55 dst=aa:bb:cc:dd:ee:01'
+]));
+assert_eq('probe_flows_mac_fields', p_flows_ok.has_mac_fields, true);
+assert_eq('probe_flows_deepq_ok', length(p_flows_ok.deepq_violations), 0);
+assert_eq('probe_flows_pol1_host', p_flows_ok.pol1_host_bound, 2);
+
+let p_flows_legacy = probe.parse_fe_flows('ipv4 cookie=3 in=lan1 out=pon0 hash=12 counter=0 cos=2 cos_set=1 proto=6 packets=5 bytes=500 learned=0 deleting=0 pol=-1 host=0 pol2=31 deepq=1\n');
+assert_eq('probe_flows_legacy_no_mac', p_flows_legacy.has_mac_fields, false);
+assert_eq('probe_flows_legacy_pol2', p_flows_legacy.pol2_bound, 1);
+
+let p_flows_bad_dq = probe.parse_fe_flows('ipv4 cookie=4 in=wlan0 out=eth0 hash=13 counter=0 cos=2 cos_set=1 proto=6 packets=50 bytes=60000 learned=0 deleting=0 pol=160 host=1 hsrc=aa:bb:cc:dd:ee:01 dst=00:11:22:33:44:55\n');
+assert_eq('probe_flows_deepq_violation', length(p_flows_bad_dq.deepq_violations), 1);
+
+let p_shaper = probe.parse_shaper(join('\n', [
+	'l2te_glb=0x07000002 (shaper_en=1) l3te_glb=0x0200005f (shaper_en=1)',
+	'l2te_ipg=0x14141414 sel=0x00000000 l3te_ipg=0x14141414 sel=0x00000000 lan_dq_bufs=10540',
+	'port[6] dev=lan1 tbf=0x00010000 ets=0x00100000(parent=0x00010001) l2te(st=1 rate=950000kbps bs=64) l2tm_w=0/0 l3te_dq[14](st=1 rate=950000kbps bs=64) dq_w=0/0'
+]));
+assert_eq('probe_shaper_en', p_shaper.l3te_shaper_en, true);
+assert_eq('probe_shaper_lan1_rate', p_shaper.by_dev['lan1'].l3te_dq_kbps, 950000);
+
+let p_neigh = probe.parse_ip_neigh(join('\n', [
+	'192.168.2.50 dev br-lan lladdr AA:BB:CC:DD:EE:01 REACHABLE',
+	'192.168.2.99 dev br-lan FAILED'
+]));
+assert_eq('probe_neigh_ip_to_mac', p_neigh.ip_to_mac['192.168.2.50'], 'aa:bb:cc:dd:ee:01');
+assert_eq('probe_neigh_skip_failed', p_neigh.ip_to_mac['192.168.2.99'], null);
+
+let p_nft_ok = probe.parse_nft_forward('meta l4proto { tcp, udp } ct mark & 0x80000000 == 0x80000000 ct packets >= 4 flow add @ft comment "rtl9617c-qos-v2:dpi-gate"\n');
+assert_eq('probe_nft_offload', p_nft_ok.has_flow_offload, true);
+assert_eq('probe_nft_dpi_gate', p_nft_ok.has_dpi_gate, true);
+
+let p_hp0 = q.parse_hostpol(join('\n', [
+	'hostpol: 1/32 entries, 2/32 vmeters',
+	'  [ 0] aa:bb:cc:dd:ee:01 ingress=10000kbps vm=0 pol1=160',
+	'       egress=50000kbps vm=1 pol1=161',
+	'       rx=1000000 tx=5000000 last_delta=0/0'
+]));
+let p_hp1 = q.parse_hostpol(join('\n', [
+	'hostpol: 1/32 entries, 2/32 vmeters',
+	'  [ 0] aa:bb:cc:dd:ee:01 ingress=10000kbps vm=0 pol1=160',
+	'       egress=50000kbps vm=1 pol1=161',
+	'       rx=2200000 tx=11000000 last_delta=0/0'
+]));
+let p_tf0 = q.parse_te_flow('te_pm: pkts=1000 pol_drop=10 tail_drop=5 wred_y_drop=0 wred_g_drop=0 ce_mark=0\n');
+let p_tf1 = q.parse_te_flow('te_pm: pkts=5000 pol_drop=250 tail_drop=5 wred_y_drop=1 wred_g_drop=0 ce_mark=0\n');
+let p_au0 = q.parse_audit_mib('audit_enabled=1 group64=1 policer_ready=1 pm_ready=1 pol2_cfg=0 pol1_dummy=0 rate_limited=1\ngrp=26 pol2_ul=26 pol2_dl=58 ul_pkts=100 ul_bytes=100000 dl_pkts=100 dl_bytes=200000 ul_kbps=20000 dl_kbps=50000 ul_drop=10 dl_drop=0 label=elephant\n');
+let p_au1 = q.parse_audit_mib('audit_enabled=1 group64=1 policer_ready=1 pm_ready=1 pol2_cfg=0 pol1_dummy=0 rate_limited=1\ngrp=26 pol2_ul=26 pol2_dl=58 ul_pkts=200 ul_bytes=2100000 dl_pkts=200 dl_bytes=5200000 ul_kbps=20000 dl_kbps=50000 ul_drop=45 dl_drop=0 label=elephant\n');
+let p_delta = probe.compute_probe_deltas(
+	{ hostpol: p_hp0, te_flow: p_tf0, audit_mib: p_au0 },
+	{ hostpol: p_hp1, te_flow: p_tf1, audit_mib: p_au1 },
+	1.0
+);
+assert_eq('probe_delta_ul_kbps', p_delta.hosts_by_mac['aa:bb:cc:dd:ee:01'].ul_kbps, 9600);
+assert_eq('probe_delta_dl_kbps', p_delta.hosts_by_mac['aa:bb:cc:dd:ee:01'].dl_kbps, 48000);
+assert_eq('probe_delta_pol_drop', p_delta.te_pm.pol_drop, 240);
+assert_eq('probe_delta_audit_ul_drop', p_delta.audit_by_grp['26'].ul_drop, 35);
+
+let p_ct_ok = probe.parse_conntrack_offload(join('\n', [
+	'ipv4     2 tcp      6 src=192.168.2.50 dst=1.2.3.4 sport=50000 dport=443 packets=1000 bytes=1500000 src=1.2.3.4 dst=10.0.0.1 sport=443 dport=50000 packets=2000 bytes=3000000 [HW_OFFLOAD] mark=0 zone=0 use=2',
+	'ipv4     2 udp      17 30 src=192.168.2.50 dst=192.168.2.254 sport=40000 dport=53 packets=1 bytes=64 src=192.168.2.254 dst=192.168.2.50 sport=53 dport=40000 packets=1 bytes=128 mark=0 zone=0 use=2'
+]), p_neigh.ip_to_mac, { router_ips: { '192.168.2.254': true } });
+assert_eq('probe_ct_excludes_router_dns', p_ct_ok.total, 1);
+assert_eq('probe_ct_offloaded_count', p_ct_ok.offloaded, 1);
+
+/* 19a. Healthy scenario -> status 'ok' */
+let rep_ok = probe.analyze_qos_probe({
+	fe_state: p_fe_st,
+	fe_flows: p_flows_ok,
+	hostpol: p_hp1,
+	te_flow: p_tf1,
+	audit_mib: p_au1,
+	shaper: p_shaper,
+	nft_forward: p_nft_ok,
+	ct_offload: p_ct_ok,
+	neigh: p_neigh,
+	tc_qdiscs: { lan1: pq_coex },
+	uci_global: { enabled: '1' },
+	uci_hosts: [{ enabled: '1', mac: 'aa:bb:cc:dd:ee:01', ingress_kbps: '10000', egress_kbps: '50000' }],
+	uci_ports: [{ enabled: '1', device: 'lan1', shaper_kbps: '950000' }],
+	deltas: p_delta,
+	target: { ip: '192.168.2.50' }
+});
+assert_eq('probe_rep_ok_status', rep_ok.status, 'ok');
+assert_eq('probe_rep_ok_target_mac', rep_ok.target.mac, 'aa:bb:cc:dd:ee:01');
+assert_eq('probe_rep_ok_hosts_len', length(rep_ok.hosts), 1);
+assert_eq('probe_rep_ok_ul_bound', rep_ok.hosts[0].ul_bound, 1);
+let rep_txt = probe.format_probe_report(rep_ok);
+assert_true('probe_fmt_has_header', index(rep_txt, 'RTL9617C QoS v2 Probe [OK]') >= 0);
+assert_true('probe_fmt_has_mac', index(rep_txt, 'aa:bb:cc:dd:ee:01') >= 0);
+
+/* 19b. DeepQ bypass regression (wlan0->eth0 pol=160 without deepq=1) -> FAIL */
+let rep_dq_fail = probe.analyze_qos_probe({
+	fe_state: p_fe_st,
+	fe_flows: p_flows_bad_dq,
+	hostpol: p_hp1,
+	te_flow: p_tf1,
+	nft_forward: p_nft_ok,
+	uci_global: { enabled: '1' },
+	uci_hosts: [{ enabled: '1', mac: 'aa:bb:cc:dd:ee:01', ingress_kbps: '10000', egress_kbps: '50000' }]
+});
+assert_eq('probe_rep_dq_fail_status', rep_dq_fail.status, 'fail');
+let dq_chk = filter(rep_dq_fail.checks, (c) => c.id == 'deepq_bypass')[0];
+assert_eq('probe_rep_dq_check_fail', dq_chk.level, 'fail');
+assert_true('probe_rep_dq_names_path', index(dq_chk.detail, 'wlan0->eth0') >= 0);
+
+/* 19c. Unbound UL client flow + rate overshoot -> FAIL */
+let p_flows_unbound = probe.parse_fe_flows('ipv4 cookie=5 in=lan1 out=pon0 hash=14 counter=0 cos=2 cos_set=1 proto=6 packets=100 bytes=200000 learned=0 deleting=0 pol=-1 host=0 deepq=1 hsrc=aa:bb:cc:dd:ee:01 dst=00:11:22:33:44:55\n');
+let p_hp_over = q.parse_hostpol(join('\n', [
+	'hostpol: 1/32 entries, 2/32 vmeters',
+	'  [ 0] aa:bb:cc:dd:ee:01 ingress=10000kbps vm=0 pol1=160',
+	'       egress=50000kbps vm=1 pol1=161',
+	'       rx=11000000 tx=5000000 last_delta=0/0'
+]));
+let p_delta_over = probe.compute_probe_deltas({ hostpol: p_hp0, te_flow: p_tf0 }, { hostpol: p_hp_over, te_flow: p_tf1 }, 1.0);
+let rep_over = probe.analyze_qos_probe({
+	fe_state: p_fe_st,
+	fe_flows: p_flows_unbound,
+	hostpol: p_hp_over,
+	te_flow: p_tf1,
+	nft_forward: p_nft_ok,
+	uci_global: { enabled: '1' },
+	uci_hosts: [{ enabled: '1', mac: 'aa:bb:cc:dd:ee:01', ingress_kbps: '10000', egress_kbps: '50000' }],
+	deltas: p_delta_over
+});
+assert_eq('probe_rep_over_status', rep_over.status, 'fail');
+assert_eq('probe_rep_unbound_fail', filter(rep_over.checks, (c) => c.id == 'hostpol_flow_bind')[0].level, 'fail');
+assert_eq('probe_rep_overshoot_fail', filter(rep_over.checks, (c) => c.id == 'rate_enforce')[0].level, 'fail');
+
+/* 19d. Proxy / Fake-IP CPU offload bypass -> WARN */
+let p_ct_proxy = probe.parse_conntrack_offload(join('\n', [
+	'ipv4     2 tcp      6 432000 ESTABLISHED src=192.168.2.50 dst=198.18.0.12 sport=51000 dport=443 packets=800 bytes=1200000 src=192.168.2.254 dst=192.168.2.50 sport=7892 dport=51000 packets=900 bytes=1300000 [ASSURED] mark=0 zone=0 use=2',
+	'ipv4     2 tcp      6 432000 ESTABLISHED src=192.168.2.50 dst=198.18.0.15 sport=51001 dport=443 packets=600 bytes=900000 src=192.168.2.254 dst=192.168.2.50 sport=7892 dport=51001 packets=700 bytes=950000 [ASSURED] mark=0 zone=0 use=2'
+]), p_neigh.ip_to_mac, { router_ips: { '192.168.2.254': true } });
+let p_nft_proxy = probe.parse_nft_forward('ip protocol icmp ip daddr 198.18.0.0/16 reject comment "OpenClash"\nmeta l4proto { tcp, udp } flow add @ft\n');
+let rep_proxy = probe.analyze_qos_probe({
+	fe_state: p_fe_st,
+	fe_flows: p_flows_ok,
+	hostpol: p_hp1,
+	te_flow: p_tf1,
+	nft_forward: p_nft_proxy,
+	ct_offload: p_ct_proxy,
+	neigh: p_neigh,
+	uci_global: { enabled: '1' },
+	uci_hosts: [{ enabled: '1', mac: 'aa:bb:cc:dd:ee:01', ingress_kbps: '10000', egress_kbps: '50000' }]
+});
+assert_eq('probe_rep_proxy_status', rep_proxy.status, 'warn');
+let sw_chk = filter(rep_proxy.checks, (c) => c.id == 'offload_bypass')[0];
+assert_eq('probe_rep_proxy_warn', sw_chk.level, 'warn');
+assert_true('probe_rep_proxy_fakeip', index(sw_chk.detail, 'fake-ip=2') >= 0);
+
+/* 19e. FE disabled + UCI host missing in HW + qdisc noop -> FAIL */
+let rep_broken = probe.analyze_qos_probe({
+	fe_state: probe.parse_fe_state('available=1 enabled=0 prepared=1 pon_attached=1 bindings=0 error=0 flows=0\n'),
+	fe_flows: probe.parse_fe_flows(''),
+	hostpol: q.parse_hostpol('hostpol: 0/32 entries, 0/32 vmeters\n'),
+	nft_forward: probe.parse_nft_forward('type filter hook forward priority filter; policy drop;\n'),
+	tc_qdiscs: { lan1: probe.parse_tc_qdisc_probe('qdisc noop 0: dev lan1 root refcnt 2 \n') },
+	uci_global: { enabled: '1' },
+	uci_hosts: [{ enabled: '1', mac: 'aa:bb:cc:dd:ee:01', ingress_kbps: '10000', egress_kbps: '0' }]
+});
+assert_eq('probe_rep_broken_status', rep_broken.status, 'fail');
+assert_eq('probe_rep_fe_fail', filter(rep_broken.checks, (c) => c.id == 'fe_offload')[0].level, 'fail');
+assert_eq('probe_rep_fw4_fail', filter(rep_broken.checks, (c) => c.id == 'fw4_flowtable')[0].level, 'fail');
+assert_eq('probe_rep_hp_missing_fail', filter(rep_broken.checks, (c) => c.id == 'hostpol_sync')[0].level, 'fail');
+assert_eq('probe_rep_noop_fail', filter(rep_broken.checks, (c) => c.id == 'port_qdisc')[0].level, 'fail');
 
 print(`test_qos_v2: ${passed} passed, ${failed} failed\n`);
 exit(failed > 0 ? 1 : 0);
