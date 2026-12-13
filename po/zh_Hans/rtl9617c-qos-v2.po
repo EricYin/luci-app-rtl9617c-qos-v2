@@ -2988,3 +2988,9 @@ msgstr "未安装或未加载 kmod-rtl9617c-dpi。应用/域名限速、DPI 黑�
 
 msgid "kmod-rtl9617c-dpi is not loaded (pure hardware QoS mode)"
 msgstr "未加载 kmod-rtl9617c-dpi（当前为纯硬件流控模式）"
+
+msgid "Please select a valid network port"
+msgstr "请选择有效的网络端口"
+
+msgid "A configuration rule already exists for this port; please edit the existing row"
+msgstr "该端口已存在配置规则，请直接编辑现有条目"

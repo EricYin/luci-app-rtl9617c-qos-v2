@@ -976,5 +976,57 @@ assert_true('cat_block_emits_bdom', index(cat_blk_dpi.payload, 'bdom cat_12019 �
 assert_true('cat_block_emits_bsig_tcp', index(cat_blk_dpi.payload, 'bsig cat_12019 王者荣耀 6 31003 31003 0 0 - -') >= 0);
 assert_true('cat_block_emits_bsig_udp', index(cat_blk_dpi.payload, 'bsig cat_12019 王者荣耀 17 17005 17005 0 0 - -') >= 0);
 
+/* 18. Port shaper bfifo graft, preflight guard for stripped UCI fields, and rollback */
+let p_1800 = q.build_port_tc_plan({
+	device: 'lan1', enabled: '1', egress_mode: 'none',
+	shaper_kbps: '1800000', shaper_burst: '512000'
+});
+assert_eq('p_1800_missing_empty', length(p_1800.missing_fields), 0);
+assert_eq('p_1800_bfifo', join(' ', p_1800.tbf_fifo_cmd),
+	'tc qdisc replace dev lan1 parent 1:1 bfifo limit 11762000');
+let p_low_rate = q.build_port_tc_plan({
+	device: 'lan1', enabled: '1', egress_mode: 'none',
+	shaper_kbps: '100', shaper_burst: '65536'
+});
+assert_eq('p_low_bfifo_floor', join(' ', p_low_rate.tbf_fifo_cmd),
+	'tc qdisc replace dev lan1 parent 1:1 bfifo limit 131072');
+
+/* Exact regression from bug report: lan1 stripped of enabled/egress_mode/strict_bands */
+let p_stripped = q.build_port_tc_plan({
+	device: 'lan1', voq0_quantum: '500', shaper_kbps: '1800000', shaper_burst: '512000'
+});
+let st_stripped = q.match_port_tc_live(tc_coex_live, p_stripped);
+let pf_stripped = q.check_port_preflight(p_stripped, st_stripped, false);
+assert_eq('pf_stripped_rejected', pf_stripped.ok, false);
+assert_true('pf_stripped_names_mode', index(pf_stripped.reason, 'egress_mode') >= 0);
+
+/* Missing strict_bands on ETS must also be rejected */
+let p_no_strict = q.build_port_tc_plan({
+	device: 'lan1', enabled: '1', egress_mode: 'ets', shaper_kbps: '1800000'
+});
+let pf_no_strict = q.check_port_preflight(p_no_strict, st_stripped, false);
+assert_eq('pf_no_strict_rejected', pf_no_strict.ok, false);
+assert_true('pf_no_strict_names_field', index(pf_no_strict.reason, 'strict_bands') >= 0);
+
+/* Untouched pon0 (egress_mode+strict_bands present, enabled omitted) and explicit disable/none pass */
+let p_pon_no_en = q.build_port_tc_plan({
+	device: 'pon0', egress_mode: 'ets', strict_bands: '2', voq0_quantum: '500'
+});
+assert_eq('pf_pon_no_en_ok', q.check_port_preflight(p_pon_no_en, q.match_port_tc_live('', p_pon_no_en), false).ok, true);
+assert_eq('pf_explicit_none_ok', q.check_port_preflight(p_1800, st_stripped, false).ok, true);
+assert_eq('pf_explicit_dis_ok', q.check_port_preflight(p_dis, st_stripped, false).ok, true);
+assert_eq('pf_live_only_ok', q.check_port_preflight(p_stripped, st_stripped, true).ok, true);
+
+/* Rollback command builder for tbf+ets, pure ets, and default mq */
+let rb_coex = q.build_port_rollback_cmds('lan1', pq_coex);
+assert_eq('rb_coex_len2', length(rb_coex), 2);
+assert_eq('rb_coex_tbf', join(' ', rb_coex[0]),
+	'tc qdisc replace dev lan1 root handle 1: tbf rate 950000kbit burst 65536 latency 50ms');
+assert_eq('rb_coex_ets', join(' ', rb_coex[1]),
+	'tc qdisc replace dev lan1 parent 1:1 handle 10: ets bands 8 strict 2 quanta 6000 5000 4000 3000 1000 500 priomap 7 6 5 4 3 2 1 0 7 6 5 4 3 2 1 0');
+let rb_mq = q.build_port_rollback_cmds('lan1', q.parse_tc_qdisc('qdisc mq 0: root \n'));
+assert_eq('rb_mq_len1', length(rb_mq), 1);
+assert_eq('rb_mq_del', join(' ', rb_mq[0]), 'tc qdisc del dev lan1 root');
+
 print(`test_qos_v2: ${passed} passed, ${failed} failed\n`);
 exit(failed > 0 ? 1 : 0);

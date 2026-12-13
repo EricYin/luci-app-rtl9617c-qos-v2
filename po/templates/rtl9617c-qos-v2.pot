@@ -2976,3 +2976,9 @@ msgstr ""
 
 msgid "kmod-rtl9617c-dpi is not loaded (pure hardware QoS mode)"
 msgstr ""
+
+msgid "Please select a valid network port"
+msgstr ""
+
+msgid "A configuration rule already exists for this port; please edit the existing row"
+msgstr ""

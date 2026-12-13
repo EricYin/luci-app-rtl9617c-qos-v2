@@ -795,6 +795,27 @@ function port_root_matches(qdisc_out, plan) {
 	return qos.match_port_tc_live(qdisc_out, plan).full_match;
 }
 
+function rollback_port_egress(dev, live) {
+	if (getenv('RTL9617C_DRY_RUN'))
+		return;
+	let rb_cmds = qos.build_port_rollback_cmds(dev, live);
+	let rb_err = 0;
+	log_warn(`port ${dev}: egress qdisc update failed; rolling back to previous live scheduler`);
+	run_cmd(tc_with_bin(['tc', 'qdisc', 'del', 'dev', dev, 'root']), true);
+	for (let argv in rb_cmds) {
+		if (argv[2] == 'del' && argv[5] == 'root')
+			continue;
+		if (run_cmd(tc_with_bin(argv), false) != 0) {
+			rb_err++;
+			break;
+		}
+	}
+	if (rb_err > 0) {
+		log_warn(`port ${dev}: rollback failed; resetting to kernel default qdisc to keep link alive`);
+		run_cmd(tc_with_bin(['tc', 'qdisc', 'del', 'dev', dev, 'root']), true);
+	}
+}
+
 function apply_single_port(sec, live_only) {
 	let plan = qos.build_port_tc_plan(sec);
 	if (plan.error) { log_warn(plan.error); return 1; }
@@ -804,8 +825,15 @@ function apply_single_port(sec, live_only) {
 
 	let qdisc_out = read_cmd(`${tc_bin()} qdisc show dev ${dev}`);
 	let st = qos.match_port_tc_live(qdisc_out, plan);
+	let pf = qos.check_port_preflight(plan, st, live_only);
+	if (!pf.ok) {
+		log_warn(pf.reason);
+		return 1;
+	}
+
 	let has_managed_root = st.live.has_tbf || st.live.has_ets || st.live.has_mqprio;
 	let has_clsact = match(qdisc_out, /qdisc clsact /) != null;
+	let egress_errors = 0;
 	let errors = 0;
 
 	if (!st.full_match) {
@@ -818,26 +846,34 @@ function apply_single_port(sec, live_only) {
 		} else if (st.want_tbf && st.tbf_root_present) {
 			/* Seamless in-place rate/burst update without tearing down child 10: ets */
 			if (!st.tbf_ok && run_cmd(tc_with_bin(plan.tbf_change_cmd), false) != 0)
-				errors++;
+				egress_errors++;
 			if (st.want_ets) {
 				if (!st.ets_ok && run_cmd(tc_with_bin(plan.ets_cmd), false) != 0) {
-					run_cmd(tc_with_bin(['tc', 'qdisc', 'del', 'dev', dev, 'parent', '1:1']), true);
+					/*
+					 * Never run `tc qdisc del dev <dev> parent 1:1`: Linux sch_tbf
+					 * grafts &noop_qdisc on child delete, which blackholes TX.
+					 * Atomically swap to bfifo before retrying ETS so the link
+					 * always keeps a live queueing child even if retry fails.
+					 */
+					run_cmd(tc_with_bin(plan.tbf_fifo_cmd), true);
 					if (run_cmd(tc_with_bin(plan.ets_cmd), false) != 0)
-						errors++;
+						egress_errors++;
 				}
 			} else if (st.live.has_ets && st.live.ets_parent == '1:1') {
-				run_cmd(tc_with_bin(['tc', 'qdisc', 'del', 'dev', dev, 'parent', '1:1']), true);
+				/* Atomically replace child ETS with bfifo (zero noop_qdisc window) */
+				if (run_cmd(tc_with_bin(plan.tbf_fifo_cmd), false) != 0)
+					egress_errors++;
 			}
 		} else if (st.want_tbf) {
 			if (run_cmd(tc_with_bin(plan.tbf_cmd), false) != 0) {
 				if (has_managed_root)
 					run_cmd(tc_with_bin(['tc', 'qdisc', 'del', 'dev', dev, 'root']), true);
 				if (run_cmd(tc_with_bin(plan.tbf_cmd), false) != 0)
-					errors++;
+					egress_errors++;
 			}
-			if (st.want_ets && errors == 0) {
+			if (st.want_ets && egress_errors == 0) {
 				if (run_cmd(tc_with_bin(plan.ets_cmd), false) != 0)
-					errors++;
+					egress_errors++;
 			}
 		} else {
 			/* Pure 8-VoQ ETS/SP on root 1: (including clean rollback from tbf+ets) */
@@ -845,8 +881,12 @@ function apply_single_port(sec, live_only) {
 				if (has_managed_root)
 					run_cmd(tc_with_bin(['tc', 'qdisc', 'del', 'dev', dev, 'root']), true);
 				if (run_cmd(tc_with_bin(plan.ets_cmd), false) != 0)
-					errors++;
+					egress_errors++;
 			}
+		}
+		if (egress_errors > 0) {
+			errors += egress_errors;
+			rollback_port_egress(dev, st.live);
 		}
 	}
 

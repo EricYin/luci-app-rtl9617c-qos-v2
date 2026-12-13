@@ -152,7 +152,7 @@ return view.extend({
 		o.value('auto', _('Auto (Prefer PE FQ-CoDel, fallback to tc TBF)'));
 		o.value('pe_fq', _('PE Coprocessor FQ-CoDel Only'));
 		o.value('tc_tbf', _('NI Port tc TBF Only'));
-		o.default = 'auto';
+		o.default = 'auto'; o.rmempty = false;
 
 		o = sAr.option(form.Value, 'wan_dev', _('Fallback WAN Device'));
 		o.default = 'pon0';
@@ -184,14 +184,38 @@ return view.extend({
 		sPort.addremove = true;
 		sPort.anonymous = true;
 
-		o = sPort.option(form.Flag, 'enabled', _('Enabled')); o.default = '1'; o.editable = true;
+		/*
+		 * Keep rmempty=false and forcewrite=true on port scheduling fields whose
+		 * UI defaults differ from bare-section fallbacks so saving a rate-only edit
+		 * never causes LuCI form.js to unset enabled / egress_mode / strict_bands.
+		 */
+		o = sPort.option(form.Flag, 'enabled', _('Enabled'));
+		o.default = '1'; o.rmempty = false; o.forcewrite = true; o.editable = true;
+
 		o = sPort.option(form.ListValue, 'device', _('NI Port'));
 		['lan1', 'lan2', 'lan3', 'lan4', 'pon0'].forEach(function(d) { o.value(d, d); });
+		o.rmempty = false;
+		o.validate = function(section_id, value) {
+			var val = String(value || '').trim();
+			if (!val || !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,14}$/.test(val))
+				return _('Please select a valid network port');
+			var dup = false;
+			uci.sections('rtl9617c_qos_v2', 'port', function(sec) {
+				if (sec['.name'] !== section_id && sec.device === val)
+					dup = true;
+			});
+			if (dup)
+				return _('A configuration rule already exists for this port; please edit the existing row');
+			return true;
+		};
+
 		o = sPort.option(form.ListValue, 'egress_mode', _('Egress 8-VoQ Mode'));
 		o.value('none', _('None (No 8-VoQ)'));
 		o.value('ets', _('8-VoQ Hybrid (SP + WRR)'));
 		o.value('sp', _('8-VoQ Strict Priority'));
 		o.default = 'ets';
+		o.rmempty = false;
+		o.forcewrite = true;
 		o.cfgvalue = function(section_id) {
 			var v = uci.get('rtl9617c_qos_v2', section_id, 'egress_mode');
 			if (v === 'tbf')
@@ -200,13 +224,16 @@ return view.extend({
 		};
 
 		o = sPort.option(form.Value, 'strict_bands', _('Strict Top Queues (0..8)'));
-		o.datatype = 'range(0,8)'; o.default = '2'; o.depends('egress_mode', 'ets');
+		o.datatype = 'range(0,8)'; o.default = '2'; o.rmempty = false; o.forcewrite = true;
+		o.depends('egress_mode', 'ets');
 
 		o = sPort.option(form.Value, 'shaper_kbps', _('HW Port Shaper (kbps)'),
 			_('0 = Unlimited (default). Coexists with 8-VoQ ETS/SP. Recommended when using an Ethernet port as WAN (set to 90%–95% of contracted speed); keep 0 for direct PON WAN in normal use.'));
 		o.datatype = 'range(0,32767999)';
 		o.default = '0';
 		o.placeholder = '0';
+		o.rmempty = false;
+		o.forcewrite = true;
 		o.cfgvalue = function(section_id) {
 			var v = uci.get('rtl9617c_qos_v2', section_id, 'shaper_kbps');
 			return (v != null && String(v).trim() !== '') ? String(v) : '0';
@@ -217,11 +244,13 @@ return view.extend({
 		o.datatype = 'range(16384,1048320)';
 		o.default = '65536';
 		o.placeholder = '65536';
+		o.rmempty = false;
 		o.modalonly = true;
 
-		o = sPort.option(form.Flag, 'ingress_enable', _('Ingress HW Police')); o.default = '0';
+		o = sPort.option(form.Flag, 'ingress_enable', _('Ingress HW Police'));
+		o.default = '0'; o.rmempty = false;
 		o = sPort.option(form.Value, 'ingress_cir_kbps', _('Ingress CIR (kbps)'));
-		o.datatype = 'range(1,32767999)'; o.depends('ingress_enable', '1');
+		o.datatype = 'range(1,32767999)'; o.depends('ingress_enable', '1'); o.rmempty = false;
 
 		return m.render().then(function(formNode) {
 			return qos.setupLivePage(
