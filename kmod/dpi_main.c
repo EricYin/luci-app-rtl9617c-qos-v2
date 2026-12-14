@@ -54,10 +54,43 @@ u32 dpi_app_count;
 
 DEFINE_SPINLOCK(dpi_flow_lock);
 struct hlist_head dpi_flow_ht[DPI_FLOW_HASH_BUCKETS];
+static struct hlist_head dpi_flow_alt_ht[DPI_FLOW_HASH_BUCKETS];
 u32 dpi_flow_count;
 u8 dpi_block_epoch = 1;
 static u32 dpi_hash_seed;
 static u32 dpi_evict_cursor;
+
+/* Per-(LAN_IP, local_UDP_port) multi-peer bulk P2P swarm tracker (under dpi_flow_lock) */
+#define DPI_P2P_SWARM_SLOTS		64U
+#define DPI_P2P_SWARM_PEERS		16U
+#define DPI_P2P_SWARM_BULK_PEERS	8U
+#define DPI_P2P_SWARM_WINDOW_SEC	60U
+#define DPI_P2P_SWARM_HOLD_SEC		90U
+#define DPI_P2P_SWARM_MIN_PEERS		8U
+#define DPI_P2P_SWARM_MIN_BULK		3U
+
+struct dpi_p2p_ep_key {
+	u8 family;
+	__be16 local_port;
+	union {
+		__be32 v4;
+		struct in6_addr v6;
+	} lan_ip;
+};
+
+struct dpi_p2p_swarm_slot {
+	bool used;
+	struct dpi_p2p_ep_key ep;
+	u32 peer_hashes[DPI_P2P_SWARM_PEERS];
+	u32 bulk_hashes[DPI_P2P_SWARM_BULK_PEERS];
+	u8 peer_count;
+	u8 bulk_count;
+	unsigned long window_start;
+	unsigned long last_jiffies;
+	unsigned long confirmed_until;
+};
+
+static struct dpi_p2p_swarm_slot dpi_p2p_swarm_tab[DPI_P2P_SWARM_SLOTS];
 
 DEFINE_SPINLOCK(dpi_audit_lock);
 struct dpi_audit_event *dpi_audit_ring;
@@ -332,6 +365,8 @@ void dpi_reset_stats_all(void)
 	atomic64_set(&dpi_st.http_hits, 0);
 	atomic64_set(&dpi_st.oaf_hits, 0);
 	atomic64_set(&dpi_st.bt_hits, 0);
+	atomic64_set(&dpi_st.webrtc_p2p_hits, 0);
+	atomic64_set(&dpi_st.p2p_swarm_hits, 0);
 	atomic64_set(&dpi_st.port_hits, 0);
 	atomic64_set(&dpi_st.elephant_hits, 0);
 	atomic64_set(&dpi_st.pps_guard_hits, 0);
@@ -352,6 +387,16 @@ static bool dpi_tuple_from_key(const struct dpi_tuple_key *key,
 static void dpi_update_ct_mark_by_key(const struct dpi_tuple_key *key,
 				      u32 set_bits, u32 clear_bits);
 
+static void dpi_flow_remove_locked(struct dpi_flow_entry *fe)
+{
+	hlist_del(&fe->hnode);
+	if (fe->has_alt_key)
+		hlist_del(&fe->alt_hnode);
+	kfree(fe);
+	if (dpi_flow_count > 0)
+		dpi_flow_count--;
+}
+
 void dpi_clear_all_flows(void)
 {
 	u32 bkt;
@@ -369,11 +414,11 @@ void dpi_clear_all_flows(void)
 			 */
 			if (!(fe->flags & DPI_FFLAG_BLOCKED))
 				dpi_update_ct_mark_by_key(&fe->key, 0, DPI_MARK_DONE);
-			hlist_del(&fe->hnode);
-			kfree(fe);
+			dpi_flow_remove_locked(fe);
 		}
 	}
 	dpi_flow_count = 0;
+	memset(dpi_p2p_swarm_tab, 0, sizeof(dpi_p2p_swarm_tab));
 	spin_unlock_bh(&dpi_flow_lock);
 }
 
@@ -412,6 +457,24 @@ static bool dpi_ct_exists_by_key(const struct dpi_tuple_key *key)
 		return false;
 	nf_ct_put(nf_ct_tuplehash_to_ctrack(h));
 	return true;
+}
+
+static bool dpi_ct_is_offloaded_by_key(const struct dpi_tuple_key *key)
+{
+	struct nf_conntrack_tuple tuple;
+	struct nf_conntrack_tuple_hash *h;
+	struct nf_conn *ct;
+	bool offloaded;
+
+	if (!dpi_tuple_from_key(key, &tuple))
+		return false;
+	h = nf_conntrack_find_get(&init_net, &nf_ct_zone_dflt, &tuple);
+	if (!h)
+		return false;
+	ct = nf_ct_tuplehash_to_ctrack(h);
+	offloaded = test_bit(IPS_OFFLOAD_BIT, &ct->status);
+	nf_ct_put(ct);
+	return offloaded;
 }
 
 static void dpi_update_ct_mark_by_key(const struct dpi_tuple_key *key,
@@ -752,6 +815,80 @@ struct dpi_flow_entry *dpi_flow_lookup_locked(const struct dpi_tuple_key *key, u
 	return NULL;
 }
 
+static struct dpi_flow_entry *dpi_flow_alt_lookup_locked(const struct dpi_tuple_key *key,
+							 u32 hash)
+{
+	struct dpi_flow_entry *fe;
+	u32 bkt = hash & (DPI_FLOW_HASH_BUCKETS - 1);
+
+	hlist_for_each_entry(fe, &dpi_flow_alt_ht[bkt], alt_hnode) {
+		if (fe->alt_hash == hash && memcmp(&fe->alt_key, key, sizeof(*key)) == 0)
+			return fe;
+	}
+	return NULL;
+}
+
+static void dpi_flow_bind_alt_locked(struct dpi_flow_entry *fe,
+				     const struct dpi_tuple_key *alt_key)
+{
+	u32 ahash;
+
+	if (fe->has_alt_key && memcmp(&fe->alt_key, alt_key, sizeof(*alt_key)) == 0)
+		return;
+	if (fe->has_alt_key)
+		hlist_del(&fe->alt_hnode);
+	ahash = dpi_tuple_hash(alt_key);
+	fe->alt_key = *alt_key;
+	fe->alt_hash = ahash;
+	fe->has_alt_key = true;
+	hlist_add_head(&fe->alt_hnode, &dpi_flow_alt_ht[ahash & (DPI_FLOW_HASH_BUCKETS - 1)]);
+}
+
+static bool dpi_tuple_from_ct(const struct nf_conntrack_tuple *ct_tuple,
+			      struct dpi_tuple_key *out)
+{
+	memset(out, 0, sizeof(*out));
+	out->proto = ct_tuple->dst.protonum;
+	out->sport = ct_tuple->src.u.all;
+	out->dport = ct_tuple->dst.u.all;
+	if (ct_tuple->src.l3num == NFPROTO_IPV4) {
+		out->family = AF_INET;
+		out->ip.v4.src = ct_tuple->src.u3.ip;
+		out->ip.v4.dst = ct_tuple->dst.u3.ip;
+		return true;
+	}
+	if (ct_tuple->src.l3num == NFPROTO_IPV6) {
+		out->family = AF_INET6;
+		out->ip.v6.src = ct_tuple->src.u3.in6;
+		out->ip.v6.dst = ct_tuple->dst.u3.in6;
+		return true;
+	}
+	return false;
+}
+
+static bool dpi_tuple_is_reverse(const struct dpi_tuple_key *a,
+				 const struct dpi_tuple_key *b)
+{
+	if (a->family != b->family || a->proto != b->proto ||
+	    a->sport != b->dport || a->dport != b->sport)
+		return false;
+	if (a->family == AF_INET)
+		return a->ip.v4.src == b->ip.v4.dst && a->ip.v4.dst == b->ip.v4.src;
+	return ipv6_addr_equal(&a->ip.v6.src, &b->ip.v6.dst) &&
+	       ipv6_addr_equal(&a->ip.v6.dst, &b->ip.v6.src);
+}
+
+void dpi_flow_bind_ct_alt_locked(struct dpi_flow_entry *fe, const struct nf_conn *ct)
+{
+	struct dpi_tuple_key alt_key;
+
+	if (!fe || !ct)
+		return;
+	if (dpi_tuple_from_ct(&ct->tuplehash[IP_CT_DIR_REPLY].tuple, &alt_key) &&
+	    !dpi_tuple_is_reverse(&fe->key, &alt_key))
+		dpi_flow_bind_alt_locked(fe, &alt_key);
+}
+
 static void dpi_flow_evict_scan_window(u32 base_bkt,
 				       struct dpi_flow_entry **oldest,
 				       struct dpi_flow_entry **oldest_blocked)
@@ -805,10 +942,7 @@ static void dpi_flow_evict_one_locked(u32 start_bkt)
 	if (oldest) {
 		if (!(oldest->flags & DPI_FFLAG_BLOCKED))
 			dpi_update_ct_mark_by_key(&oldest->key, 0, DPI_MARK_DONE);
-		hlist_del(&oldest->hnode);
-		kfree(oldest);
-		if (dpi_flow_count > 0)
-			dpi_flow_count--;
+		dpi_flow_remove_locked(oldest);
 	}
 }
 
@@ -946,7 +1080,8 @@ static bool dpi_extract_lan_mac(const struct sk_buff *skb,
 	/* Only trust source MAC when packet entered from a LAN/bridge interface. */
 	if (strncmp(indev->name, "pon", 3) == 0 ||
 	    strncmp(indev->name, "pppoe", 5) == 0 ||
-	    strncmp(indev->name, "wan", 3) == 0)
+	    strncmp(indev->name, "wan", 3) == 0 ||
+	    strncmp(indev->name, "mwan", 4) == 0)
 		return false;
 	eh = eth_hdr(skb);
 	if (!eh || !is_valid_ether_addr(eh->h_source))
@@ -973,6 +1108,268 @@ static u32 dpi_ct_total_pkts(struct nf_conn *ct, u32 fallback)
 		return fallback;
 	return (u32)(atomic64_read(&acct->counter[IP_CT_DIR_ORIGINAL].packets) +
 		     atomic64_read(&acct->counter[IP_CT_DIR_REPLY].packets));
+}
+
+/*
+ * Check whether a flow carries bulk-sized packets in at least one direction.
+ * Checking per-direction averages prevents small reverse ACKs/SACKs (60-80B)
+ * from diluting a 1400B/pkt unidirectional upload below the 512B threshold.
+ */
+static bool dpi_ct_is_bulk_shaped(struct nf_conn *ct, u64 fallback_bytes,
+				  u32 fallback_pkts, u32 min_avg)
+{
+	struct nf_conn_acct *acct = nf_conn_acct_find(ct);
+
+	if (acct) {
+		u64 ob = (u64)atomic64_read(&acct->counter[IP_CT_DIR_ORIGINAL].bytes);
+		u64 op = (u64)atomic64_read(&acct->counter[IP_CT_DIR_ORIGINAL].packets);
+		u64 rb = (u64)atomic64_read(&acct->counter[IP_CT_DIR_REPLY].bytes);
+		u64 rp = (u64)atomic64_read(&acct->counter[IP_CT_DIR_REPLY].packets);
+		u64 tb = ob + rb;
+		u64 tp = op + rp;
+
+		if (op >= 4 && ob >= op * (u64)min_avg)
+			return true;
+		if (rp >= 4 && rb >= rp * (u64)min_avg)
+			return true;
+		return tp > 0 && tb >= tp * (u64)min_avg;
+	}
+	return fallback_pkts > 0 && fallback_bytes >= (u64)fallback_pkts * (u64)min_avg;
+}
+
+static bool dpi_is_wan_ifname(const char *name)
+{
+	return strncmp(name, "pon", 3) == 0 ||
+	       strncmp(name, "pppoe", 5) == 0 ||
+	       strncmp(name, "wan", 3) == 0 ||
+	       strncmp(name, "mwan", 4) == 0;
+}
+
+/*
+ * Extract canonical (LAN_IP, local_UDP_port) + remote peer IP hash for
+ * WAN-crossing UDP packets (works uniformly across SNAT, FullCone/UPnP DNAT,
+ * and native IPv6 in both directions, while excluding LAN-to-LAN traffic).
+ */
+static bool dpi_extract_udp_wan_ep(const struct sk_buff *skb,
+				   const struct nf_hook_state *state,
+				   struct dpi_p2p_ep_key *ep_out,
+				   u32 *peer_hash_out)
+{
+	bool in_br, out_br, lan_in;
+	unsigned int l4_off;
+	struct udphdr _uh, *uh;
+	u16 sport, dport, local_port, remote_port;
+
+	if (!skb || !state || !state->in || !state->out)
+		return false;
+
+	in_br = netif_is_bridge_master(state->in);
+	out_br = netif_is_bridge_master(state->out);
+	if (in_br != out_br) {
+		lan_in = in_br;
+	} else {
+		bool in_wan = dpi_is_wan_ifname(state->in->name);
+		bool out_wan = dpi_is_wan_ifname(state->out->name);
+
+		if (in_wan == out_wan)
+			return false;
+		lan_in = !in_wan;
+	}
+
+	memset(ep_out, 0, sizeof(*ep_out));
+
+	if (skb->protocol == htons(ETH_P_IP)) {
+		struct iphdr _iph, *iph;
+		__be32 lan_ip, remote_ip;
+
+		iph = skb_header_pointer(skb, skb_network_offset(skb),
+					 sizeof(_iph), &_iph);
+		if (!iph || iph->ihl < 5 || iph->protocol != IPPROTO_UDP)
+			return false;
+		if (iph->frag_off & htons(IP_OFFSET))
+			return false;
+		l4_off = skb_network_offset(skb) + iph->ihl * 4;
+		uh = skb_header_pointer(skb, l4_off, sizeof(_uh), &_uh);
+		if (!uh)
+			return false;
+		sport = ntohs(uh->source);
+		dport = ntohs(uh->dest);
+		if (lan_in) {
+			lan_ip = iph->saddr;
+			remote_ip = iph->daddr;
+			local_port = sport;
+			remote_port = dport;
+		} else {
+			lan_ip = iph->daddr;
+			remote_ip = iph->saddr;
+			local_port = dport;
+			remote_port = sport;
+		}
+		if (dpi_is_p2p_excluded_port(local_port, remote_port))
+			return false;
+		if (ipv4_is_multicast(remote_ip) || ipv4_is_loopback(remote_ip) ||
+		    ipv4_is_zeronet(remote_ip) || ipv4_is_lbcast(remote_ip) ||
+		    ipv4_is_linklocal_169(remote_ip))
+			return false;
+		ep_out->family = AF_INET;
+		ep_out->local_port = htons(local_port);
+		ep_out->lan_ip.v4 = lan_ip;
+		*peer_hash_out = jhash_1word((__force u32)remote_ip, dpi_hash_seed);
+		return true;
+	}
+
+	if (skb->protocol == htons(ETH_P_IPV6)) {
+		struct ipv6hdr _ip6h, *ip6h;
+		const struct in6_addr *lan_ip, *remote_ip;
+		u8 nexthdr;
+		__be16 frag_off = 0;
+		int off, rtype;
+
+		ip6h = skb_header_pointer(skb, skb_network_offset(skb),
+					  sizeof(_ip6h), &_ip6h);
+		if (!ip6h)
+			return false;
+		nexthdr = ip6h->nexthdr;
+		off = ipv6_skip_exthdr(skb, skb_network_offset(skb) + sizeof(*ip6h),
+				       &nexthdr, &frag_off);
+		if (off < 0 || nexthdr != IPPROTO_UDP || (frag_off & htons(0xfff8)))
+			return false;
+		uh = skb_header_pointer(skb, (unsigned int)off, sizeof(_uh), &_uh);
+		if (!uh)
+			return false;
+		sport = ntohs(uh->source);
+		dport = ntohs(uh->dest);
+		if (lan_in) {
+			lan_ip = &ip6h->saddr;
+			remote_ip = &ip6h->daddr;
+			local_port = sport;
+			remote_port = dport;
+		} else {
+			lan_ip = &ip6h->daddr;
+			remote_ip = &ip6h->saddr;
+			local_port = dport;
+			remote_port = sport;
+		}
+		if (dpi_is_p2p_excluded_port(local_port, remote_port))
+			return false;
+		rtype = ipv6_addr_type(remote_ip);
+		if (rtype & (IPV6_ADDR_ANY | IPV6_ADDR_LOOPBACK |
+			     IPV6_ADDR_MULTICAST | IPV6_ADDR_LINKLOCAL))
+			return false;
+		ep_out->family = AF_INET6;
+		ep_out->local_port = htons(local_port);
+		ep_out->lan_ip.v6 = *lan_ip;
+		*peer_hash_out = jhash(remote_ip, sizeof(*remote_ip), dpi_hash_seed);
+		return true;
+	}
+
+	return false;
+}
+
+static bool dpi_p2p_ep_equal(const struct dpi_p2p_ep_key *a,
+			     const struct dpi_p2p_ep_key *b)
+{
+	if (a->family != b->family || a->local_port != b->local_port)
+		return false;
+	if (a->family == AF_INET)
+		return a->lan_ip.v4 == b->lan_ip.v4;
+	return ipv6_addr_equal(&a->lan_ip.v6, &b->lan_ip.v6);
+}
+
+/*
+ * Track multi-peer bulk UDP fan-out on a single LAN socket (must hold dpi_flow_lock).
+ * Confirms an active P2P/PCDN swarm socket only once >= 8 distinct remote peer IPs
+ * are contacted within 60s AND >= 3 of those peers exchange bulk datagrams (>= 900B).
+ */
+static bool dpi_p2p_swarm_observe_locked(const struct dpi_p2p_ep_key *ep,
+					 u32 peer_hash, bool is_bulk)
+{
+	unsigned long now = jiffies;
+	struct dpi_p2p_swarm_slot *slot = NULL, *free_slot = NULL, *lru_slot = NULL;
+	u32 i;
+	int pidx = -1;
+
+	for (i = 0; i < DPI_P2P_SWARM_SLOTS; i++) {
+		struct dpi_p2p_swarm_slot *s = &dpi_p2p_swarm_tab[i];
+
+		if (s->used && dpi_p2p_ep_equal(&s->ep, ep)) {
+			slot = s;
+			break;
+		}
+		if (!s->used) {
+			if (!free_slot)
+				free_slot = s;
+		} else if (!lru_slot || time_before(s->last_jiffies, lru_slot->last_jiffies)) {
+			lru_slot = s;
+		}
+	}
+
+	if (!slot) {
+		slot = free_slot ? free_slot : lru_slot;
+		memset(slot, 0, sizeof(*slot));
+		slot->used = true;
+		slot->ep = *ep;
+		slot->window_start = now;
+		slot->confirmed_until = now - 1;
+	} else if (time_after(now, slot->window_start +
+			      msecs_to_jiffies(DPI_P2P_SWARM_WINDOW_SEC * 1000U))) {
+		slot->peer_count = 0;
+		slot->bulk_count = 0;
+		slot->window_start = now;
+	}
+
+	slot->last_jiffies = now;
+
+	for (i = 0; i < slot->peer_count && i < DPI_P2P_SWARM_PEERS; i++) {
+		if (slot->peer_hashes[i] == peer_hash) {
+			pidx = (int)i;
+			break;
+		}
+	}
+	if (pidx < 0 && slot->peer_count < DPI_P2P_SWARM_PEERS)
+		slot->peer_hashes[slot->peer_count++] = peer_hash;
+
+	if (is_bulk) {
+		bool seen_bulk = false;
+
+		for (i = 0; i < slot->bulk_count && i < DPI_P2P_SWARM_BULK_PEERS; i++) {
+			if (slot->bulk_hashes[i] == peer_hash) {
+				seen_bulk = true;
+				break;
+			}
+		}
+		if (!seen_bulk && slot->bulk_count < DPI_P2P_SWARM_BULK_PEERS)
+			slot->bulk_hashes[slot->bulk_count++] = peer_hash;
+	}
+
+	if (slot->peer_count >= DPI_P2P_SWARM_MIN_PEERS &&
+	    slot->bulk_count >= DPI_P2P_SWARM_MIN_BULK) {
+		slot->confirmed_until = now + msecs_to_jiffies(DPI_P2P_SWARM_HOLD_SEC * 1000U);
+		return true;
+	}
+
+	if (time_before(now, slot->confirmed_until)) {
+		if (is_bulk)
+			slot->confirmed_until = now + msecs_to_jiffies(DPI_P2P_SWARM_HOLD_SEC * 1000U);
+		return true;
+	}
+
+	return false;
+}
+
+static bool dpi_flow_wants_webrtc_ext(const struct dpi_tuple_key *key, u32 khash)
+{
+	struct dpi_flow_entry *fe;
+	bool want = false;
+
+	spin_lock_bh(&dpi_flow_lock);
+	fe = dpi_flow_lookup_locked(key, khash);
+	if (fe && fe->source == DPI_SRC_NONE && fe->app_slot == 0 && !fe->host[0] &&
+	    (fe->p2p_flags & (DPI_P2P_STUN | DPI_P2P_DTLS_HS)) &&
+	    !(fe->p2p_flags & DPI_P2P_SRTP))
+		want = true;
+	spin_unlock_bh(&dpi_flow_lock);
+	return want;
 }
 
 /* L3FE callback: resolve POL2 hardware audit group (1..31) for an offloaded flow. */
@@ -1008,9 +1405,12 @@ static int dpi_fe_audit_lookup(const struct rtl_fe_audit_tuple *t)
 
 	spin_lock_bh(&dpi_flow_lock);
 	fe = dpi_flow_lookup_locked(&key, khash);
+	if (!fe)
+		fe = dpi_flow_alt_lookup_locked(&key, khash);
 	if (!fe) {
-		/* Also try reversed 5-tuple for inbound-initiated IPv6 / UPnP / PCDN flows. */
+		/* Also try reversed 5-tuple (primary & NAT reply index) for inbound flows. */
 		struct dpi_tuple_key rkey;
+		u32 rhash;
 
 		memset(&rkey, 0, sizeof(rkey));
 		rkey.family = key.family;
@@ -1024,7 +1424,10 @@ static int dpi_fe_audit_lookup(const struct rtl_fe_audit_tuple *t)
 			rkey.ip.v6.src = key.ip.v6.dst;
 			rkey.ip.v6.dst = key.ip.v6.src;
 		}
-		fe = dpi_flow_lookup_locked(&rkey, dpi_tuple_hash(&rkey));
+		rhash = dpi_tuple_hash(&rkey);
+		fe = dpi_flow_lookup_locked(&rkey, rhash);
+		if (!fe)
+			fe = dpi_flow_alt_lookup_locked(&rkey, rhash);
 	}
 	if (fe) {
 		if (fe->flags & DPI_FFLAG_BLOCKED) {
@@ -1148,14 +1551,23 @@ static unsigned int dpi_forward_hook(void *priv, struct sk_buff *skb,
 {
 	enum ip_conntrack_info ctinfo;
 	struct nf_conn *ct;
-	const struct nf_conntrack_tuple *ot;
+	const struct nf_conntrack_tuple *ot, *rt;
 	u32 mark = 0, khash, total_pkts, ct_pkts, eleph_bytes, pps_lim;
 	u64 total_bytes, ct_bytes;
 	u8 proto = 0;
 	u16 sport = 0, dport = 0, max_pkts, eleph_max_pkts;
 	size_t pay_len = 0;
-	struct dpi_tuple_key key;
+	struct dpi_tuple_key key, alt_key;
 	struct dpi_match_result res;
+	struct dpi_udp_probe udp_probe;
+	struct dpi_p2p_ep_key udp_ep;
+	u32 udp_peer_hash = 0;
+	bool has_nat = false;
+	bool has_udp_probe = false;
+	bool has_udp_ep = false;
+	bool want_bt = false;
+	bool matched_webrtc_p2p = false;
+	bool matched_p2p_swarm = false;
 	const struct dpi_ruleset *rs;
 	u8 *scratch, *quic_buf;
 	u8 pkt_mac[ETH_ALEN];
@@ -1368,24 +1780,15 @@ static unsigned int dpi_forward_hook(void *priv, struct sk_buff *skb,
 	ct_pkts = dpi_ct_total_pkts(ct, 0);
 	ct_bytes = dpi_ct_total_bytes(ct, 0);
 
-	/* Canonical 5-tuple from conntrack ORIGINAL direction */
-	memset(&key, 0, sizeof(key));
-	key.proto = ot->dst.protonum;
-	key.sport = ot->src.u.all;
-	key.dport = ot->dst.u.all;
-	if (ot->src.l3num == NFPROTO_IPV4) {
-		key.family = AF_INET;
-		key.ip.v4.src = ot->src.u3.ip;
-		key.ip.v4.dst = ot->dst.u3.ip;
-	} else if (ot->src.l3num == NFPROTO_IPV6) {
-		key.family = AF_INET6;
-		key.ip.v6.src = ot->src.u3.in6;
-		key.ip.v6.dst = ot->dst.u3.in6;
-	} else {
+	/* Canonical 5-tuple from conntrack ORIGINAL & REPLY directions */
+	if (!dpi_tuple_from_ct(ot, &key))
 		return NF_ACCEPT;
-	}
+	rt = &ct->tuplehash[IP_CT_DIR_REPLY].tuple;
+	if (dpi_tuple_from_ct(rt, &alt_key) && !dpi_tuple_is_reverse(&key, &alt_key))
+		has_nat = true;
 
 	memset(&res, 0, sizeof(res));
+	memset(&udp_probe, 0, sizeof(udp_probe));
 	khash = dpi_tuple_hash(&key);
 
 	rcu_read_lock();
@@ -1393,7 +1796,10 @@ static unsigned int dpi_forward_hook(void *priv, struct sk_buff *skb,
 	rs_gen = rs ? rs->gen : 0;
 	block_grp_mask = rs ? rs->block_grp_mask : 0;
 	has_blocks = rs && (rs->n_blocked_doms || rs->n_blocked_sigs || block_grp_mask);
-	is_exempt = (mark & DPI_MARK_EXEMPT) || dpi_is_exempt_rcu(rs, &key);
+	is_exempt = (mark & DPI_MARK_EXEMPT) || dpi_is_exempt_rcu(rs, &key) ||
+		    (has_nat && dpi_is_exempt_rcu(rs, &alt_key));
+	want_bt = (qos_enabled && READ_ONCE(dpi_cfg.anti_bt)) ||
+		  !!(block_grp_mask & BIT(DPI_AUDIT_GRP_BT));
 
 	/* Fast-drop path for already-blocked flows (bypasses payload inspection and max_pkts cutoff) */
 	if (unlikely(has_blocks)) {
@@ -1451,9 +1857,10 @@ static unsigned int dpi_forward_hook(void *priv, struct sk_buff *skb,
 
 	/*
 	 * Fast-path past the initial L7 handshake window:
-	 *  - Never re-extract or re-inspect payload bytes after dpi_max_pkts.
-	 *  - While waiting for elephant_bytes on raw/unidentified bulk flows,
-	 *    avoid taking dpi_flow_lock on every intermediate packet.
+	 *  - For UDP flows that saw STUN/DTLS handshake (and no SRTP), keep probing
+	 *    up to DPI_P2P_EXT_MAX_PKTS so WebRTC DataChannel bulk AppData is caught.
+	 *  - While waiting for elephant_bytes on raw/unidentified bulk flows, avoid
+	 *    taking dpi_flow_lock on intermediate packets (sampling UDP swarm ticks).
 	 */
 	if (ct_pkts > max_pkts) {
 		if (unlikely(has_blocks && rs && (rs->n_blocked_sigs || block_grp_mask)))
@@ -1461,13 +1868,28 @@ static unsigned int dpi_forward_hook(void *priv, struct sk_buff *skb,
 					      ntohs(key.sport), ntohs(key.dport),
 					      &res);
 		rcu_read_unlock();
-		if (!res.blocked && !is_manual_flow && !is_exempt && eleph_bytes > 0 &&
-		    ct_pkts < eleph_max_pkts && ct_bytes < eleph_bytes &&
-		    ct_bytes >= (u64)ct_pkts * 512ULL)
+
+		if (key.proto == IPPROTO_UDP && ct_pkts <= DPI_P2P_EXT_MAX_PKTS &&
+		    want_bt && !is_exempt && !is_manual_flow && !res.blocked &&
+		    dpi_flow_wants_webrtc_ext(&key, khash)) {
+			atomic64_inc(&dpi_st.pkts_inspected);
+			local_bh_disable();
+			scratch = this_cpu_ptr(dpi_scratch_buf);
+			if (dpi_extract_l4_payload(skb, &proto, &sport, &dport,
+						   scratch, &pay_len) &&
+			    proto == IPPROTO_UDP && pay_len > 0) {
+				dpi_probe_webrtc_udp(sport, dport, scratch, pay_len, &udp_probe);
+				has_udp_probe = true;
+			}
+			local_bh_enable();
+		} else if (!res.blocked && !is_manual_flow && !is_exempt && eleph_bytes > 0 &&
+			   ct_pkts < eleph_max_pkts && ct_bytes < eleph_bytes &&
+			   dpi_ct_is_bulk_shaped(ct, ct_bytes, ct_pkts, 512) &&
+			   !(key.proto == IPPROTO_UDP && want_bt &&
+			     (ct_pkts <= DPI_P2P_EXT_MAX_PKTS || (ct_pkts & 31U) == 0))) {
 			return NF_ACCEPT;
+		}
 	} else {
-		bool want_bt = (qos_enabled && READ_ONCE(dpi_cfg.anti_bt)) ||
-			       !!(block_grp_mask & BIT(DPI_AUDIT_GRP_BT));
 		bool want_quic = READ_ONCE(dpi_cfg.audit_quic) || has_blocks;
 
 		atomic64_inc(&dpi_st.pkts_inspected);
@@ -1491,10 +1913,18 @@ static unsigned int dpi_forward_hook(void *priv, struct sk_buff *skb,
 					    quic_buf, DPI_PAYLOAD_CAP,
 					    want_bt, READ_ONCE(dpi_cfg.bt_cos),
 					    want_quic, &res);
+			if (proto == IPPROTO_UDP && pay_len > 0 && want_bt &&
+			    !is_exempt && !is_manual_flow && !res.matched) {
+				dpi_probe_webrtc_udp(sport, dport, scratch, pay_len, &udp_probe);
+				has_udp_probe = true;
+			}
 		}
 		local_bh_enable();
 		rcu_read_unlock();
 	}
+
+	if (key.proto == IPPROTO_UDP && want_bt && !is_exempt && !is_manual_flow && !res.matched)
+		has_udp_ep = dpi_extract_udp_wan_ep(skb, state, &udp_ep, &udp_peer_hash);
 
 	if (!pkt_has_mac)
 		pkt_has_mac = dpi_extract_lan_mac(skb, state->in, pkt_mac);
@@ -1531,8 +1961,12 @@ static unsigned int dpi_forward_hook(void *priv, struct sk_buff *skb,
 				ether_addr_copy(fe->lan_mac, pkt_mac);
 				fe->has_mac = true;
 			}
+			if (has_nat)
+				dpi_flow_bind_alt_locked(fe, &alt_key);
 			if (is_exempt)
 				fe->flags |= DPI_FFLAG_EXEMPT;
+			if (skb->len >= DPI_P2P_BULK_PKT_LEN)
+				fe->p2p_flags |= DPI_P2P_BULK_PKT;
 
 			/* 1-second rolling PPS window */
 			if (time_after(now, fe->pps_window_start + HZ)) {
@@ -1552,6 +1986,74 @@ static unsigned int dpi_forward_hook(void *priv, struct sk_buff *skb,
 
 			total_pkts = dpi_ct_total_pkts(ct, fe->pkts);
 			total_bytes = dpi_ct_total_bytes(ct, fe->bytes);
+
+			/* Update WebRTC DataChannel & UDP Multi-Peer Swarm P2P state */
+			if (has_udp_probe) {
+				if (udp_probe.is_stun)
+					fe->p2p_flags |= DPI_P2P_STUN;
+				if (udp_probe.is_dtls_hs)
+					fe->p2p_flags |= DPI_P2P_DTLS_HS;
+				if (udp_probe.is_srtp_cand &&
+				    (fe->p2p_flags & (DPI_P2P_STUN | DPI_P2P_DTLS_HS)))
+					fe->p2p_flags |= DPI_P2P_SRTP;
+				if (udp_probe.is_dtls_app) {
+					fe->p2p_flags |= DPI_P2P_DTLS_DATA;
+					fe->dtls_bulk_pkts = (u8)min_t(u32, 255U,
+								       fe->dtls_bulk_pkts +
+								       udp_probe.dtls_app_bulk);
+					fe->dtls_appdata_bytes = (u16)min_t(u32, 65535U,
+									    fe->dtls_appdata_bytes +
+									    udp_probe.dtls_app_bytes);
+				} else if (udp_probe.is_dtls13_cand &&
+					   (fe->p2p_flags & (DPI_P2P_STUN | DPI_P2P_DTLS_HS)) ==
+					   (DPI_P2P_STUN | DPI_P2P_DTLS_HS) &&
+					   !(fe->p2p_flags & DPI_P2P_SRTP)) {
+					fe->p2p_flags |= DPI_P2P_DTLS_DATA;
+					fe->dtls_appdata_bytes = (u16)min_t(u32, 65535U,
+									    fe->dtls_appdata_bytes +
+									    (pay_len > 16 ? pay_len - 16 : 0));
+					if (pay_len >= 400U && fe->dtls_bulk_pkts < 255U)
+						fe->dtls_bulk_pkts++;
+				}
+			}
+
+			if (!res.matched && !rs_stale && !(fe->flags & DPI_FFLAG_BLOCKED) &&
+			    !fe_manual && !is_exempt && want_bt &&
+			    key.proto == IPPROTO_UDP && fe->source == DPI_SRC_NONE &&
+			    fe->app_slot == 0 && !fe->host[0] &&
+			    !(fe->p2p_flags & DPI_P2P_SRTP)) {
+				bool swarm_hit = false;
+
+				if (has_udp_ep) {
+					bool peer_bulk = (skb->len >= DPI_P2P_BULK_PKT_LEN) ||
+							 !!(fe->p2p_flags & DPI_P2P_BULK_PKT) ||
+							 (total_bytes >= 65536ULL &&
+							  dpi_ct_is_bulk_shaped(ct, total_bytes, total_pkts, 512));
+
+					swarm_hit = dpi_p2p_swarm_observe_locked(&udp_ep,
+										 udp_peer_hash,
+										 peer_bulk);
+				}
+
+				if ((fe->p2p_flags & DPI_P2P_STUN) &&
+				    (fe->p2p_flags & (DPI_P2P_DTLS_HS | DPI_P2P_DTLS_DATA)) &&
+				    (fe->dtls_bulk_pkts >= 3U || fe->dtls_appdata_bytes >= 3072U)) {
+					res.matched = true;
+					res.is_bt = true;
+					res.cos = READ_ONCE(dpi_cfg.bt_cos) & 0x7;
+					res.source = DPI_SRC_BT_DPI;
+					res.audit_grp = DPI_AUDIT_GRP_BT;
+					matched_webrtc_p2p = true;
+				} else if (swarm_hit && total_pkts >= 4U &&
+					   (skb->len >= 400U || total_bytes >= 1024ULL)) {
+					res.matched = true;
+					res.is_bt = true;
+					res.cos = READ_ONCE(dpi_cfg.bt_cos) & 0x7;
+					res.source = DPI_SRC_BT_DPI;
+					res.audit_grp = DPI_AUDIT_GRP_BT;
+					matched_p2p_swarm = true;
+				}
+			}
 
 			/*
 			 * Re-check DPI_FFLAG_BLOCKED under dpi_flow_lock so a concurrent
@@ -1616,6 +2118,10 @@ static unsigned int dpi_forward_hook(void *priv, struct sk_buff *skb,
 					if (fe->audit_grp == 0 || fe->audit_grp == DPI_AUDIT_GRP_OTHER)
 						fe->audit_grp = out_grp;
 				}
+				if (total_pkts > fe->pkts)
+					fe->pkts = total_pkts;
+				if (total_bytes > fe->bytes)
+					fe->bytes = total_bytes;
 				if (out_blocked) {
 					fe->flags |= DPI_FFLAG_BLOCKED;
 					fe->flags &= ~DPI_FFLAG_DONE;
@@ -1650,6 +2156,10 @@ static unsigned int dpi_forward_hook(void *priv, struct sk_buff *skb,
 				   fe->source == DPI_SRC_NONE && fe->app_slot == 0 && !fe->host[0] &&
 				   total_bytes >= eleph_bytes) {
 				fe->flags |= DPI_FFLAG_L7_SEEN;
+				if (total_pkts > fe->pkts)
+					fe->pkts = total_pkts;
+				if (total_bytes > fe->bytes)
+					fe->bytes = total_bytes;
 				out_src = DPI_SRC_ELEPHANT;
 				out_grp = DPI_AUDIT_GRP_ELEPHANT;
 				out_blocked = !!(block_grp_mask & BIT(DPI_AUDIT_GRP_ELEPHANT));
@@ -1673,20 +2183,50 @@ static unsigned int dpi_forward_hook(void *priv, struct sk_buff *skb,
 				}
 				atomic64_inc(&dpi_st.elephant_hits);
 			} else if (total_pkts >= max_pkts) {
+				u16 warmup_pkts = max_t(u16, (u16)(max_pkts * 2U), 32U);
+				bool hold_for_webrtc = (!fe_manual && !is_exempt && want_bt &&
+							key.proto == IPPROTO_UDP &&
+							fe->source == DPI_SRC_NONE &&
+							fe->app_slot == 0 && !fe->host[0] &&
+							total_pkts < DPI_P2P_EXT_MAX_PKTS &&
+							(fe->p2p_flags & (DPI_P2P_STUN | DPI_P2P_DTLS_HS)) &&
+							!(fe->p2p_flags & DPI_P2P_SRTP));
+				bool bulk_ok = dpi_ct_is_bulk_shaped(ct, total_bytes, total_pkts, 512) ||
+					       (total_pkts < warmup_pkts &&
+						((fe->p2p_flags & DPI_P2P_BULK_PKT) ||
+						 dpi_ct_is_bulk_shaped(ct, total_bytes, total_pkts, 256)));
 				bool hold_for_elephant = (!fe_manual && !is_exempt && eleph_bytes > 0 &&
 							  fe->source == DPI_SRC_NONE &&
 							  fe->app_slot == 0 && !fe->host[0] &&
 							  total_pkts < eleph_max_pkts &&
-							  total_bytes >= (u64)total_pkts * 512ULL);
+							  bulk_ok);
 
-				fe->flags |= DPI_FFLAG_L7_SEEN;
-				if (!hold_for_elephant && !(fe->flags & DPI_FFLAG_BLOCKED)) {
+				if (!hold_for_webrtc)
+					fe->flags |= DPI_FFLAG_L7_SEEN;
+				if (!hold_for_webrtc && !hold_for_elephant &&
+				    !(fe->flags & DPI_FFLAG_BLOCKED)) {
+					if (total_pkts > fe->pkts)
+						fe->pkts = total_pkts;
+					if (total_bytes > fe->bytes)
+						fe->bytes = total_bytes;
 					finalize_done = true;
 					fe->flags |= DPI_FFLAG_DONE;
 					if (fe_manual && fe->manual_cos <= 7) {
 						out_cos = fe->manual_cos;
 						fe->cos = out_cos;
 						out_cos_valid = qos_enabled;
+					} else if (qos_enabled && !is_exempt &&
+						   key.proto == IPPROTO_UDP &&
+						   (fe->p2p_flags & DPI_P2P_BULK_PKT)) {
+						/*
+						 * Pin default_cos on unclassified bulk UDP flows
+						 * so a stray small ACK packet on the offload edge
+						 * cannot trigger nft __small_pkt (VoQ 5/6).
+						 */
+						out_cos = READ_ONCE(dpi_cfg.default_cos) & 0x7;
+						fe->cos = out_cos;
+						fe->flags |= DPI_FFLAG_COS_VALID;
+						out_cos_valid = true;
 					}
 				}
 			}
@@ -1786,7 +2326,13 @@ static unsigned int dpi_forward_hook(void *priv, struct sk_buff *skb,
 		case DPI_SRC_QUIC_SNI:	atomic64_inc(&dpi_st.quic_hits); break;
 		case DPI_SRC_HTTP_HOST:	atomic64_inc(&dpi_st.http_hits); break;
 		case DPI_SRC_OAF_BYTES:	atomic64_inc(&dpi_st.oaf_hits); break;
-		case DPI_SRC_BT_DPI:	atomic64_inc(&dpi_st.bt_hits); break;
+		case DPI_SRC_BT_DPI:
+			atomic64_inc(&dpi_st.bt_hits);
+			if (matched_webrtc_p2p)
+				atomic64_inc(&dpi_st.webrtc_p2p_hits);
+			if (matched_p2p_swarm)
+				atomic64_inc(&dpi_st.p2p_swarm_hits);
+			break;
 		case DPI_SRC_PORT_SIG:	atomic64_inc(&dpi_st.port_hits); break;
 		default: break;
 		}
@@ -1846,12 +2392,18 @@ static void dpi_gc_fn(struct work_struct *work)
 			    !time_before(fe->last_jiffies, blocked_cutoff) &&
 			    dpi_ct_exists_by_key(&fe->key))
 				continue;
+			/*
+			 * Keep actively HW-offloaded flows in dpi_flow_ht so long-lived
+			 * streams retain their POL2 group mapping if re-offloaded.
+			 */
+			if (!(fe->flags & DPI_FFLAG_BLOCKED) &&
+			    dpi_ct_is_offloaded_by_key(&fe->key)) {
+				fe->last_jiffies = jiffies;
+				continue;
+			}
 			if (!(fe->flags & DPI_FFLAG_BLOCKED))
 				dpi_update_ct_mark_by_key(&fe->key, 0, DPI_MARK_DONE);
-			hlist_del(&fe->hnode);
-			kfree(fe);
-			if (dpi_flow_count > 0)
-				dpi_flow_count--;
+			dpi_flow_remove_locked(fe);
 		}
 	}
 	spin_unlock_bh(&dpi_flow_lock);
@@ -1865,8 +2417,10 @@ static int __init rtl9617c_dpi_init(void)
 	int ret;
 
 	dpi_hash_seed = get_random_u32();
-	for (i = 0; i < DPI_FLOW_HASH_BUCKETS; i++)
+	for (i = 0; i < DPI_FLOW_HASH_BUCKETS; i++) {
 		INIT_HLIST_HEAD(&dpi_flow_ht[i]);
+		INIT_HLIST_HEAD(&dpi_flow_alt_ht[i]);
+	}
 
 	dpi_audit_ring = vzalloc(DPI_AUDIT_RING_SIZE * sizeof(*dpi_audit_ring));
 	if (!dpi_audit_ring)
@@ -1928,4 +2482,4 @@ module_exit(rtl9617c_dpi_exit);
 MODULE_LICENSE("GPL");
 MODULE_AUTHOR("crysister");
 MODULE_DESCRIPTION("RTL9617C first-packet L7 DPI, QUIC SNI, OAF signature & POL2 hardware audit engine");
-MODULE_VERSION("2.2.0");
+MODULE_VERSION("2.3.0");

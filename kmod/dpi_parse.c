@@ -634,6 +634,111 @@ static bool dpi_detect_bt(u8 proto, u16 sport, u16 dport,
 	return false;
 }
 
+static bool dpi_port_is_p2p_excluded(u16 p)
+{
+	if (p <= 1024)
+		return true;
+	switch (p) {
+	case 1701:	/* L2TP */
+	case 3478:	/* STUN / TURN VoIP */
+	case 3479:	/* STUN / TURN VoIP */
+	case 4500:	/* IPsec NAT-T */
+	case 5349:	/* STUNS / TURNS */
+	case 8443:	/* Alt HTTPS / QUIC */
+	case 51820:	/* WireGuard default */
+		return true;
+	default:
+		break;
+	}
+	if ((p >= 16384 && p <= 16387) || (p >= 19302 && p <= 19309))
+		return true;
+	return false;
+}
+
+bool dpi_is_p2p_excluded_port(u16 sport, u16 dport)
+{
+	return dpi_port_is_p2p_excluded(sport) || dpi_port_is_p2p_excluded(dport);
+}
+
+/*
+ * Stateless RFC 5389 / RFC 6347 / RFC 7983 / RFC 9147 WebRTC UDP classifier:
+ *  - Detects STUN (exact 0x2112A442 magic cookie & length check),
+ *  - Detects DTLS 1.0/1.2 Handshake (0x16) and Application Data (0x17),
+ *  - Flags DTLS 1.3 unified header candidates (0x20..0x3f),
+ *  - Flags SRTP/SRTCP media packets (0x80..0xbf) so voice/video calls are never
+ *    mistaken for WebRTC DataChannel P2P/PCDN uploads.
+ */
+void dpi_probe_webrtc_udp(u16 sport, u16 dport,
+			  const u8 *d, size_t len,
+			  struct dpi_udp_probe *out)
+{
+	size_t off = 0;
+	u8 recs = 0, app_bulk = 0;
+	u32 app_bytes = 0;
+	bool saw_hs = false, saw_app = false;
+
+	memset(out, 0, sizeof(*out));
+	if (!d || len < 12 || dpi_is_p2p_excluded_port(sport, dport))
+		return;
+
+	/* RFC 5389 STUN: top 2 bits 00, magic cookie 0x2112A442, exact 4B-aligned length */
+	if (len >= 20 && (d[0] & 0xc0U) == 0x00U &&
+	    get_unaligned_be32(d + 4) == 0x2112a442U) {
+		u16 mlen = get_unaligned_be16(d + 2);
+
+		if ((mlen & 3U) == 0 && (size_t)mlen + 20U == len) {
+			out->is_stun = true;
+			return;
+		}
+	}
+
+	/* RFC 7983 SRTP / SRTCP candidate (first byte 128..191, RTP version 2) */
+	if ((d[0] & 0xc0U) == 0x80U) {
+		out->is_srtp_cand = true;
+		return;
+	}
+
+	/* RFC 6347 DTLS 1.0 (0xfeff) / 1.2 (0xfefd) single or coalesced records */
+	if (len >= 13 && d[0] >= 0x14U && d[0] <= 0x17U &&
+	    d[1] == 0xfeU && (d[2] == 0xfdU || d[2] == 0xffU)) {
+		while (off + 13U <= len && recs < 8U) {
+			u8 ctype = d[off];
+			u16 rlen;
+
+			if (ctype < 0x14U || ctype > 0x17U ||
+			    d[off + 1] != 0xfeU ||
+			    (d[off + 2] != 0xfdU && d[off + 2] != 0xffU))
+				break;
+			rlen = get_unaligned_be16(d + off + 11);
+			if (off + 13U + rlen > len)
+				break;
+			if (ctype == 0x16U) {
+				saw_hs = true;
+			} else if (ctype == 0x17U) {
+				saw_app = true;
+				app_bytes += rlen;
+				if (rlen >= 400U && app_bulk < 255U)
+					app_bulk++;
+			}
+			off += 13U + rlen;
+			recs++;
+		}
+		if (recs > 0 && off == len) {
+			out->is_dtls_hs = saw_hs;
+			if (saw_app) {
+				out->is_dtls_app = true;
+				out->dtls_app_bulk = app_bulk;
+				out->dtls_app_bytes = (u16)min_t(u32, app_bytes, 65535U);
+			}
+			return;
+		}
+	}
+
+	/* RFC 9147 DTLS 1.3 unified ciphertext candidate (only consumed after STUN+DTLS_HS) */
+	if (len >= 24 && (d[0] & 0xe0U) == 0x20U)
+		out->is_dtls13_cand = true;
+}
+
 static const void *dpi_memmem(const u8 *hay, size_t hlen,
 			      const u8 *needle, size_t nlen)
 {

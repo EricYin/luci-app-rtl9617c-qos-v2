@@ -2152,7 +2152,7 @@ return view.extend({
 		sDpi.anonymous = false;
 
 		var o = sDpi.option(form.Flag, 'enabled', _('Enable Kernel First-Packet DPI'),
-			_('Inspects initial packets of new connections for TLS SNI, HTTP Host, OAF byte signatures, and BitTorrent/DHT/uTP, then hands steady-state traffic to L3FE hardware (0% CPU).'));
+			_('Inspects initial packets of new connections for TLS SNI, HTTP Host, OAF byte signatures, and BitTorrent/WebRTC/UDP P2P, then hands steady-state traffic to L3FE hardware (0% CPU).'));
 		o.default = '1'; o.rmempty = false;
 
 		o = sDpi.option(form.Flag, 'delay_offload', _('Delay Hardware Flow Offload Until Classified'),
@@ -2162,7 +2162,8 @@ return view.extend({
 		o = sDpi.option(form.Value, 'dpi_max_pkts', _('Initial Inspection Window (Packets)'));
 		o.datatype = 'range(2,256)'; o.default = '16';
 
-		o = sDpi.option(form.Flag, 'anti_bt', _('Strict BitTorrent / DHT / uTP Auto-Demotion'));
+		o = sDpi.option(form.Flag, 'anti_bt', _('Strict BT / WebRTC / UDP P2P Auto-Demotion'),
+			_('Detects BitTorrent/DHT/uTP, WebRTC DataChannel P2P (exempts SRTP voice/video), and multi-peer bulk UDP P2P swarms, demoting them to the BT/P2P queue and POL2 #25 cap.'));
 		o.default = '1'; o.rmempty = false;
 
 		o = sDpi.option(form.ListValue, 'bt_cos', _('BT / P2P Target Queue'));

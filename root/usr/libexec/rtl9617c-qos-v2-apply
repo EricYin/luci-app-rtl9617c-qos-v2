@@ -290,9 +290,9 @@ function apply_dpi(enabled, dpi_sec, global_sec, audit_sec, app_sections, consol
 	let eleph_mb = qos.parse_uint(dpi_sec.elephant_mb ?? '2', 1, 512) ?? 2;
 	let eleph_bytes = eleph_en ? (eleph_mb * 1024 * 1024) : 0;
 	let eleph_cos = qos.parse_uint(dpi_sec.elephant_cos ?? '1', 0, qos.COS_MAX) ?? 1;
-	let eleph_max_pkts = eleph_en ? int(eleph_bytes / 1100) + 128 : dpi_max_pkts;
-	if (eleph_max_pkts > 6000)
-		eleph_max_pkts = 6000;
+	let eleph_max_pkts = eleph_en ? int(eleph_bytes / 550) + 256 : dpi_max_pkts;
+	if (eleph_max_pkts > 16384)
+		eleph_max_pkts = 16384;
 	if (eleph_max_pkts < 64)
 		eleph_max_pkts = 64;
 	let pps_en = qos.is_truthy(dpi_sec.pps_guard_enabled ?? '1');
@@ -329,7 +329,7 @@ function apply_dpi(enabled, dpi_sec, global_sec, audit_sec, app_sections, consol
 		anti_bt = 1;
 	if (compiled.audit_plan.block_elephant && eleph_bytes == 0) {
 		eleph_bytes = 2 * 1024 * 1024;
-		eleph_max_pkts = int(eleph_bytes / 1100) + 128;
+		eleph_max_pkts = int(eleph_bytes / 550) + 256;
 	}
 	let cfg_doc = join('\n', [
 		`enabled=${dpi_active_en ? 1 : 0}`,

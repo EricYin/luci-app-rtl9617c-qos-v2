@@ -1204,5 +1204,27 @@ assert_eq('probe_rep_fw4_fail', filter(rep_broken.checks, (c) => c.id == 'fw4_fl
 assert_eq('probe_rep_hp_missing_fail', filter(rep_broken.checks, (c) => c.id == 'hostpol_sync')[0].level, 'fail');
 assert_eq('probe_rep_noop_fail', filter(rep_broken.checks, (c) => c.id == 'port_qdisc')[0].level, 'fail');
 
+/* 20. WebRTC/P2P Swarm status counters & inbound FullCone DNAT LAN MAC resolution */
+let dpi_st_p2p = q.parse_dpi_status(join('\n', [
+	'enabled=1',
+	'anti_bt=1',
+	'bt_hits=15',
+	'webrtc_p2p_hits=7',
+	'p2p_swarm_hits=6',
+	'elephant_hits=4',
+	'elephant_max_pkts=7882'
+]));
+assert_eq('dpi_status_bt_hits', dpi_st_p2p.bt_hits, 15);
+assert_eq('dpi_status_webrtc_p2p_hits', dpi_st_p2p.webrtc_p2p_hits, 7);
+assert_eq('dpi_status_p2p_swarm_hits', dpi_st_p2p.p2p_swarm_hits, 6);
+assert_eq('dpi_status_elephant_max_pkts', dpi_st_p2p.elephant_max_pkts, 7882);
+
+let ct_fullcone = q.parse_conntrack_lines(join('\n', [
+	'ipv4     2 udp      17 120 src=36.21.14.165 dst=10.70.55.187 sport=45921 dport=52382 packets=93 bytes=19402 src=192.168.2.130 dst=36.21.14.165 sport=52382 dport=45921 packets=1727 bytes=4220221 [HW_OFFLOAD] mark=3221225472 use=2'
+]), {}, { '192.168.2.130': 'b4:96:91:f9:1b:30' }, 50);
+assert_eq('ct_fullcone_len', length(ct_fullcone), 1);
+assert_eq('ct_fullcone_mac', ct_fullcone[0].mac, 'b4:96:91:f9:1b:30');
+assert_true('ct_fullcone_bt', ct_fullcone[0].bt === true);
+
 print(`test_qos_v2: ${passed} passed, ${failed} failed\n`);
 exit(failed > 0 ? 1 : 0);

@@ -437,7 +437,7 @@ return view.extend({
 					var dynSel = E('select', {
 						change: function(ev) { draft.dynamic_type = ev.target.value; }
 					}, [
-						E('option', { value: 'bt_dpi', selected: draft.dynamic_type === 'bt_dpi' ? 'selected' : null }, [_('BitTorrent / DHT / uTP Auto-Detection (POL2 #25)')]),
+						E('option', { value: 'bt_dpi', selected: draft.dynamic_type === 'bt_dpi' ? 'selected' : null }, [_('BT / WebRTC / UDP P2P Auto-Detection (POL2 #25)')]),
 						E('option', { value: 'elephant', selected: draft.dynamic_type === 'elephant' ? 'selected' : null }, [_('Elephant Bulk Transfers Auto-Detection (POL2 #26)')])
 					]);
 					targetSection = E('div', { class: 'rq-cat-field' }, [

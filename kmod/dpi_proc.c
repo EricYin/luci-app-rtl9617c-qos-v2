@@ -166,6 +166,8 @@ static int status_show(struct seq_file *m, void *v)
 	seq_printf(m, "http_hits=%lld\n", atomic64_read(&dpi_st.http_hits));
 	seq_printf(m, "oaf_hits=%lld\n", atomic64_read(&dpi_st.oaf_hits));
 	seq_printf(m, "bt_hits=%lld\n", atomic64_read(&dpi_st.bt_hits));
+	seq_printf(m, "webrtc_p2p_hits=%lld\n", atomic64_read(&dpi_st.webrtc_p2p_hits));
+	seq_printf(m, "p2p_swarm_hits=%lld\n", atomic64_read(&dpi_st.p2p_swarm_hits));
 	seq_printf(m, "port_hits=%lld\n", atomic64_read(&dpi_st.port_hits));
 	seq_printf(m, "elephant_hits=%lld\n", atomic64_read(&dpi_st.elephant_hits));
 	seq_printf(m, "pps_guard_hits=%lld\n", atomic64_read(&dpi_st.pps_guard_hits));
@@ -377,7 +379,7 @@ static ssize_t config_write(struct file *file, const char __user *ubuf,
 			WRITE_ONCE(dpi_cfg.elephant_bytes, v);
 		else if (strcmp(key, "elephant_cos") == 0 && v <= 7)
 			WRITE_ONCE(dpi_cfg.elephant_cos, (u8)v);
-		else if (strcmp(key, "elephant_max_pkts") == 0 && v >= 16 && v <= 8192)
+		else if (strcmp(key, "elephant_max_pkts") == 0 && v >= 16 && v <= 16384)
 			WRITE_ONCE(dpi_cfg.elephant_max_pkts, (u16)v);
 		else if (strcmp(key, "pps_guard_pps") == 0)
 			WRITE_ONCE(dpi_cfg.pps_guard_pps, v);
@@ -804,6 +806,7 @@ static ssize_t reclassify_write(struct file *file, const char __user *ubuf,
 					fe->cos = (u8)cos;
 					fe->manual_cos = (u8)cos;
 					fe->source = DPI_SRC_MANUAL;
+					dpi_flow_bind_ct_alt_locked(fe, ct);
 					fe->flags |= DPI_FFLAG_MANUAL | DPI_FFLAG_COS_VALID;
 					fe->flags &= ~DPI_FFLAG_BT;
 					if (l7_done) {

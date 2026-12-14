@@ -1794,7 +1794,7 @@ export function parse_conntrack_lines(ct_text, dpi_map, ip_to_mac, limit) {
 		let proto = proto_str == 'tcp' ? 6 : 17;
 		let state = (proto == 6 && index(parts[5], '=') < 0) ? parts[5] : '';
 
-		let src1 = null, dst1 = null, sp1 = 0, dp1 = 0;
+		let src1 = null, dst1 = null, src2 = null, sp1 = 0, dp1 = 0;
 		let pkts1 = 0, bytes1 = 0, pkts2 = 0, bytes2 = 0;
 		let mark = 0, offloaded = false;
 		let seen_src = 0, seen_pkts = 0, seen_bytes = 0;
@@ -1804,6 +1804,7 @@ export function parse_conntrack_lines(ct_text, dpi_map, ip_to_mac, limit) {
 			if (tok == '[OFFLOAD]' || tok == '[HW_OFFLOAD]') { offloaded = true; continue; }
 			if (substr(tok, 0, 4) == 'src=') {
 				if (seen_src == 0) src1 = substr(tok, 4);
+				else if (seen_src == 1) src2 = substr(tok, 4);
 				seen_src++;
 			} else if (substr(tok, 0, 4) == 'dst=') {
 				if (seen_src == 1 && dst1 == null) dst1 = substr(tok, 4);
@@ -1840,7 +1841,7 @@ export function parse_conntrack_lines(ct_text, dpi_map, ip_to_mac, limit) {
 		if ((state == 'TIME_WAIT' || state == 'CLOSE' || state == 'LAST_ACK') && !is_manual && !is_bt)
 			continue;
 
-		let client_mac = (ip_to_mac && (ip_to_mac[src1] || ip_to_mac[dst1])) || '';
+		let client_mac = (ip_to_mac && (ip_to_mac[src1] || ip_to_mac[dst1] || (src2 ? ip_to_mac[src2] : null))) || '';
 		let rec = {
 			family: fam,
 			proto: proto_str,
@@ -2499,7 +2500,7 @@ export function build_rule_hits_detail(req, ctx) {
 			push_nft_key('__dpi_q' + c);
 
 		let dyn_defs = [
-			{ id: 'bt_dpi', name: 'BitTorrent / DHT / uTP', cos: dpi_status.bt_cos ?? 0, source: 'bt_dpi', hits: dpi_status.bt_hits || 0 },
+			{ id: 'bt_dpi', name: 'BitTorrent / WebRTC / UDP P2P', cos: dpi_status.bt_cos ?? 0, source: 'bt_dpi', hits: dpi_status.bt_hits || 0 },
 			{ id: 'elephant', name: 'Elephant Flow Auto-Demotion', cos: dpi_status.elephant_cos ?? 1, source: 'elephant', hits: dpi_status.elephant_hits || 0 },
 			{ id: 'pps_guard', name: 'Game Queue PPS Guard', cos: dpi_status.pps_guard_cos ?? 2, source: 'pps_guard', hits: dpi_status.pps_guard_hits || 0 },
 			{ id: 'manual', name: 'Manual Cockpit Pin', cos: -1, source: 'manual', hits: dpi_status.manual_overrides || 0 }

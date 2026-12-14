@@ -131,6 +131,8 @@ struct dpi_stats {
 	atomic64_t http_hits;
 	atomic64_t oaf_hits;
 	atomic64_t bt_hits;
+	atomic64_t webrtc_p2p_hits;
+	atomic64_t p2p_swarm_hits;
 	atomic64_t port_hits;
 	atomic64_t elephant_hits;
 	atomic64_t pps_guard_hits;
@@ -241,16 +243,23 @@ struct dpi_tuple_key {
 
 struct dpi_flow_entry {
 	struct hlist_node hnode;
+	struct hlist_node alt_hnode;
 	struct dpi_tuple_key key;
+	struct dpi_tuple_key alt_key;
 	u32 hash;
+	u32 alt_hash;
 	u16 app_slot;
+	u16 dtls_appdata_bytes;
 	u8 cos;
 	u8 manual_cos;
 	u8 source;
 	u8 audit_grp;
 	u8 flags;	/* bit0=done, bit1=bt, bit2=manual, bit3=exempt, bit4=cos_valid, bit5=blocked, bit6=l7_seen */
+	u8 p2p_flags;	/* WebRTC STUN/DTLS/SRTP & bulk packet state */
+	u8 dtls_bulk_pkts;
 	u8 lan_mac[6];
 	bool has_mac;
+	bool has_alt_key;
 	bool audit_logged;
 	u32 pkts;
 	u64 bytes;
@@ -268,6 +277,25 @@ struct dpi_flow_entry {
 #define DPI_FFLAG_COS_VALID	BIT(4)
 #define DPI_FFLAG_BLOCKED	BIT(5)
 #define DPI_FFLAG_L7_SEEN	BIT(6)
+
+#define DPI_P2P_STUN		BIT(0)	/* RFC 5389 STUN magic 0x2112A442 observed */
+#define DPI_P2P_DTLS_HS		BIT(1)	/* RFC 6347 DTLS handshake observed */
+#define DPI_P2P_DTLS_DATA	BIT(2)	/* DTLS Application Data observed */
+#define DPI_P2P_SRTP		BIT(3)	/* RFC 7983 SRTP/SRTCP media observed (VoIP exempt) */
+#define DPI_P2P_BULK_PKT	BIT(4)	/* Large bulk payload (>= 900B) observed */
+
+#define DPI_P2P_EXT_MAX_PKTS	48U	/* Extended UDP window for STUN+DTLS DataChannel */
+#define DPI_P2P_BULK_PKT_LEN	900U	/* Bulk datagram threshold (bytes) */
+
+struct dpi_udp_probe {
+	bool is_stun;
+	bool is_dtls_hs;
+	bool is_dtls_app;
+	bool is_dtls13_cand;
+	bool is_srtp_cand;
+	u8 dtls_app_bulk;
+	u16 dtls_app_bytes;
+};
 
 struct dpi_match_result {
 	bool matched;
@@ -348,6 +376,7 @@ void dpi_audit_emit(const struct dpi_tuple_key *key, const u8 *lan_mac,
 		    u16 app_slot, const char *host, u64 bytes);
 struct dpi_flow_entry *dpi_flow_lookup_locked(const struct dpi_tuple_key *key, u32 hash);
 struct dpi_flow_entry *dpi_flow_upsert_locked(const struct dpi_tuple_key *key, u32 hash);
+void dpi_flow_bind_ct_alt_locked(struct dpi_flow_entry *fe, const struct nf_conn *ct);
 u32 dpi_tuple_hash(const struct dpi_tuple_key *key);
 void dpi_ct_mark_update(struct nf_conn *ct, u32 set_bits, u32 clear_bits);
 
@@ -359,6 +388,10 @@ const struct dpi_dom_rule *dpi_lookup_domain_suffix(const struct dpi_ruleset *rs
 						    const char *host, size_t len);
 bool dpi_is_exempt_rcu(const struct dpi_ruleset *rs, const struct dpi_tuple_key *key);
 size_t dpi_extract_dns_qname(const u8 *data, size_t len, char *out, size_t out_cap);
+bool dpi_is_p2p_excluded_port(u16 sport, u16 dport);
+void dpi_probe_webrtc_udp(u16 sport, u16 dport,
+			  const u8 *data, size_t len,
+			  struct dpi_udp_probe *out);
 void dpi_inspect_port_bsig(const struct dpi_ruleset *rs,
 			   u8 proto, u16 sport, u16 dport,
 			   struct dpi_match_result *res);
