@@ -13,8 +13,8 @@ function alDecl(method, params) {
 }
 var callApplimitStatus = (qos && typeof qos.callApplimitStatus === 'function')
 	? qos.callApplimitStatus : alDecl('applimit_status');
-/* Always declare with 11th 'action' param so a stale browser-cached common.js never strips it. */
-var callApplimitSave = alDecl('applimit_save', ['id', 'enabled', 'name', 'match_type', 'app_ids', 'domains', 'category', 'dynamic_type', 'ul_kbps', 'dl_kbps', 'action']);
+/* Always declare with full params including action/proto/ports so a stale cached common.js never strips them. */
+var callApplimitSave = alDecl('applimit_save', ['id', 'enabled', 'name', 'match_type', 'app_ids', 'domains', 'category', 'dynamic_type', 'ul_kbps', 'dl_kbps', 'action', 'proto', 'ports']);
 var callApplimitToggle = (qos && typeof qos.callApplimitToggle === 'function')
 	? qos.callApplimitToggle : alDecl('applimit_toggle', ['id', 'enabled']);
 var callApplimitDelete = (qos && typeof qos.callApplimitDelete === 'function')
@@ -66,6 +66,30 @@ var QUICK_PRESETS = [
 		dynamic_type: 'bt_dpi',
 		ul_kbps: 2000,
 		dl_kbps: 20000
+	},
+	{
+		key: 'global_udp',
+		icon: '📡',
+		btnLabel: 'Global UDP Upload Cap',
+		name: '全局 UDP 上行限速',
+		action: 'limit',
+		match_type: 'proto_port',
+		proto: 'udp',
+		ports: '',
+		ul_kbps: 30000,
+		dl_kbps: 0
+	},
+	{
+		key: 'custom_ports',
+		icon: '🔌',
+		btnLabel: 'Custom Port Range Limit',
+		name: '',
+		action: 'limit',
+		match_type: 'proto_port',
+		proto: 'tcp_udp',
+		ports: '',
+		ul_kbps: 10000,
+		dl_kbps: 0
 	},
 	{
 		key: 'block_apps',
@@ -132,9 +156,49 @@ function parseDomainsClient(raw) {
 	return out;
 }
 
+function parseCustomPortsClient(raw) {
+	var specs = [];
+	var seen = {};
+	var invalid = '';
+	var tokens = String(raw || '').trim().split(/[\r\n,;\s]+/).filter(Boolean);
+	for (var i = 0; i < tokens.length; i++) {
+		var s = tokens[i];
+		var pmin = 0, pmax = 0;
+		var rm = /^([0-9]+)[-:]([0-9]+)$/.exec(s);
+		if (rm) {
+			var a = parseInt(rm[1], 10);
+			var b = parseInt(rm[2], 10);
+			if (!(a >= 1 && a <= 65535 && b >= 1 && b <= 65535 && a <= b)) {
+				invalid = s;
+				break;
+			}
+			pmin = a;
+			pmax = b;
+		} else if (/^[0-9]+$/.test(s)) {
+			var n = parseInt(s, 10);
+			if (!(n >= 1 && n <= 65535)) {
+				invalid = s;
+				break;
+			}
+			pmin = n;
+			pmax = n;
+		} else {
+			invalid = s;
+			break;
+		}
+		var k = pmin + '-' + pmax;
+		if (!seen[k]) {
+			seen[k] = true;
+			specs.push({ pmin: pmin, pmax: pmax });
+		}
+	}
+	return { specs: specs, invalid: invalid, tooMany: specs.length > 32 };
+}
+
 function matchTypeLabel(mt) {
 	if (mt === 'domain') return _('Custom Domain');
 	if (mt === 'apps') return _('App / Combo');
+	if (mt === 'proto_port') return _('Protocol / Ports');
 	if (mt === 'category') return _('App Category');
 	if (mt === 'dynamic') return _('Dynamic DPI');
 	return _('POL2 Group');
@@ -209,6 +273,8 @@ return view.extend({
 				domains: Array.isArray(initial && initial.domains) ? initial.domains.join('\n') : String((initial && initial.domains) || ''),
 				category: (initial && initial.category) || 'video_live',
 				dynamic_type: (initial && initial.dynamic_type) || 'bt_dpi',
+				proto: (initial && initial.proto) || 'udp',
+				ports: String((initial && initial.ports) || ''),
 				ul_mbps: (initial && Number(initial.ul_kbps || 0) > 0) ? String(Number((Number(initial.ul_kbps) / 1000).toFixed(3))) : '0',
 				dl_mbps: (initial && Number(initial.dl_kbps || 0) > 0) ? String(Number((Number(initial.dl_kbps) / 1000).toFixed(3))) : '0',
 				appQuery: '',
@@ -258,6 +324,7 @@ return view.extend({
 				var modeBtns = [
 					{ id: 'domain', label: _('Custom Domain(s)') },
 					{ id: 'apps', label: _('Select Apps (Multi-Select)') },
+					{ id: 'proto_port', label: _('Protocol / Ports (UDP)') },
 					{ id: 'category', label: _('App Category') },
 					{ id: 'dynamic', label: _('Dynamic (BT / Elephant)') }
 				].map(function(m) {
@@ -418,6 +485,60 @@ return view.extend({
 							extraDomInp
 						])
 					]);
+				} else if (draft.match_type === 'proto_port') {
+					var portHintEl = E('div', { class: 'rq-applim-hint' });
+					var updatePortHint = function() {
+						var pv = parseCustomPortsClient(draft.ports);
+						if (pv.invalid) {
+							portHintEl.textContent = _('Invalid port or range: %s (valid: 1–65535, e.g. 443 or 2400-2499).').format(pv.invalid);
+							portHintEl.style.color = 'var(--rq-danger, #c62828)';
+						} else if (pv.tooMany) {
+							portHintEl.textContent = _('Too many port ranges (max 32).');
+							portHintEl.style.color = 'var(--rq-danger, #c62828)';
+						} else if (pv.specs.length === 0) {
+							portHintEl.style.color = '';
+							portHintEl.textContent = draft.proto === 'udp'
+								? _('Global UDP Fallback: matches all unclassified UDP traffic (including unknown QUIC/P2P/PCDN) while automatically exempting DNS (53), DHCP, NTP, IPsec, VoIP/SRTP, consoles, exempt IPs, and recognized apps.')
+								: _('Enter at least one port or port range for TCP (wildcard all-TCP is disabled for safety).');
+						} else {
+							portHintEl.style.color = '';
+							portHintEl.textContent = _('Parsed %d port range(s) — enforced directly in L3TE POL2 hardware (overrides passive category groups 1–10).').format(pv.specs.length);
+						}
+					};
+					updatePortHint();
+					var protoSel = E('select', {
+						change: function(ev) {
+							draft.proto = ev.target.value;
+							draft.error = '';
+							renderModalBody();
+						}
+					}, [
+						E('option', { value: 'udp', selected: draft.proto === 'udp' ? 'selected' : null }, [_('UDP (All Unclassified UDP or Specific Ports)')]),
+						E('option', { value: 'tcp', selected: draft.proto === 'tcp' ? 'selected' : null }, [_('TCP (Specific Ports / Ranges)')]),
+						E('option', { value: 'tcp_udp', selected: draft.proto === 'tcp_udp' ? 'selected' : null }, [_('TCP + UDP (Specific Ports / Ranges)')])
+					]);
+					var portInp = E('input', {
+						type: 'text',
+						value: draft.ports,
+						placeholder: draft.proto === 'udp'
+							? _('Leave empty for Global UDP Cap, or enter ports e.g. 443, 3478-3497, 8000-8999')
+							: _('Required for TCP, e.g. 443, 2400-2499, 7700-7799'),
+						input: function(ev) {
+							draft.ports = ev.target.value;
+							updatePortHint();
+						}
+					});
+					targetSection = E('div', { class: 'rq-applim-apps-box' }, [
+						E('div', { class: 'rq-cat-field' }, [
+							E('label', {}, [_('Transport Protocol')]),
+							protoSel
+						]),
+						E('div', { class: 'rq-cat-field' }, [
+							E('label', {}, [draft.proto === 'udp' ? _('Target Ports / Ranges (Leave Empty = Global UDP)') : _('Target Ports / Ranges (Comma or Space Separated)')]),
+							portInp,
+							portHintEl
+						])
+					]);
 				} else if (draft.match_type === 'category') {
 					var catSel = E('select', {
 						change: function(ev) { draft.category = ev.target.value; }
@@ -510,6 +631,24 @@ return view.extend({
 							renderModalBody();
 							return;
 						}
+						if (draft.match_type === 'proto_port') {
+							var pv = parseCustomPortsClient(draft.ports);
+							if (pv.invalid) {
+								draft.error = _('Invalid port or range: %s').format(pv.invalid);
+								renderModalBody();
+								return;
+							}
+							if (pv.tooMany) {
+								draft.error = _('Too many port ranges (max 32).');
+								renderModalBody();
+								return;
+							}
+							if (draft.proto !== 'udp' && pv.specs.length === 0) {
+								draft.error = _('Please enter at least one port or range for TCP (e.g., 2400-2499, 7700-7799).');
+								renderModalBody();
+								return;
+							}
+						}
 
 						draft.saving = true;
 						draft.error = '';
@@ -526,7 +665,9 @@ return view.extend({
 							draft.dynamic_type,
 							ulK,
 							dlK,
-							draft.action
+							draft.action,
+							draft.proto,
+							draft.ports
 						).then(function(res) {
 							draft.saving = false;
 							if (!res || !res.ok) {
@@ -756,6 +897,19 @@ return view.extend({
 					});
 					if ((r.resolved_domain_count || 0) > 4)
 						chips.push(E('span', { class: 'rq-cat-chip' }, [_('+%d domains').format(r.resolved_domain_count - 4)]));
+				} else if (r.match_type === 'proto_port') {
+					if (r.wildcard_udp) {
+						chips.push(E('span', { class: 'rq-cat-chip' }, [_('All UDP (Unclassified)')]));
+						chips.push(E('span', { class: 'rq-cat-chip' }, [_('Auto-Exempt: DNS/NTP/VoIP/Apps')]));
+					} else {
+						chips.push(E('span', { class: 'rq-cat-chip' }, [r.proto === 'tcp_udp' ? 'TCP/UDP' : String(r.proto || 'udp').toUpperCase()]));
+						var ptoks = String(r.ports || '').split(/,\s*/).filter(Boolean);
+						ptoks.slice(0, 4).forEach(function(pt) {
+							chips.push(E('span', { class: 'rq-cat-chip rq-mono' }, [pt]));
+						});
+						if (ptoks.length > 4)
+							chips.push(E('span', { class: 'rq-cat-chip' }, ['+' + (ptoks.length - 4)]));
+					}
 				} else {
 					chips.push(E('span', { class: 'rq-cat-chip' }, [_(r.target_summary || r.category || r.dynamic_type || r.legacy_label || '—')]));
 				}
@@ -832,7 +986,7 @@ return view.extend({
 						E('div', { style: 'display:flex;align-items:center;gap:6px;flex-wrap:wrap' }, [
 							E('strong', {}, [r.name || r.id]),
 							isBlk ? E('span', { class: 'rq-block-tag' }, ['🚫 ' + _('Blocked')]) : null,
-							E('span', { class: 'rq-dev-src' + (r.match_type === 'domain' ? ' is-dhcp' : (r.match_type === 'apps' ? ' is-alias' : '')) }, [matchTypeLabel(r.match_type)])
+							E('span', { class: 'rq-dev-src' + (r.match_type === 'domain' ? ' is-dhcp' : ((r.match_type === 'apps' || r.match_type === 'proto_port') ? ' is-alias' : '')) }, [matchTypeLabel(r.match_type)])
 						]),
 						E('div', { class: 'rq-cat-chips', style: 'margin-top:4px' }, chips)
 					]),

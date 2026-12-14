@@ -2996,3 +2996,78 @@ msgstr "请选择有效的网络端口"
 
 msgid "A configuration rule already exists for this port; please edit the existing row"
 msgstr "该端口已存在配置规则，请直接编辑现有条目"
+
+msgid "Global UDP Upload Cap"
+msgstr "全局 UDP 上行限速"
+
+msgid "Custom Port Range Limit"
+msgstr "自定义端口段限速"
+
+msgid "Protocol / Ports"
+msgstr "协议 / 端口"
+
+msgid "Protocol / Ports (UDP)"
+msgstr "协议 / 端口（全局 UDP）"
+
+msgid "Invalid port or range: %s (valid: 1–65535, e.g. 443 or 2400-2499)."
+msgstr "无效的端口或端口段：%s（有效范围 1–65535，例如 443 或 2400-2499）。"
+
+msgid "Too many port ranges (max 32)."
+msgstr "端口段数量过多（最多 32 项）。"
+
+msgid "Global UDP Fallback: matches all unclassified UDP traffic (including unknown QUIC/P2P/PCDN) while automatically exempting DNS (53), DHCP, NTP, IPsec, VoIP/SRTP, consoles, exempt IPs, and recognized apps."
+msgstr "全局 UDP 兜底：对所有未识别的 UDP 流量（含未知 QUIC/P2P/PCDN）生效，同时自动放行 DNS (53)、DHCP、NTP、IPsec、VoIP/SRTP、游戏主机、白名单 IP 及已识别应用。"
+
+msgid "Enter at least one port or port range for TCP (wildcard all-TCP is disabled for safety)."
+msgstr "请为 TCP 至少输入一个端口或端口段（为防止误拦常规网页浏览，已禁止全 TCP 通配）。"
+
+msgid "Parsed %d port range(s) — enforced directly in L3TE POL2 hardware (overrides passive category groups 1–10)."
+msgstr "已解析 %d 组端口段 — 直接由 L3TE POL2 硬件限速执行（优先级高于被动分类槽位 1–10）。"
+
+msgid "UDP (All Unclassified UDP or Specific Ports)"
+msgstr "UDP（留空 = 全局 UDP 兜底，或指定端口段）"
+
+msgid "TCP (Specific Ports / Ranges)"
+msgstr "TCP（指定端口 / 端口段）"
+
+msgid "TCP + UDP (Specific Ports / Ranges)"
+msgstr "TCP + UDP（指定端口 / 端口段）"
+
+msgid "Leave empty for Global UDP Cap, or enter ports e.g. 443, 3478-3497, 8000-8999"
+msgstr "留空即全局 UDP 限速，或填端口如 443, 3478-3497, 8000-8999"
+
+msgid "Required for TCP, e.g. 443, 2400-2499, 7700-7799"
+msgstr "TCP 需填写端口，如 443, 2400-2499, 7700-7799"
+
+msgid "Transport Protocol"
+msgstr "传输层协议"
+
+msgid "Target Ports / Ranges (Leave Empty = Global UDP)"
+msgstr "目标端口 / 端口段（留空 = 全局 UDP 兜底）"
+
+msgid "Target Ports / Ranges (Comma or Space Separated)"
+msgstr "目标端口 / 端口段（逗号或空格分隔）"
+
+msgid "Invalid port or range: %s"
+msgstr "无效的端口或端口段：%s"
+
+msgid "Please enter at least one port or range for TCP (e.g., 2400-2499, 7700-7799)."
+msgstr "请为 TCP 至少输入一个端口或端口段（例如 2400-2499, 7700-7799）。"
+
+msgid "All UDP (Unclassified)"
+msgstr "全局 UDP（未识别兜底）"
+
+msgid "Auto-Exempt: DNS/NTP/VoIP/Apps"
+msgstr "自动放行 DNS/NTP/VoIP/已识别应用"
+
+msgid "Please enter at least one port or range for TCP (e.g. 2400-2499, 7700-7799)"
+msgstr "请为 TCP 至少输入一个端口或端口段（例如 2400-2499, 7700-7799）"
+
+msgid "A Global UDP rule already exists; edit the existing rule instead"
+msgstr "已存在全局 UDP 规则，请直接编辑现有规则"
+
+msgid "Invalid protocol (expected udp, tcp, or tcp_udp)"
+msgstr "无效的协议类型（应为 udp、tcp 或 tcp_udp）"
+
+msgid "Too many port ranges (max 32)"
+msgstr "端口段数量过多（最多 32 项）"

@@ -131,7 +131,9 @@ static int status_show(struct seq_file *m, void *v)
 	rs = rcu_dereference(dpi_active_rs);
 	if (rs) {
 		n_doms = rs->n_doms;
-		n_sigs = rs->n_sigs;
+		n_sigs = rs->n_sigs +
+			 ((rs->proto_udp_grp || rs->proto_udp_blocked) ? 1U : 0U) +
+			 ((rs->proto_tcp_grp || rs->proto_tcp_blocked) ? 1U : 0U);
 		n_ex = rs->n_exempts;
 		n_bdoms = rs->n_blocked_doms;
 		n_bsigs = rs->n_blocked_sigs;
@@ -559,9 +561,47 @@ static int rules_handle_line(char *line)
 		if (nl < 0)
 			return nl;
 
+		/*
+		 * Wildcard protocol-wide fallback rule (e.g. Global UDP Cap / Block):
+		 * pmin==0 && pmax==0 && no payload/length checks -> store in O(1)
+		 * ruleset fallback slots so critical ports & classified apps are exempt.
+		 */
+		if (pmin == 0 && pmax == 0 && minl == 0 && maxl == 0 && nb == 0 && nl == 0 &&
+		    (proto == IPPROTO_UDP || proto == IPPROTO_TCP)) {
+			u16 slot = dpi_stage_app(staged_rs, f[1], f[2], (u8)cos,
+						 DPI_SRC_PORT_SIG, (u8)grp);
+
+			if (proto == IPPROTO_UDP) {
+				if (is_blk) {
+					if (!staged_rs->proto_udp_blocked)
+						staged_rs->n_blocked_sigs++;
+					staged_rs->proto_udp_blocked = 1;
+					staged_rs->proto_udp_app_slot = slot;
+					staged_rs->proto_udp_grp = (u8)grp;
+				} else if (!staged_rs->proto_udp_blocked && !staged_rs->proto_udp_grp && grp > 0) {
+					staged_rs->proto_udp_grp = (u8)grp;
+					staged_rs->proto_udp_app_slot = slot;
+				}
+			} else {
+				if (is_blk) {
+					if (!staged_rs->proto_tcp_blocked)
+						staged_rs->n_blocked_sigs++;
+					staged_rs->proto_tcp_blocked = 1;
+					staged_rs->proto_tcp_app_slot = slot;
+					staged_rs->proto_tcp_grp = (u8)grp;
+				} else if (!staged_rs->proto_tcp_blocked && !staged_rs->proto_tcp_grp && grp > 0) {
+					staged_rs->proto_tcp_grp = (u8)grp;
+					staged_rs->proto_tcp_app_slot = slot;
+				}
+			}
+			memset(sr, 0, sizeof(*sr));
+			return 0;
+		}
+
 		sr->cos = (u8)cos;
 		sr->audit_grp = (u8)grp;
 		sr->blocked = is_blk ? 1 : 0;
+		sr->is_limit = (!is_blk && strncmp(f[1], "lim_", 4) == 0) ? 1 : 0;
 		sr->proto = (u8)proto;
 		sr->port_min = (u16)pmin;
 		sr->port_max = (u16)pmax;
@@ -573,6 +613,8 @@ static int rules_handle_line(char *line)
 					     (nb || nl) ? DPI_SRC_OAF_BYTES : DPI_SRC_PORT_SIG,
 					     (u8)grp);
 		staged_rs->n_sigs++;
+		if (sr->is_limit && (sr->port_min || sr->port_max))
+			staged_rs->n_limit_port_sigs++;
 		if (is_blk)
 			staged_rs->n_blocked_sigs++;
 		return 0;
@@ -770,10 +812,7 @@ static ssize_t reclassify_write(struct file *file, const char __user *ubuf,
 
 			rcu_read_lock();
 			active_rs = rcu_dereference(dpi_active_rs);
-			if (active_rs)
-				rs_has_blocks = !!(active_rs->n_blocked_doms ||
-						   active_rs->n_blocked_sigs ||
-						   active_rs->block_grp_mask);
+			rs_has_blocks = dpi_ruleset_has_blocks(active_rs);
 			rcu_read_unlock();
 
 			spin_lock_bh(&dpi_flow_lock);

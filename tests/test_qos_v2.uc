@@ -1226,5 +1226,75 @@ assert_eq('ct_fullcone_len', length(ct_fullcone), 1);
 assert_eq('ct_fullcone_mac', ct_fullcone[0].mac, 'b4:96:91:f9:1b:30');
 assert_true('ct_fullcone_bt', ct_fullcone[0].bt === true);
 
+/* 21. Protocol / Port Hardware Rate Limit & Global UDP Fallback (proto_port) */
+let pv_ok = q.validate_custom_port_input('443, 2400-2499, 7700:7799, 443');
+assert_eq('pv_ok_valid', pv_ok.ok, true);
+assert_eq('pv_ok_len', length(pv_ok.specs), 3);
+assert_eq('pv_ok_443_allowed', pv_ok.specs[0].pmin, 443);
+assert_eq('pv_ok_canonical', pv_ok.canonical, '443, 2400-2499, 7700-7799');
+
+let pv_empty = q.validate_custom_port_input('');
+assert_eq('pv_empty_ok', pv_empty.ok, true);
+assert_eq('pv_empty_len', length(pv_empty.specs), 0);
+
+let pv_bad_tok = q.validate_custom_port_input('443, 443abc');
+assert_eq('pv_bad_tok_fail', pv_bad_tok.ok, false);
+assert_eq('pv_bad_tok_val', pv_bad_tok.invalid, '443abc');
+
+let pv_bad_rng = q.validate_custom_port_input('5000-4000');
+assert_eq('pv_bad_rng_fail', pv_bad_rng.ok, false);
+
+let pv_zero = q.validate_custom_port_input('0');
+assert_eq('pv_zero_fail', pv_zero.ok, false);
+
+let pp_global_udp = q.normalize_app_limit_rule({
+	'.name': 'udp_cap', enabled: '1', action: 'limit', match_type: 'proto_port',
+	proto: 'udp', ports: '', ul_kbps: '30000', dl_kbps: '0'
+}, cat_sample);
+assert_eq('pp_gudp_mt', pp_global_udp.match_type, 'proto_port');
+assert_eq('pp_gudp_wildcard', pp_global_udp.wildcard_udp, true);
+assert_eq('pp_gudp_name', pp_global_udp.name, 'Global UDP');
+assert_eq('pp_gudp_udp_len', length(pp_global_udp.resolved_udp), 1);
+assert_eq('pp_gudp_udp_pmin', pp_global_udp.resolved_udp[0].pmin, 0);
+assert_eq('pp_gudp_tcp_len', length(pp_global_udp.resolved_tcp), 0);
+
+/* Safety: empty ports with proto=tcp must NOT become wildcard */
+let pp_empty_tcp = q.normalize_app_limit_rule({
+	'.name': 'bad_tcp', enabled: '1', action: 'limit', match_type: 'proto_port',
+	proto: 'tcp', ports: '', ul_kbps: '10000', dl_kbps: '0'
+}, cat_sample);
+assert_eq('pp_empty_tcp_wildcard', pp_empty_tcp.wildcard_udp, false);
+assert_eq('pp_empty_tcp_len', length(pp_empty_tcp.resolved_tcp), 0);
+
+let pp_dpi = q.build_dpi_rules_payload(
+	true, [], cat_sample, '', [], true, { enabled: '1' },
+	[
+		{ '.name': 'udp_cap', enabled: '1', name: 'Global UDP Cap', action: 'limit', match_type: 'proto_port', proto: 'udp', ports: '', ul_kbps: '30000', dl_kbps: '0' },
+		{ '.name': 'quic_cap', enabled: '1', name: 'QUIC Cap', action: 'limit', match_type: 'proto_port', proto: 'udp', ports: '443', ul_kbps: '20000', dl_kbps: '50000' },
+		{ '.name': 'huya_ports', enabled: '1', name: 'Huya Ports', action: 'limit', match_type: 'proto_port', proto: 'tcp_udp', ports: '2400-2499, 7700-7799', ul_kbps: '5000', dl_kbps: '0' },
+		{ '.name': 'blk_udp_9000', enabled: '1', name: 'Block UDP 9000', action: 'block', match_type: 'proto_port', proto: 'udp', ports: '9000-9010' }
+	]
+);
+assert_eq('pp_plan_slots_used', pp_dpi.audit_plan.custom_slots_used, 3);
+assert_eq('pp_plan_udp_cap_grp', pp_dpi.audit_plan.limit_to_grp['udp_cap'], 11);
+assert_eq('pp_plan_quic_cap_grp', pp_dpi.audit_plan.limit_to_grp['quic_cap'], 12);
+assert_eq('pp_plan_huya_grp', pp_dpi.audit_plan.limit_to_grp['huya_ports'], 13);
+assert_eq('pp_plan_udp_rate', pp_dpi.audit_plan.rates['11'].ul_kbps, 30000);
+assert_eq('pp_plan_quic_dl', pp_dpi.audit_plan.rates['12'].dl_kbps, 50000);
+assert_true('pp_payload_gudp_sig', index(pp_dpi.payload, 'sig 255 lim_udp_cap Global_UDP_Cap 17 0 0 0 0 - - 11') >= 0);
+assert_true('pp_payload_quic_443', index(pp_dpi.payload, 'sig 255 lim_quic_cap QUIC_Cap 17 443 443 0 0 - - 12') >= 0);
+assert_true('pp_payload_huya_tcp', index(pp_dpi.payload, 'sig 255 lim_huya_ports Huya_Ports 6 2400 2499 0 0 - - 13') >= 0);
+assert_true('pp_payload_huya_udp', index(pp_dpi.payload, 'sig 255 lim_huya_ports Huya_Ports 17 7700 7799 0 0 - - 13') >= 0);
+assert_true('pp_payload_blk_bsig', index(pp_dpi.payload, 'bsig blk_blk_udp_9000 Block_UDP_9000 17 9000 9010 0 0 - - 0') >= 0);
+assert_true('pp_plan_has_blocks', pp_dpi.audit_plan.has_blocks === true);
+
+/* Global UDP Block consumes 0 POL2 slots and emits wildcard bsig */
+let pp_gudp_blk = q.build_dpi_rules_payload(
+	true, [], cat_sample, '', [], true, { enabled: '1' },
+	[{ '.name': 'blk_all_udp', enabled: '1', name: 'Block All UDP', action: 'block', match_type: 'proto_port', proto: 'udp', ports: '' }]
+);
+assert_eq('pp_gudp_blk_zero_slots', pp_gudp_blk.audit_plan.custom_slots_used, 0);
+assert_true('pp_gudp_blk_bsig', index(pp_gudp_blk.payload, 'bsig blk_blk_all_udp Block_All_UDP 17 0 0 0 0 - - 0') >= 0);
+
 print(`test_qos_v2: ${passed} passed, ${failed} failed\n`);
 exit(failed > 0 ? 1 : 0);

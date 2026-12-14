@@ -180,6 +180,7 @@ struct dpi_sig_rule {
 	u8 cos;
 	u8 audit_grp;
 	u8 blocked;
+	u8 is_limit;	/* explicit custom app_limit (lim_*) rule: overrides passive cat 1..10 */
 	u8 proto;	/* 0 = any, IPPROTO_TCP, IPPROTO_UDP */
 	u16 port_min;
 	u16 port_max;
@@ -219,9 +220,24 @@ struct dpi_ruleset {
 	u32 block_grp_mask;
 	u32 n_blocked_doms;
 	u32 n_blocked_sigs;
+	u32 n_limit_port_sigs;
+	/* Wildcard protocol-wide fallback (Global UDP / TCP cap or block) */
+	u8 proto_udp_grp;
+	u8 proto_udp_blocked;
+	u16 proto_udp_app_slot;
+	u8 proto_tcp_grp;
+	u8 proto_tcp_blocked;
+	u16 proto_tcp_app_slot;
 	u32 staged_app_mark;
 	struct dpi_staged_app_meta *staged_apps;
 };
+
+static inline bool dpi_ruleset_has_blocks(const struct dpi_ruleset *rs)
+{
+	return rs && (rs->n_blocked_doms || rs->n_blocked_sigs ||
+		      rs->block_grp_mask || rs->proto_udp_blocked ||
+		      rs->proto_tcp_blocked);
+}
 
 struct dpi_tuple_key {
 	u8 family;	/* AF_INET or AF_INET6 */
@@ -389,6 +405,7 @@ const struct dpi_dom_rule *dpi_lookup_domain_suffix(const struct dpi_ruleset *rs
 bool dpi_is_exempt_rcu(const struct dpi_ruleset *rs, const struct dpi_tuple_key *key);
 size_t dpi_extract_dns_qname(const u8 *data, size_t len, char *out, size_t out_cap);
 bool dpi_is_p2p_excluded_port(u16 sport, u16 dport);
+bool dpi_is_critical_proto_port(u8 proto, u16 sport, u16 dport);
 void dpi_probe_webrtc_udp(u16 sport, u16 dport,
 			  const u8 *data, size_t len,
 			  struct dpi_udp_probe *out);

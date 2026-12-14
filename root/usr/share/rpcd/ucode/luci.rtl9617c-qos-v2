@@ -2074,7 +2074,7 @@ const methods = {
 				let hw = (!is_block && grp > 0) ? ((audit_mib.by_grp || {})['' + grp] || null) : null;
 				let blocked_pkts = 0, blocked_bytes = 0, blocked_hits = 0;
 				if (is_block && qos_enabled && nr.enabled) {
-					if (nr.match_type == 'domain' || nr.match_type == 'apps') {
+					if (nr.match_type == 'domain' || nr.match_type == 'apps' || nr.match_type == 'proto_port') {
 						let aid = (plan.block_to_aid && plan.block_to_aid[nr.id]) || ('blk_' + nr.id);
 						let da = apps_by_id[aid];
 						if (da) {
@@ -2092,6 +2092,10 @@ const methods = {
 					target_summary = cat_name[nr.category] || nr.category;
 				else if (nr.match_type == 'dynamic')
 					target_summary = nr.dynamic_type == 'bt_dpi' ? 'BitTorrent / P2P' : 'Elephant Bulk Transfers';
+				else if (nr.match_type == 'proto_port') {
+					let plbl = nr.proto == 'tcp_udp' ? 'TCP/UDP' : uc(nr.proto || 'udp');
+					target_summary = nr.wildcard_udp ? 'All UDP (Unclassified)' : `${plbl}: ${nr.ports_text}`;
+				}
 				else if (nr.match_type == 'legacy')
 					target_summary = nr.legacy_label;
 
@@ -2104,6 +2108,9 @@ const methods = {
 					app_ids: nr.app_ids,
 					app_names: nr.app_names,
 					domains: nr.domains,
+					proto: nr.proto,
+					ports: nr.ports_text,
+					wildcard_udp: !!nr.wildcard_udp,
 					resolved_domain_count: length(nr.resolved_domains),
 					resolved_domains_preview: slice(nr.resolved_domains, 0, 8),
 					port_count: length(nr.resolved_tcp) + length(nr.resolved_udp),
@@ -2156,7 +2163,7 @@ const methods = {
 	},
 
 	applimit_save: {
-		args: { id: '', enabled: true, name: '', match_type: 'domain', app_ids: '', domains: '', category: '', dynamic_type: '', ul_kbps: 0, dl_kbps: 0, action: 'limit' },
+		args: { id: '', enabled: true, name: '', match_type: 'domain', app_ids: '', domains: '', category: '', dynamic_type: '', proto: '', ports: '', ul_kbps: 0, dl_kbps: 0, action: 'limit' },
 		call: function(req) {
 			if (!access(qos.dpi_proc_file('status'), 'r'))
 				return { ok: false, error: 'kmod-rtl9617c-dpi is not loaded (pure hardware QoS mode)' };
@@ -2167,8 +2174,8 @@ const methods = {
 				return { ok: false, error: 'Rate must be 0..32767999 kbps' };
 
 			let mtype = trim('' + (req.args.match_type ?? 'domain'));
-			if (mtype != 'domain' && mtype != 'apps' && mtype != 'category' && mtype != 'dynamic')
-				return { ok: false, error: 'Invalid match_type (expected domain, apps, category, or dynamic)' };
+			if (mtype != 'domain' && mtype != 'apps' && mtype != 'category' && mtype != 'dynamic' && mtype != 'proto_port')
+				return { ok: false, error: 'Invalid match_type (expected domain, apps, category, dynamic, or proto_port)' };
 
 			let en = qos.is_truthy(req.args.enabled ?? '1');
 			let name = trim(replace('' + (req.args.name ?? ''), /[[:cntrl:]]+/g, ' '));
@@ -2187,6 +2194,12 @@ const methods = {
 			}
 			let cat_id = trim('' + (req.args.category ?? ''));
 			let dyn_id = trim('' + (req.args.dynamic_type ?? ''));
+			let proto = lc(trim('' + (req.args.proto ?? '')));
+			if (mtype == 'proto_port' && proto == '')
+				proto = 'udp';
+			let port_val = qos.validate_custom_port_input(req.args.ports);
+			let ports_str = port_val.canonical;
+			let is_wildcard_udp = (mtype == 'proto_port' && proto == 'udp' && length(port_val.specs) == 0);
 
 			if (mtype == 'domain' && length(doms) == 0)
 				return { ok: false, error: 'Please enter at least one valid domain (e.g. iqiyi.com)' };
@@ -2196,6 +2209,14 @@ const methods = {
 				return { ok: false, error: 'Invalid application category' };
 			if (mtype == 'dynamic' && dyn_id != 'bt_dpi' && dyn_id != 'elephant')
 				return { ok: false, error: 'Invalid dynamic traffic type' };
+			if (mtype == 'proto_port') {
+				if (proto != 'udp' && proto != 'tcp' && proto != 'tcp_udp')
+					return { ok: false, error: 'Invalid protocol (expected udp, tcp, or tcp_udp)' };
+				if (!port_val.ok)
+					return { ok: false, error: port_val.error || ('Invalid port or range: ' + port_val.invalid) };
+				if (proto != 'udp' && length(port_val.specs) == 0)
+					return { ok: false, error: 'Please enter at least one port or range for TCP (e.g. 2400-2499, 7700-7799)' };
+			}
 
 			let ctx = cursor();
 			ctx.load('rtl9617c_qos_v2');
@@ -2204,21 +2225,21 @@ const methods = {
 				? (ctx.get_all('rtl9617c_qos_v2', req_id) || {}) : null;
 
 			/* Enforce 14-slot custom hardware pool cap (block rules do not consume POL2 slots) */
-			if (en && action != 'block' && (mtype == 'domain' || mtype == 'apps')) {
+			if (en && action != 'block' && (mtype == 'domain' || mtype == 'apps' || mtype == 'proto_port')) {
 				let custom_cnt = 0;
 				ctx.foreach('rtl9617c_qos_v2', 'app_limit', (s) => {
 					if (s['.name'] == req_id || !qos.is_truthy(s.enabled ?? '1'))
 						return;
 					let nr = qos.normalize_app_limit_rule(s, catalog);
-					if (nr.action != 'block' && (nr.match_type == 'domain' || nr.match_type == 'apps'))
+					if (nr.action != 'block' && (nr.match_type == 'domain' || nr.match_type == 'apps' || nr.match_type == 'proto_port'))
 						custom_cnt++;
 				});
 				if (custom_cnt >= 14)
 					return { ok: false, error: 'All 14 dedicated custom app/domain POL2 hardware slots are in use' };
 			}
 
-			/* Deduplicate category / dynamic rules so two sections don't fight over the same fixed POL2 slot */
-			if (mtype == 'category' || mtype == 'dynamic') {
+			/* Deduplicate category / dynamic / global-UDP rules so two sections don't fight over one kernel slot */
+			if (mtype == 'category' || mtype == 'dynamic' || is_wildcard_udp) {
 				let dup_sid = null;
 				ctx.foreach('rtl9617c_qos_v2', 'app_limit', (s) => {
 					if (s['.name'] == req_id) return;
@@ -2226,10 +2247,16 @@ const methods = {
 						dup_sid = s['.name'];
 					else if (mtype == 'dynamic' && s.match_type == 'dynamic' && s.dynamic_type == dyn_id)
 						dup_sid = s['.name'];
+					else if (is_wildcard_udp && qos.normalize_app_limit_rule(s, catalog).wildcard_udp)
+						dup_sid = s['.name'];
 				});
-				if (dup_sid != null && old_sec == null) {
-					req_id = dup_sid;
-					old_sec = ctx.get_all('rtl9617c_qos_v2', req_id) || {};
+				if (dup_sid != null) {
+					if (old_sec == null) {
+						req_id = dup_sid;
+						old_sec = ctx.get_all('rtl9617c_qos_v2', req_id) || {};
+					} else if (is_wildcard_udp) {
+						return { ok: false, error: 'A Global UDP rule already exists; edit the existing rule instead' };
+					}
 				}
 			}
 
@@ -2239,6 +2266,8 @@ const methods = {
 			/* Detect pure rate-only change on an already-live rule (instant <5ms register write!) */
 			let qos_enabled = qos.is_truthy(ctx.get('rtl9617c_qos_v2', 'global', 'enabled') ?? '1');
 			let old_action = (old_sec && trim('' + (old_sec.action ?? 'limit')) == 'block') ? 'block' : 'limit';
+			let old_proto = (old_sec && (old_sec.match_type || '') == 'proto_port') ? (lc(trim('' + (old_sec.proto ?? ''))) || 'udp') : '';
+			let old_ports = (old_sec && (old_sec.match_type || '') == 'proto_port') ? qos.validate_custom_port_input(old_sec.ports).canonical : '';
 			let rate_only = false;
 			let live_grp = 0;
 			if (qos_enabled && action == 'limit' && old_action == 'limit' &&
@@ -2247,7 +2276,9 @@ const methods = {
 			    trim('' + (old_sec.app_ids ?? '')) == app_str &&
 			    join(' ', qos.parse_domain_list(old_sec.domains)) == dom_str &&
 			    trim('' + (old_sec.category ?? '')) == (mtype == 'category' ? cat_id : '') &&
-			    trim('' + (old_sec.dynamic_type ?? '')) == (mtype == 'dynamic' ? dyn_id : '')) {
+			    trim('' + (old_sec.dynamic_type ?? '')) == (mtype == 'dynamic' ? dyn_id : '') &&
+			    old_proto == (mtype == 'proto_port' ? proto : '') &&
+			    old_ports == (mtype == 'proto_port' ? ports_str : '')) {
 				let live = read_audit_mib_fresh();
 				if (live.available && live.enabled) {
 					if (mtype == 'category') live_grp = qos.AUDIT_CAT_SLOTS[cat_id] || 0;
@@ -2276,9 +2307,21 @@ const methods = {
 				else ctx.delete('rtl9617c_qos_v2', sid, 'domains');
 				ctx.delete('rtl9617c_qos_v2', sid, 'category');
 				ctx.delete('rtl9617c_qos_v2', sid, 'dynamic_type');
+				ctx.delete('rtl9617c_qos_v2', sid, 'proto');
+				ctx.delete('rtl9617c_qos_v2', sid, 'ports');
 			} else if (mtype == 'domain') {
 				ctx.set('rtl9617c_qos_v2', sid, 'domains', dom_str);
 				ctx.delete('rtl9617c_qos_v2', sid, 'app_ids');
+				ctx.delete('rtl9617c_qos_v2', sid, 'category');
+				ctx.delete('rtl9617c_qos_v2', sid, 'dynamic_type');
+				ctx.delete('rtl9617c_qos_v2', sid, 'proto');
+				ctx.delete('rtl9617c_qos_v2', sid, 'ports');
+			} else if (mtype == 'proto_port') {
+				ctx.set('rtl9617c_qos_v2', sid, 'proto', proto);
+				if (ports_str != '') ctx.set('rtl9617c_qos_v2', sid, 'ports', ports_str);
+				else ctx.delete('rtl9617c_qos_v2', sid, 'ports');
+				ctx.delete('rtl9617c_qos_v2', sid, 'app_ids');
+				ctx.delete('rtl9617c_qos_v2', sid, 'domains');
 				ctx.delete('rtl9617c_qos_v2', sid, 'category');
 				ctx.delete('rtl9617c_qos_v2', sid, 'dynamic_type');
 			} else if (mtype == 'category') {
@@ -2286,11 +2329,15 @@ const methods = {
 				ctx.delete('rtl9617c_qos_v2', sid, 'app_ids');
 				ctx.delete('rtl9617c_qos_v2', sid, 'domains');
 				ctx.delete('rtl9617c_qos_v2', sid, 'dynamic_type');
+				ctx.delete('rtl9617c_qos_v2', sid, 'proto');
+				ctx.delete('rtl9617c_qos_v2', sid, 'ports');
 			} else {
 				ctx.set('rtl9617c_qos_v2', sid, 'dynamic_type', dyn_id);
 				ctx.delete('rtl9617c_qos_v2', sid, 'app_ids');
 				ctx.delete('rtl9617c_qos_v2', sid, 'domains');
 				ctx.delete('rtl9617c_qos_v2', sid, 'category');
+				ctx.delete('rtl9617c_qos_v2', sid, 'proto');
+				ctx.delete('rtl9617c_qos_v2', sid, 'ports');
 			}
 			ctx.set('rtl9617c_qos_v2', sid, 'ul_kbps', '' + ul);
 			ctx.set('rtl9617c_qos_v2', sid, 'dl_kbps', '' + dl);

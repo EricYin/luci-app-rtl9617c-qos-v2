@@ -660,6 +660,41 @@ bool dpi_is_p2p_excluded_port(u16 sport, u16 dport)
 	return dpi_port_is_p2p_excluded(sport) || dpi_port_is_p2p_excluded(dport);
 }
 
+static bool dpi_port_is_critical_udp(u16 p)
+{
+	switch (p) {
+	case 53:	/* DNS */
+	case 67:	/* DHCPv4 server */
+	case 68:	/* DHCPv4 client */
+	case 123:	/* NTP */
+	case 500:	/* IKE / IPsec */
+	case 546:	/* DHCPv6 client */
+	case 547:	/* DHCPv6 server */
+	case 853:	/* DNS over QUIC */
+	case 3478:	/* STUN / TURN VoIP */
+	case 3479:	/* STUN / TURN VoIP */
+	case 4500:	/* IPsec NAT-T */
+	case 5349:	/* STUNS / TURNS */
+		return true;
+	default:
+		break;
+	}
+	if ((p >= 16384 && p <= 16387) || (p >= 19302 && p <= 19309))
+		return true;
+	return false;
+}
+
+/* Critical infrastructure & VoIP ports always exempt from wildcard protocol caps/blocks. */
+bool dpi_is_critical_proto_port(u8 proto, u16 sport, u16 dport)
+{
+	if (proto == IPPROTO_UDP)
+		return dpi_port_is_critical_udp(sport) || dpi_port_is_critical_udp(dport);
+	if (proto == IPPROTO_TCP)
+		return sport == 22 || dport == 22 || sport == 53 || dport == 53 ||
+		       sport == 853 || dport == 853;
+	return false;
+}
+
 /*
  * Stateless RFC 5389 / RFC 6347 / RFC 7983 / RFC 9147 WebRTC UDP classifier:
  *  - Detects STUN (exact 0x2112A442 magic cookie & length check),
@@ -802,7 +837,7 @@ void dpi_inspect_payload(const struct dpi_ruleset *rs,
 	u32 i;
 
 	memset(res, 0, sizeof(*res));
-	has_any_blocks = rs && (rs->n_blocked_doms || rs->n_blocked_sigs || rs->block_grp_mask);
+	has_any_blocks = dpi_ruleset_has_blocks(rs);
 
 	if (payload && len > 0) {
 		/*
@@ -844,7 +879,9 @@ void dpi_inspect_payload(const struct dpi_ruleset *rs,
 						res->audit_grp = dr->audit_grp;
 						res->app_slot = dr->app_slot;
 					}
-					if (dr_blk || !rs || (!rs->n_blocked_sigs && !rs->block_grp_mask))
+					if (dr_blk || !rs ||
+					    (!rs->n_blocked_sigs && !rs->block_grp_mask &&
+					     !(rs->n_limit_port_sigs && dr->audit_grp <= 10)))
 						return;
 				}
 			} else {
@@ -895,7 +932,9 @@ void dpi_inspect_payload(const struct dpi_ruleset *rs,
 						res->audit_grp = dr->audit_grp;
 						res->app_slot = dr->app_slot;
 					}
-					if (dr_blk || !rs || (!rs->n_blocked_sigs && !rs->block_grp_mask))
+					if (dr_blk || !rs ||
+					    (!rs->n_blocked_sigs && !rs->block_grp_mask &&
+					     !(rs->n_limit_port_sigs && dr->audit_grp <= 10)))
 						return;
 				}
 			}
@@ -960,6 +999,16 @@ void dpi_inspect_payload(const struct dpi_ruleset *rs,
 			res->blocked = false;
 			res->cos = (sr->cos <= 7) ? sr->cos : DPI_COS_AUDIT;
 			res->source = (sr->n_bytes || sr->lit_len) ? DPI_SRC_OAF_BYTES : DPI_SRC_PORT_SIG;
+			res->audit_grp = sr->audit_grp;
+			res->app_slot = sr->app_slot;
+		} else if (res->matched && !res->blocked && !res->is_bt &&
+			   res->audit_grp <= 10 && sr->is_limit &&
+			   (sr->port_min || sr->port_max) && sr->audit_grp >= 11 &&
+			   sr->audit_grp <= DPI_AUDIT_GRP_MAX) {
+			/*
+			 * Explicit custom port-range app_limit overrides passive category
+			 * audit group (1..10) while preserving extracted SNI host and CoS.
+			 */
 			res->audit_grp = sr->audit_grp;
 			res->app_slot = sr->app_slot;
 		}

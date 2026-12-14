@@ -678,6 +678,83 @@ function parse_port_specs(port_list) {
 	return out;
 }
 
+export function validate_custom_port_input(raw) {
+	let specs = [];
+	let seen = {};
+	if (raw == null)
+		return { ok: true, specs, canonical: '', invalid: '', error: '' };
+	let toks = (type(raw) == 'array') ? raw : split(trim('' + raw), /[[:space:],;]+/);
+	for (let t in toks) {
+		let s = trim('' + (t ?? ''));
+		if (s == '')
+			continue;
+		let pmin = 0, pmax = 0;
+		let rm = match(s, /^([0-9]+)[-:]([0-9]+)$/);
+		if (rm != null) {
+			let a = parse_uint(rm[1], 1, 65535);
+			let b = parse_uint(rm[2], 1, 65535);
+			if (a == null || b == null || a > b)
+				return { ok: false, specs: [], canonical: '', invalid: s, error: `Invalid port range: ${s}` };
+			pmin = a;
+			pmax = b;
+		} else {
+			let n = parse_uint(s, 1, 65535);
+			if (n == null)
+				return { ok: false, specs: [], canonical: '', invalid: s, error: `Invalid port: ${s}` };
+			pmin = n;
+			pmax = n;
+		}
+		let k = `${pmin}-${pmax}`;
+		if (!exists(seen, k)) {
+			if (length(specs) >= 32)
+				return { ok: false, specs: [], canonical: '', invalid: s, error: 'Too many port ranges (max 32)' };
+			seen[k] = true;
+			push(specs, { pmin, pmax });
+		}
+	}
+	let canonical = join(', ', map(specs, (p) => p.pmin == p.pmax ? ('' + p.pmin) : `${p.pmin}-${p.pmax}`));
+	return { ok: true, specs, canonical, invalid: '', error: '' };
+};
+
+export function parse_custom_port_specs(raw) {
+	let out = [];
+	let seen = {};
+	if (raw == null)
+		return out;
+	let toks = (type(raw) == 'array') ? raw : split(trim('' + raw), /[[:space:],;]+/);
+	for (let t in toks) {
+		let s = trim('' + (t ?? ''));
+		if (s == '')
+			continue;
+		let pmin = 0, pmax = 0;
+		let rm = match(s, /^([0-9]+)[-:]([0-9]+)$/);
+		if (rm != null) {
+			let a = parse_uint(rm[1], 1, 65535);
+			let b = parse_uint(rm[2], 1, 65535);
+			if (a != null && b != null && a <= b) {
+				pmin = a;
+				pmax = b;
+			}
+		} else {
+			let n = parse_uint(s, 1, 65535);
+			if (n != null) {
+				pmin = n;
+				pmax = n;
+			}
+		}
+		if (pmin == 0)
+			continue;
+		let k = `${pmin}-${pmax}`;
+		if (!exists(seen, k)) {
+			if (length(out) >= 32)
+				break;
+			seen[k] = true;
+			push(out, { pmin, pmax });
+		}
+	}
+	return out;
+};
+
 export function normalize_app_limit_rule(sec, catalog) {
 	sec = sec || {};
 	let id = trim('' + (sec['.name'] ?? sec.id ?? ''));
@@ -700,15 +777,22 @@ export function normalize_app_limit_rule(sec, catalog) {
 	let category = trim('' + (sec.category ?? ''));
 	let dynamic_type = trim('' + (sec.dynamic_type ?? ''));
 	let legacy_label = trim('' + (sec.label ?? ''));
+	let raw_proto = lc(trim('' + (sec.proto ?? '')));
+	let proto = (raw_proto == 'udp' || raw_proto == 'tcp' || raw_proto == 'tcp_udp') ? raw_proto : '';
+	let custom_ports = parse_custom_port_specs(sec.ports);
+	let ports_text = join(', ', map(custom_ports, (p) => p.pmin == p.pmax ? ('' + p.pmin) : `${p.pmin}-${p.pmax}`));
 
 	let match_type = raw_mt;
-	if (match_type != 'domain' && match_type != 'apps' && match_type != 'category' && match_type != 'dynamic') {
+	if (match_type != 'domain' && match_type != 'apps' && match_type != 'category' && match_type != 'dynamic' && match_type != 'proto_port') {
 		if (length(app_ids) > 0) match_type = 'apps';
 		else if (length(domains) > 0) match_type = 'domain';
 		else if (category != '') match_type = 'category';
 		else if (dynamic_type != '') match_type = 'dynamic';
+		else if (proto != '' || length(custom_ports) > 0) match_type = 'proto_port';
 		else match_type = 'legacy';
 	}
+	if (match_type == 'proto_port' && proto == '')
+		proto = 'udp';
 
 	let resolved_domains = [];
 	let dom_seen = {};
@@ -744,12 +828,34 @@ export function normalize_app_limit_rule(sec, catalog) {
 		}
 	}
 
+	let final_tcp = [];
+	let final_udp = [];
+	let wildcard_udp = false;
+	if (match_type == 'proto_port') {
+		if (length(custom_ports) > 0) {
+			if (proto == 'tcp' || proto == 'tcp_udp')
+				final_tcp = custom_ports;
+			if (proto == 'udp' || proto == 'tcp_udp')
+				final_udp = custom_ports;
+		} else if (proto == 'udp') {
+			wildcard_udp = true;
+			push(final_udp, { pmin: 0, pmax: 0 });
+		}
+	} else {
+		final_tcp = parse_port_specs(resolved_tcp);
+		final_udp = parse_port_specs(resolved_udp);
+	}
+
 	let name = trim('' + (sec.name ?? ''));
 	if (name == '') {
 		if (match_type == 'apps' && length(app_names) > 0)
 			name = join(' + ', slice(app_names, 0, 3)) + (length(app_names) > 3 ? ` (+${length(app_names) - 3})` : '');
 		else if (match_type == 'domain' && length(domains) > 0)
 			name = domains[0] + (length(domains) > 1 ? ` (+${length(domains) - 1})` : '');
+		else if (match_type == 'proto_port') {
+			let plbl = proto == 'tcp_udp' ? 'TCP/UDP' : uc(proto);
+			name = wildcard_udp ? 'Global UDP' : `${plbl} ${ports_text}`;
+		}
 		else if (match_type == 'category' && category != '')
 			name = category;
 		else if (match_type == 'dynamic' && dynamic_type != '')
@@ -769,9 +875,13 @@ export function normalize_app_limit_rule(sec, catalog) {
 		app_ids,
 		app_names,
 		domains,
+		proto,
+		ports_text,
+		custom_ports,
+		wildcard_udp,
 		resolved_domains,
-		resolved_tcp: parse_port_specs(resolved_tcp),
-		resolved_udp: parse_port_specs(resolved_udp),
+		resolved_tcp: final_tcp,
+		resolved_udp: final_udp,
 		category,
 		dynamic_type,
 		legacy_label,
@@ -837,10 +947,10 @@ export function build_audit_group_plan(app_sections, catalog, oaf_parsed, dpi_se
 
 	let next_slot = 11;
 
-	/* Priority 0: Blocked custom app/domain rules (handled directly in kernel DPI, zero POL2 slots consumed) */
+	/* Priority 0: Blocked custom app/domain/proto_port rules (handled directly in kernel DPI, zero POL2 slots consumed) */
 	for (let i = 0; i < length(norm_limits); i++) {
 		let lr = norm_limits[i];
-		if (!lr.enabled || lr.action != 'block' || (lr.match_type != 'domain' && lr.match_type != 'apps'))
+		if (!lr.enabled || lr.action != 'block' || (lr.match_type != 'domain' && lr.match_type != 'apps' && lr.match_type != 'proto_port'))
 			continue;
 		if (!length(lr.resolved_domains) && !length(lr.resolved_tcp) && !length(lr.resolved_udp))
 			continue;
@@ -856,14 +966,14 @@ export function build_audit_group_plan(app_sections, catalog, oaf_parsed, dpi_se
 		});
 	}
 
-	/* Priority 1a: Active custom QoS App/Domain rate-limit rules (with UL or DL limit) */
-	/* Priority 1b: Active custom QoS App/Domain monitoring-only rules (0/0) */
+	/* Priority 1a: Active custom QoS App/Domain/Proto-Port rate-limit rules (with UL or DL limit) */
+	/* Priority 1b: Active custom QoS App/Domain/Proto-Port monitoring-only rules (0/0) */
 	for (let pass = 0; pass < 2; pass++) {
 		for (let i = 0; i < length(norm_limits); i++) {
 			if (next_slot > 24)
 				break;
 			let lr = norm_limits[i];
-			if (!lr.enabled || lr.action == 'block' || (lr.match_type != 'domain' && lr.match_type != 'apps'))
+			if (!lr.enabled || lr.action == 'block' || (lr.match_type != 'domain' && lr.match_type != 'apps' && lr.match_type != 'proto_port'))
 				continue;
 			let has_cap = (lr.ul_kbps > 0 || lr.dl_kbps > 0);
 			if ((pass == 0 && !has_cap) || (pass == 1 && has_cap))
