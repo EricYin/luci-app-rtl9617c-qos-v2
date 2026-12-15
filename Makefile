@@ -3,7 +3,7 @@ include $(INCLUDE_DIR)/kernel.mk
 
 PKG_NAME:=luci-app-rtl9617c-qos-v2
 PKG_VERSION:=2.0.0
-PKG_RELEASE:=21
+PKG_RELEASE:=22
 PKG_LICENSE:=GPL-2.0-or-later
 PKG_BUILD_DEPENDS:=luci-base/host
 PKG_CONFIG_DEPENDS:=CONFIG_PACKAGE_luci-app-rtl9617c-qos-v2_WITH_DPI CONFIG_PACKAGE_kmod-rtl9617c-dpi
@@ -33,7 +33,7 @@ define Package/luci-app-rtl9617c-qos-v2
   TITLE:=RTL9617C Smart Hardware SQM v2 & Live Cockpit UI
   PKGARCH:=all
   CONFLICTS:=luci-app-rtl9617c-qos
-  DEPENDS:=@TARGET_rtl9617c +PACKAGE_luci-app-rtl9617c-qos-v2_WITH_DPI:kmod-rtl9617c-dpi +luci-base +tc +kmod-sched-core +kmod-sched-flower +kmod-sched-act-police +rpcd-mod-ucode +ucode-mod-fs +ucode-mod-uci
+  DEPENDS:=@TARGET_rtl9617c +PACKAGE_luci-app-rtl9617c-qos-v2_WITH_DPI:kmod-rtl9617c-dpi +luci-base +tc +kmod-sched-core +kmod-sched-flower +kmod-sched-act-police +rpcd-mod-ucode +ucode-mod-fs +ucode-mod-uci +ucode-mod-socket
   URL:=https://github.com/crysister/luci-app-rtl9617c-qos-v2
 endef
 
@@ -59,6 +59,7 @@ endef
 
 define Package/luci-app-rtl9617c-qos-v2/conffiles
 /etc/config/rtl9617c_qos_v2
+/etc/config/rtl9617c_audit_syslog
 /etc/rtl9617c-qos-v2/custom_oaf.cfg
 /etc/rtl9617c-qos-v2/app_signatures.json
 endef
@@ -105,6 +106,8 @@ define Package/luci-app-rtl9617c-qos-v2/install
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/root/usr/libexec/rtl9617c-qos-v2-autorate $(1)/usr/libexec/rtl9617c-qos-v2-autorate
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/root/usr/libexec/rtl9617c-qos-v2-fw4-include $(1)/usr/libexec/rtl9617c-qos-v2-fw4-include
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/root/usr/libexec/rtl9617c-audit-logger $(1)/usr/libexec/rtl9617c-audit-logger
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/root/usr/libexec/rtl9617c-audit-syslog $(1)/usr/libexec/rtl9617c-audit-syslog
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/root/etc/init.d/rtl9617c-audit-syslog $(1)/etc/init.d/rtl9617c-audit-syslog
 	chmod 0755 $(1)/usr/share/rpcd/ucode/luci.rtl9617c-qos-v2 \
 		   $(1)/etc/init.d/rtl9617c-qos-v2 \
 		   $(1)/etc/hotplug.d/iface/90-rtl9617c-qos-v2 \
@@ -129,6 +132,8 @@ if [ -z "$${IPKG_INSTROOT}" ]; then
 		 /usr/libexec/rtl9617c-qos-v2-autorate \
 		 /usr/libexec/rtl9617c-qos-v2-fw4-include \
 		 /usr/libexec/rtl9617c-audit-logger \
+		 /usr/libexec/rtl9617c-audit-syslog \
+		 /etc/init.d/rtl9617c-audit-syslog \
 		 /etc/init.d/rtl9617c-qos-v2 \
 		 /etc/hotplug.d/iface/90-rtl9617c-qos-v2 \
 		 /etc/hotplug.d/firewall/90-rtl9617c-qos-v2; do

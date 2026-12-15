@@ -4,6 +4,7 @@
 'require ui';
 'require view';
 'require rtl9617c-qos-v2.common as qos';
+'require rtl9617c-qos-v2.audit_syslog as syslog';
 
 /* Resilient RPC fallbacks so a stale browser-cached common.js after sysupgrade never breaks the page. */
 function auditDecl(method, params) {
@@ -279,6 +280,8 @@ return view.extend({
 		var filterBarMount = E('div');
 		var tabBodyMount = E('div');
 		var cfgMount = E('div');
+		var exporter = syslog.create();
+		exporter.refresh(initStatus);
 		var lastRefresh = null;
 		var canWriteView = L.hasViewPermission();
 
@@ -2203,7 +2206,7 @@ return view.extend({
 			]);
 		}
 
-		dom.content(liveMount, [kpiMount, tabBarMount, filterBarMount, tabBodyMount, cfgMount]);
+		dom.content(liveMount, [kpiMount, tabBarMount, filterBarMount, tabBodyMount, cfgMount, exporter.node]);
 
 		function onStatusUpdate(next, prev) {
 			if (!next) return;
@@ -2211,6 +2214,7 @@ return view.extend({
 			state.prevStatus = state.status;
 			state.status = next;
 			syncDraftFromStatus(next);
+			exporter.refresh(next);
 			renderKpis();
 			renderTabBar();
 			renderFilterBar();

@@ -2982,3 +2982,168 @@ msgstr ""
 
 msgid "A configuration rule already exists for this port; please edit the existing row"
 msgstr ""
+
+msgid "Remote audit logs · Syslog"
+msgstr ""
+
+msgid "Enter a server IP, valid UDP port and at least one event type."
+msgstr ""
+
+msgid "Syslog operation failed. Check the system log."
+msgstr ""
+
+msgid "Syslog settings saved."
+msgstr ""
+
+msgid "Test datagram sent locally. Confirm receipt on the Syslog server."
+msgstr ""
+
+msgid "Counter reset requested."
+msgstr ""
+
+msgid "Forward new audit events over UDP"
+msgstr ""
+
+msgid "Use a trusted network. UDP is unencrypted and delivery is not confirmed. Changes apply only to this exporter."
+msgstr ""
+
+msgid "Server IPv4 or IPv6 address"
+msgstr ""
+
+msgid "UDP port"
+msgstr ""
+
+msgid "Router identifier"
+msgstr ""
+
+msgid "System hostname"
+msgstr ""
+
+msgid "Message format"
+msgstr ""
+
+msgid "RFC 3164 · Text"
+msgstr ""
+
+msgid "Facility"
+msgstr ""
+
+msgid "Severity"
+msgstr ""
+
+msgid "Read interval"
+msgstr ""
+
+msgid "Event types"
+msgstr ""
+
+msgid "DNS events also require DNS auditing above. Only events present in the DPI ring are exported."
+msgstr ""
+
+msgid "Optional fields"
+msgstr ""
+
+msgid "Source IP"
+msgstr ""
+
+msgid "Destination IP"
+msgstr ""
+
+msgid "Device name"
+msgstr ""
+
+msgid "Full domain"
+msgstr ""
+
+msgid "Fixed group category"
+msgstr ""
+
+msgid "Application names, IDs, ports and event metadata are included. Enable identifying fields only when needed."
+msgstr ""
+
+msgid "Save Syslog settings"
+msgstr ""
+
+msgid "Send test log"
+msgstr ""
+
+msgid "Reset export counters"
+msgstr ""
+
+msgid "Audit unavailable"
+msgstr ""
+
+msgid "Enable behavior audit and load the DPI module first."
+msgstr ""
+
+msgid "Sent locally"
+msgstr ""
+
+msgid "Send errors"
+msgstr ""
+
+msgid "Queued"
+msgstr ""
+
+msgid "Dropped"
+msgstr ""
+
+msgid "Sequence gaps"
+msgstr ""
+
+msgid "Filtered"
+msgstr ""
+
+msgid "Malformed"
+msgstr ""
+
+msgid "Read errors"
+msgstr ""
+
+msgid "Last sequence"
+msgstr ""
+
+msgid "Last local send"
+msgstr ""
+
+msgid "Cannot read the audit ring. Retrying."
+msgstr ""
+
+msgid "Local UDP send failed. Retrying with backoff."
+msgstr ""
+
+msgid "Cannot read Syslog status"
+msgstr ""
+
+msgid "Enter a unicast IPv4 or IPv6 address."
+msgstr ""
+
+msgid "Enter a UDP port from 1 to 65535."
+msgstr ""
+
+msgid "Invalid Syslog hostname."
+msgstr ""
+
+msgid "Invalid Syslog format, priority or interval."
+msgstr ""
+
+msgid "Invalid event selection."
+msgstr ""
+
+msgid "Select at least one event type."
+msgstr ""
+
+msgid "Cannot open Syslog configuration."
+msgstr ""
+
+msgid "Cannot save Syslog configuration."
+msgstr ""
+
+msgid "Cannot save audit configuration."
+msgstr ""
+
+msgid "Events per second"
+msgstr ""
+
+msgid "Queued bytes"
+msgstr ""

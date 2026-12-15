@@ -665,7 +665,7 @@ export function sanitize_comment(text) {
 	let raw = '' + (text ?? '');
 	let clean = replace(raw, /[^a-zA-Z0-9_.:-]/g, '_');
 	return substr(clean != '' ? clean : 'rule', 0, 48);
-}
+};
 
 export function normalize_domain(raw) {
 	if (raw == null)

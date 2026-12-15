@@ -20,7 +20,7 @@ jobs:
       - name: Install build deps for host ucode & gettext
         run: sudo apt-get update -qq && sudo apt-get install -y -qq cmake libjson-c-dev gettext
 
-      - name: Build host ucode (fs + math), compile-check scripts, and run QoS v2 unit tests
+      - name: Build host ucode (fs + math + socket), compile-check scripts, and run QoS v2 unit tests
         run: |
           set -euo pipefail
           tmpdir=$(mktemp -d)
@@ -35,10 +35,12 @@ jobs:
             -DFFI_SUPPORT=OFF -DUBUS_SUPPORT=OFF -DUCI_SUPPORT=OFF \
             -DRTNL_SUPPORT=OFF -DNL80211_SUPPORT=OFF -DRESOLV_SUPPORT=OFF \
             -DSTRUCT_SUPPORT=OFF -DULOOP_SUPPORT=OFF -DLOG_SUPPORT=OFF \
-            -DSOCKET_SUPPORT=OFF -DSERIAL_SUPPORT=OFF -DZLIB_SUPPORT=OFF \
+            -DSOCKET_SUPPORT=ON -DSERIAL_SUPPORT=OFF -DZLIB_SUPPORT=OFF \
             -DDIGEST_SUPPORT=OFF -DDIGEST_SUPPORT_EXTENDED=OFF
           cmake --build "$tmpdir/build" -j"$(nproc)"
           "$tmpdir/build/ucode" -L "$tmpdir/build/*.so" -L "$PWD/root/usr/share/ucode/*.uc" tests/test_qos_v2.uc
+          "$tmpdir/build/ucode" -L "$tmpdir/build/*.so" -L "$PWD/root/usr/share/ucode/*.uc" tests/test_syslog.uc "$tmpdir/ring"
+          python3 -B tests/test_audit_syslog.py "$tmpdir/build"
           mkdir -p "$tmpdir/stubs"
           printf 'export function cursor() { return null; }\n' > "$tmpdir/stubs/uci.uc"
           for mod in root/usr/share/ucode/rtl9617c/*.uc; do
@@ -47,6 +49,7 @@ jobs:
           for uc in \
             root/usr/bin/rtl9617c-qos-probe \
             root/usr/libexec/rtl9617c-audit-logger \
+            root/usr/libexec/rtl9617c-audit-syslog \
             root/usr/libexec/rtl9617c-qos-v2-apply \
             root/usr/libexec/rtl9617c-qos-v2-autorate \
             root/usr/share/rpcd/ucode/luci.rtl9617c-qos-v2; do
@@ -57,7 +60,9 @@ jobs:
         run: |
           set -euo pipefail
           for s in \
+            tests/test_syslog_openwrt.sh \
             root/etc/init.d/rtl9617c-qos-v2 \
+            root/etc/init.d/rtl9617c-audit-syslog \
             root/etc/hotplug.d/iface/90-rtl9617c-qos-v2 \
             root/etc/hotplug.d/firewall/90-rtl9617c-qos-v2 \
             root/usr/libexec/rtl9617c-qos-v2-fw4-include; do
@@ -71,6 +76,7 @@ jobs:
           for js in htdocs/luci-static/resources/view/rtl9617c-qos-v2/*.js htdocs/luci-static/resources/rtl9617c-qos-v2/*.js; do
             node --check "$js"
           done
+          node tests/test_syslog_ui.js
           msgfmt -c -o /dev/null po/zh_Hans/rtl9617c-qos-v2.po
           python3 - <<'PY'
           import glob, json, os, re

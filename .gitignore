@@ -7,3 +7,4 @@
 *.cmd
 *.lmo
 .tmp_versions/
+/dist/

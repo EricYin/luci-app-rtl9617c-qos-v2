@@ -110,6 +110,27 @@ Select `LuCI → Applications → luci-app-rtl9617c-qos-v2` in `make menuconfig`
 
 ---
 
+## Remote audit logs over UDP Syslog
+
+The exporter requires the DPI audit ring and uses `ucode-mod-socket`, installed as a package dependency. It is off by default, with no resident exporter when disabled. It works alongside USB logging or on RAM-only devices, independently of system-wide forwarding.
+
+1. Enable behavior auditing on the Hardware Behavior Audit page. For DNS events, enable DNS auditing as well.
+2. Under **Remote audit logs · Syslog**, enter a unicast IPv4 or IPv6 address and UDP port (default 514), choose event sources and optional fields, enable forwarding and save. This release does not support DNS resolution for the collector, scoped IPv6 link-local destinations, TCP or TLS.
+3. Send a test log and check the receiver for `rtl9617c-audit` and `syslog_test`. The test contains no client events. Generate matching LAN traffic to verify a new `dpi_audit` message.
+
+The default is an RFC 5424 header with single-line JSON at `local5.info`. RFC 3164-style key/value text is also available. Each datagram carries one event, capped at 1024 bytes. Oversized messages omit optional fields and set `truncated`. Application names, IDs, ports, sequence numbers and group metadata are included. IP addresses, MAC, device name and domain are individually opt-in. Custom aliases take precedence over DHCP names, refreshed on demand every minute. Custom application names can also reveal sensitive information. Use plaintext UDP only on trusted networks or encrypted tunnels.
+
+- **Collection** runs every second by default (0.5, 1, 3 or 5 seconds). First enable and configuration changes start at the current ring head. A restart with unchanged configuration resumes from the RAM checkpoint. Clearing the local audit log discards queued messages. Previously delivered logs remain on the collector.
+- **Delivery** counts local UDP sends only. Receiver outages and network loss can be silent. Local failures retry after 1, 2, 5, 10, 30 and then 60 seconds. The volatile queue holds up to 1024 datagrams or 512 KiB of payload. Excess new messages are counted and dropped. Unsent data is lost on exit and a crash can cause gaps or repeats. Sequence gaps can result from ring overwrite (4096 events) or a manual clear.
+- **Semantics** of `bytes_at_event` reflect bytes at classification time. Use the existing POL2 counters for hardware traffic totals. These records do not establish final connection size, a block verdict or a full URL.
+- **Service isolation** keeps settings in `/etc/config/rtl9617c_audit_syslog`. The main service coordinates startup and shutdown. After manual UCI edits and commit, run `/etc/init.d/rtl9617c-audit-syslog reload` and check `ubus call luci.rtl9617c-qos-v2 syslog_status`. Check the audit switch, readable `/proc/rtl9617c_dpi/audit_log`, routing, firewall and receiver port if no messages arrive.
+
+**Before installation**, extract the verified LuCI package and matching `ucode-mod-socket` package into the same empty directory on OpenWrt, for example `/tmp/extracted`. Run `sh tests/test_syslog_openwrt.sh /tmp/extracted`. The test uses private UCI files, a synthetic audit ring and UDP loopback. It checks the test datagram, 4096 ordered events, default privacy settings and counters, then reports memory usage and idle CPU ticks. It requires no package installation or service restart.
+
+For hardware acceptance, compare offloaded flows, throughput, latency, CPU, RSS and sequence gaps at identical load with forwarding off and on. Exercise network recovery, simultaneous USB logging and audit disable/re-enable.
+
+---
+
 ## 🔗 Related Repositories
 
 - 📦 Unified Package Feed: [crysister/rtl9617c-packages](https://github.com/crysister/rtl9617c-packages/blob/main/README_EN.md)

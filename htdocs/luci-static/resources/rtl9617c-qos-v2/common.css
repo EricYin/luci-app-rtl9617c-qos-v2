@@ -855,3 +855,15 @@ html[data-vt-look-theme] .rtlqos .rq-audit-tab.is-active {
 	.rq-cat-footer > div { display: flex; flex-wrap: wrap; gap: 8px; }
 	.rq-cat-footer .cbi-button { flex: 1 1 120px; }
 }
+
+/* Audit exporter: preserve field focus while the read-only counters refresh. */
+.rtlqos .rq-syslog-form { min-width: 0; border: 0; padding: 0; margin: 12px 0 0; }
+.rtlqos .rq-syslog-form .rq-note { margin: 5px 0 14px; }
+.rtlqos .rq-syslog-field { display: grid; gap: 5px; font-size: 13px; margin: 0; min-width: 0; }
+.rtlqos .rq-syslog-field .rq-sel { width: 100%; min-width: 0; }
+.rtlqos .rq-syslog-grid {
+	display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+	gap: 8px 14px; margin: 10px 0;
+}
+.rtlqos .rq-syslog-grid strong { display: block; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.rtlqos .rq-syslog-check { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; }

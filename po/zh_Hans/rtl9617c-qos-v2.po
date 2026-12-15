@@ -3071,3 +3071,168 @@ msgstr "无效的协议类型（应为 udp、tcp 或 tcp_udp）"
 
 msgid "Too many port ranges (max 32)"
 msgstr "端口段数量过多（最多 32 项）"
+
+msgid "Remote audit logs · Syslog"
+msgstr "远程审计日志 · Syslog"
+
+msgid "Enter a server IP, valid UDP port and at least one event type."
+msgstr "请填写服务器 IP 和有效的 UDP 端口，并至少选择一种事件。"
+
+msgid "Syslog operation failed. Check the system log."
+msgstr "Syslog 操作失败，请检查系统日志。"
+
+msgid "Syslog settings saved."
+msgstr "Syslog 设置已保存。"
+
+msgid "Test datagram sent locally. Confirm receipt on the Syslog server."
+msgstr "测试报文已从本机发出，请在 Syslog 服务器上确认是否收到。"
+
+msgid "Counter reset requested."
+msgstr "已请求重置外发计数器。"
+
+msgid "Forward new audit events over UDP"
+msgstr "通过 UDP 外发新增审计事件"
+
+msgid "Use a trusted network. UDP is unencrypted and delivery is not confirmed. Changes apply only to this exporter."
+msgstr "请使用可信网络。UDP 明文传输，无法确认远端是否收到。此处的更改只应用于日志外发服务。"
+
+msgid "Server IPv4 or IPv6 address"
+msgstr "服务器 IPv4 或 IPv6 地址"
+
+msgid "UDP port"
+msgstr "UDP 端口"
+
+msgid "Router identifier"
+msgstr "路由器标识"
+
+msgid "System hostname"
+msgstr "系统主机名"
+
+msgid "Message format"
+msgstr "日志格式"
+
+msgid "RFC 3164 · Text"
+msgstr "RFC 3164 · 文本"
+
+msgid "Facility"
+msgstr "日志设施（Facility）"
+
+msgid "Severity"
+msgstr "日志级别（Severity）"
+
+msgid "Read interval"
+msgstr "采集间隔"
+
+msgid "Event types"
+msgstr "外发事件类型"
+
+msgid "DNS events also require DNS auditing above. Only events present in the DPI ring are exported."
+msgstr "如需外发 DNS 事件，请同时在上方启用 DNS 审计。仅外发 DPI 缓冲区实际记录的事件。"
+
+msgid "Optional fields"
+msgstr "可选字段"
+
+msgid "Source IP"
+msgstr "源 IP"
+
+msgid "Destination IP"
+msgstr "目标 IP"
+
+msgid "Device name"
+msgstr "设备名称"
+
+msgid "Full domain"
+msgstr "完整域名"
+
+msgid "Fixed group category"
+msgstr "固定审计组分类"
+
+msgid "Application names, IDs, ports and event metadata are included. Enable identifying fields only when needed."
+msgstr "默认包含应用名称、应用 ID、端口和事件元数据。仅按需开启可识别设备或访问内容的字段。"
+
+msgid "Save Syslog settings"
+msgstr "保存并应用外发设置"
+
+msgid "Send test log"
+msgstr "发送测试日志"
+
+msgid "Reset export counters"
+msgstr "重置外发统计"
+
+msgid "Audit unavailable"
+msgstr "审计不可用"
+
+msgid "Enable behavior audit and load the DPI module first."
+msgstr "请先加载 DPI 模块并启用行为审计。"
+
+msgid "Sent locally"
+msgstr "本机已发送"
+
+msgid "Send errors"
+msgstr "发送失败次数"
+
+msgid "Queued"
+msgstr "待发送"
+
+msgid "Dropped"
+msgstr "已丢弃"
+
+msgid "Sequence gaps"
+msgstr "缺失序号数"
+
+msgid "Filtered"
+msgstr "已过滤"
+
+msgid "Malformed"
+msgstr "异常记录"
+
+msgid "Read errors"
+msgstr "读取失败次数"
+
+msgid "Last sequence"
+msgstr "最近事件序号"
+
+msgid "Last local send"
+msgstr "上次本机发送时间"
+
+msgid "Cannot read the audit ring. Retrying."
+msgstr "无法读取审计缓冲区，正在重试。"
+
+msgid "Local UDP send failed. Retrying with backoff."
+msgstr "本机 UDP 发送失败，正在逐步延长重试间隔。"
+
+msgid "Cannot read Syslog status"
+msgstr "无法读取 Syslog 状态"
+
+msgid "Enter a unicast IPv4 or IPv6 address."
+msgstr "请输入单播 IPv4 或 IPv6 地址。"
+
+msgid "Enter a UDP port from 1 to 65535."
+msgstr "请输入 1 至 65535 之间的 UDP 端口。"
+
+msgid "Invalid Syslog hostname."
+msgstr "Syslog 主机名无效。"
+
+msgid "Invalid Syslog format, priority or interval."
+msgstr "Syslog 日志格式、优先级或采集间隔无效。"
+
+msgid "Invalid event selection."
+msgstr "事件类型选择无效。"
+
+msgid "Select at least one event type."
+msgstr "请至少选择一种事件类型。"
+
+msgid "Cannot open Syslog configuration."
+msgstr "无法打开 Syslog 配置。"
+
+msgid "Cannot save Syslog configuration."
+msgstr "无法保存 Syslog 配置。"
+
+msgid "Cannot save audit configuration."
+msgstr "无法保存审计配置。"
+
+msgid "Events per second"
+msgstr "每秒发送事件数"
+
+msgid "Queued bytes"
+msgstr "队列字节数"

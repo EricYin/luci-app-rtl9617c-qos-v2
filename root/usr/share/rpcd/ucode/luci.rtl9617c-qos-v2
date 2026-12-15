@@ -4,7 +4,10 @@
 import { access, chmod, error as fs_error, glob, mkdir, open, popen, readfile, readlink, rename, stat, unlink, writefile } from 'fs';
 import { cursor } from 'uci';
 import * as qos from 'rtl9617c.qos_v2';
+import * as auditlog from 'rtl9617c.qos_v2_syslog';
 
+const SYSLOG_BIN = '/usr/libexec/rtl9617c-audit-syslog';
+const SYSLOG_INIT = '/etc/init.d/rtl9617c-audit-syslog';
 const MY_PID = readlink('/proc/self') || ('' + time());
 let last_debugfs_error = null;
 
@@ -1635,6 +1638,80 @@ const methods = {
 		}
 	},
 
+	syslog_status: {
+		call: function() {
+			let ctx = cursor();
+			let parsed = auditlog.validate(ctx.get_all(auditlog.PACKAGE, 'syslog'));
+			let cfg = parsed.config || auditlog.validate({}).config;
+			let active = cfg.enabled && qos.is_truthy(ctx.get('rtl9617c_qos_v2', 'audit', 'enabled') ?? '1');
+			let st = null;
+			if (active) {
+				try { st = json(readfile(auditlog.STATE, 8192) || '{}'); } catch (e) {}
+				let session = readfile(auditlog.RUN_DIR + '/syslog.active');
+				if (!session || !st || st.key !== sprintf('%J', [session, cfg]))
+					st = null;
+			}
+			let running = st && match('' + st.pid, /^[0-9]+$/) &&
+				index(split(readfile('/proc/' + st.pid + '/cmdline') || '', '\0'), SYSLOG_BIN) >= 0;
+			return {
+				config: cfg, error: parsed.error, sources: auditlog.SOURCES,
+				running: !!running, updated: st?.updated, stats: st?.stats,
+				last_seq: st?.last_seq, pending: st?.pending, pending_bytes: st?.pending_bytes
+			};
+		}
+	},
+
+	syslog_save_config: {
+		args: { enabled: false, server: '', port: 514, hostname: '', format: 'rfc5424_json',
+			facility: 'local5', severity: 'info', interval_ms: 1000, source: [],
+			include_mac: false, include_device_name: false, include_domain: false,
+			include_src_ip: false, include_dst_ip: false, include_category: true },
+		call: function(req) {
+			let ctx = cursor(), pkg = auditlog.PACKAGE;
+			if (!ctx.load(pkg) || (!ctx.get(pkg, 'syslog') && !ctx.set(pkg, 'syslog', 'syslog')))
+				return { ok: false, error: 'Cannot open Syslog configuration.' };
+			let stored = ctx.get_all(pkg, 'syslog') || {};
+			let parsed = auditlog.validate({ ...stored, ...req.args });
+			// A bad draft or manually edited field must never prevent revocation.
+			if (parsed.error && exists(req.args, 'enabled') && !auditlog.enabled(req.args.enabled)) {
+				parsed = auditlog.validate({ ...stored, enabled: false });
+				if (parsed.error) parsed = auditlog.validate({});
+			}
+			if (parsed.error) return { ok: false, error: parsed.error };
+			let cfg = parsed.config;
+			if (cfg.enabled && (!qos.is_truthy(ctx.get('rtl9617c_qos_v2', 'audit', 'enabled') ?? '1') ||
+			    !access(qos.dpi_proc_file('audit_log'), 'r')))
+				return { ok: false, error: 'Enable behavior audit and load the DPI module first.' };
+			for (let k in keys(cfg)) {
+				let v = cfg[k];
+				if (type(v) == 'bool') v = v ? '1' : '0';
+				if (type(v) == 'int') v = '' + v;
+				if (v === '' && ctx.get(pkg, 'syslog', k) == null) continue;
+				if (!ctx.set(pkg, 'syslog', k, v))
+					return { ok: false, error: 'Cannot save Syslog configuration.' };
+			}
+			if (!ctx.commit(pkg)) return { ok: false, error: 'Cannot save Syslog configuration.' };
+			// Stop old-destination sends even if the init script fails to reload.
+			if (!cfg.enabled || sprintf('%J', auditlog.validate(stored).config) !== sprintf('%J', cfg))
+				unlink(auditlog.RUN_DIR + '/syslog.active');
+			let rc = system([SYSLOG_INIT, 'reload']);
+			return { ok: rc == 0, config: cfg, code: rc };
+		}
+	},
+
+	syslog_test: {
+		call: function() {
+			// A fixed message from the installed helper, never an arbitrary RPC payload.
+			return { ok: system([SYSLOG_BIN, 'test']) == 0 };
+		}
+	},
+
+	syslog_reset_stats: {
+		call: function() {
+			return { ok: system([SYSLOG_INIT, 'reset_stats']) == 0 };
+		}
+	},
+
 	audit_status: {
 		call: function() {
 			let ctx = cursor();
@@ -1701,7 +1778,7 @@ const methods = {
 			let usb_active = (cfg.enabled && cfg.storage_mode == 'usb' && eff_usb != '');
 			storage.active_mode = usb_active ? 'usb' : 'ram';
 			storage.active_usb_path = eff_usb;
-			storage.logger_running = is_proc_running('rtl9617c-audit-') || is_cmdline_running('rtl9617c-audit-logger');
+			storage.logger_running = usb_active && is_cmdline_running('rtl9617c-audit-logger');
 			storage.usb_stats = eff_usb != '' ? inspect_usb_audit_dir(eff_usb) : null;
 
 			/* Build friendly names for POL2 audit group slots (1..31) */
@@ -1969,6 +2046,8 @@ const methods = {
 				mib_ok = write_debugfs_cmd(qos.te_file('audit'), 'clear');
 			if (scope == 'all' || scope == 'log')
 				log_ok = write_debugfs_cmd(qos.dpi_proc_file('config'), 'clear_audit');
+			if (log_ok && access(auditlog.RUN_DIR + '/syslog.active', 'r'))
+				system([SYSLOG_INIT, 'clear_queue']);
 			return { ok: mib_ok || log_ok, mib_cleared: mib_ok, log_cleared: log_ok };
 		}
 	},
@@ -2019,13 +2098,21 @@ const methods = {
 			ctx.set('rtl9617c_qos_v2', 'audit', 'storage_mode', mode);
 			ctx.set('rtl9617c_qos_v2', 'audit', 'usb_path', usb_path);
 			ctx.set('rtl9617c_qos_v2', 'audit', 'retain_days', '' + retain);
-			ctx.commit('rtl9617c_qos_v2');
+			if (!ctx.commit('rtl9617c_qos_v2'))
+				return { ok: false, error: 'Cannot save audit configuration.' };
 
+			// Revoke the outbound session before any potentially slow policy work.
+			if (!en && prev_en) {
+				unlink(auditlog.RUN_DIR + '/syslog.active');
+				system([SYSLOG_INIT, 'reload']);
+			}
 			let logger_was_active = prev_en && prev_mode == 'usb';
 			let logger_now_active = en && mode == 'usb';
 			let rc = (logger_was_active || logger_now_active)
 				? system(['/etc/init.d/rtl9617c-qos-v2', 'reload'])
 				: system(['/usr/libexec/rtl9617c-qos-v2-apply', 'audit-only']);
+			if (!prev_en && en && !logger_now_active)
+				rc |= system([SYSLOG_INIT, 'reload']);
 			return {
 				ok: rc == 0,
 				code: rc,
