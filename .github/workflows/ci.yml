@@ -40,7 +40,9 @@ jobs:
           cmake --build "$tmpdir/build" -j"$(nproc)"
           "$tmpdir/build/ucode" -L "$tmpdir/build/*.so" -L "$PWD/root/usr/share/ucode/*.uc" tests/test_qos_v2.uc
           "$tmpdir/build/ucode" -L "$tmpdir/build/*.so" -L "$PWD/root/usr/share/ucode/*.uc" tests/test_syslog.uc "$tmpdir/ring"
+          "$tmpdir/build/ucode" -L "$tmpdir/build/*.so" -L "$PWD/root/usr/share/ucode/*.uc" tests/test_nas.uc "$tmpdir/nas_spool"
           python3 -B tests/test_audit_syslog.py "$tmpdir/build"
+          python3 -B tests/test_audit_nas.py "$tmpdir/build/ucode" "$tmpdir/build"
           mkdir -p "$tmpdir/stubs"
           printf 'export function cursor() { return null; }\n' > "$tmpdir/stubs/uci.uc"
           for mod in root/usr/share/ucode/rtl9617c/*.uc; do
@@ -50,6 +52,7 @@ jobs:
             root/usr/bin/rtl9617c-qos-probe \
             root/usr/libexec/rtl9617c-audit-logger \
             root/usr/libexec/rtl9617c-audit-syslog \
+            root/usr/libexec/rtl9617c-audit-nas \
             root/usr/libexec/rtl9617c-qos-v2-apply \
             root/usr/libexec/rtl9617c-qos-v2-autorate \
             root/usr/share/rpcd/ucode/luci.rtl9617c-qos-v2; do
@@ -63,6 +66,7 @@ jobs:
             tests/test_syslog_openwrt.sh \
             root/etc/init.d/rtl9617c-qos-v2 \
             root/etc/init.d/rtl9617c-audit-syslog \
+            root/etc/init.d/rtl9617c-audit-nas \
             root/etc/hotplug.d/iface/90-rtl9617c-qos-v2 \
             root/etc/hotplug.d/firewall/90-rtl9617c-qos-v2 \
             root/usr/libexec/rtl9617c-qos-v2-fw4-include; do

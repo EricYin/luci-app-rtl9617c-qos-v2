@@ -3245,3 +3245,300 @@ msgstr "每秒发送事件数"
 
 msgid "Queued bytes"
 msgstr "队列字节数"
+
+msgid "RAM Buffer & Scheduled NAS Archival (WebDAV)"
+msgstr "可调 RAM 缓冲池与 NAS 定时归档（WebDAV）"
+
+msgid "Exceeds recommended %d"
+msgstr "超出内存推荐上限 %d"
+
+msgid "Estimated tmpfs footprint: ≈ %s (%d entries · gzipped cold segments, zero flash wear)"
+msgstr "预计 tmpfs 内存占用：约 %s（%d 条 · 冷段 Gzip 压缩，零闪存磨损）"
+
+msgid "RAM buffer size must be between 4096 and 524288 entries."
+msgstr "RAM 缓冲条数须在 4096 至 524288 条之间。"
+
+msgid "Enter a valid WebDAV HTTP/HTTPS URL before enabling NAS archival."
+msgstr "开启 NAS 定时归档前，请先填写有效的 WebDAV HTTP/HTTPS 地址。"
+
+msgid "NAS archive operation failed."
+msgstr "NAS 归档操作失败。"
+
+msgid "RAM buffer & NAS archival settings saved and applied."
+msgstr "RAM 缓冲池与 NAS 定时归档设置已保存并生效。"
+
+msgid "WebDAV NAS connection & write test succeeded (HTTP %d)."
+msgstr "WebDAV NAS 连接与写入权限测试通过（HTTP %d）。"
+
+msgid "RAM buffer is currently empty — no new audit events to archive (NAS was not woken)."
+msgstr "当前 RAM 缓冲为空，暂无新审计日志需要归档（未唤醒 NAS）。"
+
+msgid "pruned %d expired"
+msgstr "已清理 %d 个过期归档"
+
+msgid "Archived %d events (%s) to NAS: %s"
+msgstr "已归档 %d 条日志（%s）至 NAS：%s"
+
+msgid "NAS archiver counters reset requested."
+msgstr "已请求重置 NAS 归档统计计数。"
+
+msgid "Daily at fixed time (Best for HDD sleep)"
+msgstr "每天定点批量归档（最利 NAS 硬盘休眠）"
+
+msgid "Periodic interval (Every N hours)"
+msgstr "按固定小时间隔归档"
+
+msgid "Daily archive time (HH:MM)"
+msgstr "每日归档时间（HH:MM）"
+
+msgid "Archive interval"
+msgstr "归档间隔"
+
+msgid "Every %d hour(s)"
+msgstr "每 %d 小时"
+
+msgid "JSONL + Gzip (.jsonl.gz · Recommended)"
+msgstr "JSONL + Gzip 压缩（.jsonl.gz · 推荐）"
+
+msgid "CSV + Gzip (.csv.gz · Excel)"
+msgstr "CSV + Gzip 压缩（.csv.gz · 适配 Excel）"
+
+msgid "Plain JSONL (.jsonl)"
+msgstr "纯文本 JSONL（.jsonl）"
+
+msgid "Plain CSV (.csv)"
+msgstr "纯文本 CSV（.csv）"
+
+msgid "Monthly folders (YYYY-MM/)"
+msgstr "按月自动建目录（YYYY-MM/）"
+
+msgid "Daily folders (YYYY-MM-DD/)"
+msgstr "按日自动建目录（YYYY-MM-DD/）"
+
+msgid "Flat (single folder)"
+msgstr "平铺单目录"
+
+msgid "(Saved — leave blank to keep)"
+msgstr "（已保存密码，留空则保持不变）"
+
+msgid "Optional WebDAV password"
+msgstr "可选 WebDAV 密码"
+
+msgid "1. Memory-Adaptive RAM Buffer Capacity"
+msgstr "1. 内存自适应 RAM 缓冲容量"
+
+msgid "RAM: %d MiB total · %d MiB available · Safe max %d"
+msgstr "系统内存：共 %d MiB · 当前可用 %d MiB · 安全推荐 ≤ %d 条"
+
+msgid "Custom max entries:"
+msgstr "自定义最大缓冲条数："
+
+msgid "2. Scheduled WebDAV NAS Archival (Disk-Sleep Friendly)"
+msgstr "2. NAS 定时批量压缩归档（不实时写盘，节能护盘）"
+
+msgid "Enable scheduled batch archive upload to NAS via WebDAV"
+msgstr "开启 WebDAV NAS 定时批量归档"
+
+msgid "Buffers events silently in compressed RAM tmpfs and uploads ONE consolidated archive per schedule window — avoiding continuous NAS disk wakeups to save power and HDD lifespan."
+msgstr "审计日志先静默缓冲在路由器压缩 RAM 池中，仅在定时窗口一次性上传单个归档文件，避免频繁写盘唤醒 NAS 硬盘，节约能耗并延长硬盘寿命。"
+
+msgid "WebDAV Base URL"
+msgstr "WebDAV 目标目录 URL"
+
+msgid "WebDAV Username"
+msgstr "WebDAV 用户名"
+
+msgid "Optional"
+msgstr "可选"
+
+msgid "WebDAV Password"
+msgstr "WebDAV 密码"
+
+msgid "Schedule Mode"
+msgstr "归档调度方式"
+
+msgid "Archive Format"
+msgstr "归档文件格式"
+
+msgid "NAS Archive Directory Layout"
+msgstr "NAS 自动归档目录结构"
+
+msgid "Auto-Prune on NAS (days, 0 = forever)"
+msgstr "NAS 过期自动清理（天，0 = 永久保留）"
+
+msgid "Router Identifier (Filename Prefix)"
+msgstr "路由器标识（归档文件名前缀）"
+
+msgid "Early flush when RAM buffer reaches"
+msgstr "高水位防溢出：RAM 缓冲达到以下比例时提前落盘"
+
+msgid "Ignore self-signed HTTPS TLS certificate"
+msgstr "忽略自签名 HTTPS TLS 证书校验"
+
+msgid "Clear saved password"
+msgstr "清除已保存密码"
+
+msgid "Uncheck early flush if you strictly never want bursts to wake NAS disks ahead of schedule (oldest buffered records roll over in RAM). Retention pruning runs automatically inside the same upload window."
+msgstr "若希望严格仅在定时点访问 NAS、绝不提前唤醒硬盘，可取消勾选高水位提前落盘（超出上限时将在内存中滚动覆盖最旧记录）。过期清理与定时上传在同一唤醒窗口内顺带完成，不额外唤醒硬盘。"
+
+msgid "Event Categories & Privacy Fields (Optional Filter)"
+msgstr "事件类别与隐私字段过滤（可选展开）"
+
+msgid "Archived fields"
+msgstr "归档包含字段"
+
+msgid "Save & Apply NAS / RAM Settings"
+msgstr "保存并应用 RAM / NAS 设置"
+
+msgid "Test NAS Connection"
+msgstr "测试 NAS 连接与写入"
+
+msgid "Archive to NAS Now"
+msgstr "立即归档到 NAS"
+
+msgid "Reset Archiver Counters"
+msgstr "重置归档统计"
+
+msgid "Upload Warning"
+msgstr "上传异常提醒"
+
+msgid "NAS Scheduled Active"
+msgstr "NAS 定时归档运行中"
+
+msgid "Extended RAM Buffer (%s)"
+msgstr "扩展 RAM 缓冲中（%s）"
+
+msgid "RAM Buffer Ready"
+msgstr "RAM 缓冲已就绪"
+
+msgid "Default 4K Ring"
+msgstr "默认 4K 环缓冲"
+
+msgid "curl binary is not installed; install curl to enable WebDAV NAS uploads."
+msgstr "系统未安装 curl，请安装 curl 后启用 WebDAV NAS 上传。"
+
+msgid "Last NAS upload error: %s"
+msgstr "上次 NAS 上传错误：%s"
+
+msgid "RAM Buffered"
+msgstr "RAM 当前缓冲"
+
+msgid "RAM Spool Used"
+msgstr "RAM 实际占用"
+
+msgid "Next NAS Archive"
+msgstr "下次计划归档"
+
+msgid "RAM Buffer Only"
+msgstr "仅 RAM 扩展缓冲"
+
+msgid "Archived Files"
+msgstr "已归档文件数"
+
+msgid "Archived Events"
+msgstr "累计归档条数"
+
+msgid "Uploaded Volume"
+msgstr "累计上传体积"
+
+msgid "Last Archive"
+msgstr "上次归档时间"
+
+msgid "Failed / Rolled"
+msgstr "上传失败 / 滚动覆盖"
+
+msgid "Last uploaded archive:"
+msgstr "最近上传归档文件："
+
+msgid "Cannot read NAS archive status"
+msgstr "无法读取 NAS 归档状态"
+
+msgid "%d / %d in RAM"
+msgstr "%d / %d 条（RAM 缓冲）"
+
+msgid "Showing %d–%d of %d matching events (%d-entry RAM buffer, newest first)."
+msgstr "当前显示第 %d–%d 条，共 %d 条匹配记录（%d 条 RAM 缓冲池，最新优先）。"
+
+msgid "RAM Buffer Only (Configurable Capacity · Zero Flash Wear)"
+msgstr "仅 RAM 内存缓冲（容量可调 · 零闪存磨损）"
+
+msgid "Hardware-Adaptive Mode: RAM Buffer (%d events · Zero Flash Wear)"
+msgstr "硬件自适应模式：RAM 内存缓冲（%d 条 · 零闪存磨损）"
+
+msgid "This router hardware does not expose a USB host port. Audit logs stay strictly in RAM to protect internal flash longevity — adjust buffer capacity or schedule compressed NAS archival below."
+msgstr "当前设备无 USB 主控口，审计日志严格留存在内存中以保护内置闪存寿命；可在下方按剩余内存自定义缓冲条数，或开启 NAS 定时压缩归档。"
+
+msgid "Enter a valid RAM buffer entry count."
+msgstr "请输入有效的 RAM 缓冲条数。"
+
+msgid "Enter a valid WebDAV HTTP/HTTPS URL (without embedded credentials or query strings)."
+msgstr "请输入有效的 WebDAV HTTP/HTTPS 地址（不要在 URL 中嵌入账号密码或查询参数）。"
+
+msgid "Invalid WebDAV username."
+msgstr "WebDAV 用户名格式无效。"
+
+msgid "Invalid WebDAV password."
+msgstr "WebDAV 密码包含非法字符。"
+
+msgid "Invalid schedule mode."
+msgstr "无效的归档调度模式。"
+
+msgid "Daily archive time must be HH:MM (00:00–23:59)."
+msgstr "每日归档时间须为 HH:MM（00:00–23:59）。"
+
+msgid "Interval must be 1, 3, 6, 12, or 24 hours."
+msgstr "归档间隔须为 1、3、6、12 或 24 小时。"
+
+msgid "High-watermark threshold must be 70%–95%."
+msgstr "高水位阈值须在 70%–95% 之间。"
+
+msgid "Invalid archive file format."
+msgstr "无效的归档文件格式。"
+
+msgid "Invalid archive directory layout."
+msgstr "无效的归档目录结构。"
+
+msgid "Retention days must be 0–3650 (0 = keep forever)."
+msgstr "保留天数须在 0–3650 之间（0 表示永久保留）。"
+
+msgid "Invalid router identifier."
+msgstr "无效的路由器标识（仅允许字母、数字及 _.-）。"
+
+msgid "Install curl to enable WebDAV NAS archival."
+msgstr "请先安装 curl 以启用 WebDAV NAS 归档。"
+
+msgid "Cannot open NAS archive configuration."
+msgstr "无法打开 NAS 归档配置。"
+
+msgid "Cannot save NAS archive configuration."
+msgstr "无法保存 NAS 归档配置。"
+
+msgid "WebDAV URL is not configured."
+msgstr "尚未配置 WebDAV 目标地址。"
+
+msgid "Could not resolve NAS host."
+msgstr "无法解析 NAS 主机名。"
+
+msgid "Failed to connect to NAS WebDAV port."
+msgstr "无法连接到 NAS WebDAV 端口。"
+
+msgid "Connection to NAS timed out."
+msgstr "连接 NAS 超时。"
+
+msgid "TLS certificate verification failed (enable Ignore self-signed TLS if needed)."
+msgstr "HTTPS TLS 证书校验失败（如使用自签名证书请勾选「忽略自签名 HTTPS TLS 证书校验」）。"
+
+msgid "HTTP 401 Unauthorized — check WebDAV username and password."
+msgstr "HTTP 401 认证失败，请检查 WebDAV 用户名和密码。"
+
+msgid "HTTP 403 Forbidden — check NAS WebDAV folder write permissions."
+msgstr "HTTP 403 权限不足，请检查 NAS WebDAV 目录写入权限。"
+
+msgid "HTTP 404 Not Found — check WebDAV base path on NAS."
+msgstr "HTTP 404 路径不存在，请检查 NAS 上的 WebDAV 根目录。"
+
+msgid "HTTP 409 Conflict — parent WebDAV directory does not exist on NAS."
+msgstr "HTTP 409 父目录不存在，请先在 NAS WebDAV 中创建上级共享目录。"
+
+msgid "HTTP 507 Insufficient Storage on NAS."
+msgstr "HTTP 507 NAS 存储空间不足。"

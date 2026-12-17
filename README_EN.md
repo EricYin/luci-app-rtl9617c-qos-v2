@@ -110,6 +110,24 @@ Select `LuCI → Applications → luci-app-rtl9617c-qos-v2` in `make menuconfig`
 
 ---
 
+## 🗄️ Configurable RAM Buffer & Scheduled NAS Archival (WebDAV)
+
+For long-term behavior audit retention **without flash wear or constant NAS HDD wakeups**, `v2.0.0-r23` adds a memory-adaptive compressed RAM spool and disk-sleep-friendly scheduled WebDAV archiver (zero extra kernel modules; uses built-in `curl` and `gzip`):
+
+1. **Memory-Adaptive RAM Buffer Capacity (Beyond 4,096 Entries)**:
+   - Reads `/proc/meminfo` to compute device-specific safe ceilings and presets (`4,096–524,288` entries; e.g., recommends `65,536` entries on 1 GiB boards).
+   - `rtl9617c-audit-nas` drains new events every 15 seconds into `tmpfs` (`/tmp/rtl9617c-audit-spool/`) and gzips sealed 4,096-entry chunks in RAM (**~100 KiB per 4,096 real events**, zero NAND/NOR flash writes).
+   - Both the LuCI **Behavior Audit Log** viewer (`audit_events`) and CSV export transparently merge the extended RAM spool.
+2. **Disk-Sleep-Friendly Scheduled Batch Archival**:
+   - Supports **daily fixed-time archival** (default `03:30` — wakes NAS disks at most once per day) or **periodic intervals** (`1 / 3 / 6 / 12 / 24h`) uploading a single consolidated archive via atomic `HTTP PUT`; skips NAS contact completely if no new events arrived.
+   - **Optional High-Watermark Early Flush**: Enabled by default at `85%` RAM occupancy to prevent burst drops; uncheck to strictly wait for the schedule window (rolling oldest segments in RAM if full).
+   - **Auto-Folder Archiving & Piggybacked Retention Pruning**: Auto-creates monthly (`YYYY-MM/`), daily (`YYYY-MM-DD/`), or flat WebDAV folders via `MKCOL`; supports `.jsonl.gz` (default), `.csv.gz`, `.jsonl`, and `.csv`. Remote retention pruning (`PROPFIND + DELETE`, strictly matching `audit-*.jsonl/csv(.gz)` filenames only) runs inside the same upload window so NAS drives never spin up twice.
+3. **Configuration & Security Isolation**:
+   - Configure under **Network → Hardware Behavior Audit → RAM Buffer & Scheduled NAS Archival (WebDAV)**, then use **Test NAS Connection** and **Archive to NAS Now** to verify write/prune behavior end to end.
+   - Stored in `0600` `/etc/config/rtl9617c_audit_nas` with an isolated `procd` service (`/etc/init.d/rtl9617c-audit-nas`) so NAS edits never reload QoS; passwords are never echoed via RPC and are passed to `curl` strictly through ephemeral `0600` `-K` config files. Inspect state via `ubus call luci.rtl9617c-qos-v2 nas_status`.
+
+---
+
 ## Remote audit logs over UDP Syslog
 
 The exporter requires the DPI audit ring. Builds with `WITH_DPI` enabled pull in `ucode-mod-socket`. To add forwarding to a hardware-only build later, install both `kmod-rtl9617c-dpi` and `ucode-mod-socket`. Forwarding is off by default, with no resident exporter when disabled. It works alongside USB logging or on RAM-only devices, independently of system-wide forwarding.

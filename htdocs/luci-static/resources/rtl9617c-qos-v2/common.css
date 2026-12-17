@@ -867,3 +867,62 @@ html[data-vt-look-theme] .rtlqos .rq-audit-tab.is-active {
 }
 .rtlqos .rq-syslog-grid strong { display: block; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .rtlqos .rq-syslog-check { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; }
+
+/* Memory-adaptive RAM buffer presets & scheduled NAS archiver */
+.rtlqos .rq-nas-presets {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+.rtlqos .rq-nas-preset,
+.rtlqos button.rq-nas-preset {
+	display: inline-flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 1px;
+	padding: 5px 10px;
+	height: auto;
+	min-height: 0;
+	border: 1px solid var(--rq-border-2);
+	border-radius: var(--rq-radius-ctl, 6px);
+	background: var(--rq-surface);
+	color: var(--rq-text);
+	font-family: var(--rq-mono, monospace);
+	font-size: 12px;
+	font-weight: 700;
+	line-height: 1.25;
+	cursor: pointer;
+	box-shadow: none;
+	transition: border-color .14s ease, background .14s ease, color .14s ease;
+}
+.rtlqos .rq-nas-preset:hover:not(.is-active) {
+	border-color: var(--rq-accent);
+	color: var(--rq-accent);
+}
+.rtlqos .rq-nas-preset.is-active {
+	border-color: var(--rq-accent);
+	background: var(--rq-accent-soft);
+	color: var(--rq-accent);
+}
+.rtlqos .rq-nas-preset-sub {
+	font-size: 10px;
+	font-weight: 500;
+	color: var(--rq-muted);
+}
+.rtlqos .rq-nas-preset.is-active .rq-nas-preset-sub {
+	color: var(--rq-accent);
+}
+.rtlqos .rq-nas-details {
+	border: 1px solid var(--rq-border);
+	border-radius: var(--rq-radius-ctl, 6px);
+	padding: 8px 12px;
+	background: var(--rq-surface-2, var(--rq-surface));
+	margin-top: 6px;
+}
+.rtlqos .rq-nas-details summary {
+	cursor: pointer;
+	font-size: 12.5px;
+	font-weight: 600;
+	color: var(--rq-text);
+	user-select: none;
+}

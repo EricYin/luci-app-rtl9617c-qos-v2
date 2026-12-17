@@ -3,7 +3,7 @@ include $(INCLUDE_DIR)/kernel.mk
 
 PKG_NAME:=luci-app-rtl9617c-qos-v2
 PKG_VERSION:=2.0.0
-PKG_RELEASE:=22
+PKG_RELEASE:=23
 PKG_LICENSE:=GPL-2.0-or-later
 PKG_BUILD_DEPENDS:=luci-base/host
 PKG_CONFIG_DEPENDS:=CONFIG_PACKAGE_luci-app-rtl9617c-qos-v2_WITH_DPI CONFIG_PACKAGE_kmod-rtl9617c-dpi
@@ -60,6 +60,7 @@ endef
 define Package/luci-app-rtl9617c-qos-v2/conffiles
 /etc/config/rtl9617c_qos_v2
 /etc/config/rtl9617c_audit_syslog
+/etc/config/rtl9617c_audit_nas
 /etc/rtl9617c-qos-v2/custom_oaf.cfg
 /etc/rtl9617c-qos-v2/app_signatures.json
 endef
@@ -108,6 +109,9 @@ define Package/luci-app-rtl9617c-qos-v2/install
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/root/usr/libexec/rtl9617c-audit-logger $(1)/usr/libexec/rtl9617c-audit-logger
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/root/usr/libexec/rtl9617c-audit-syslog $(1)/usr/libexec/rtl9617c-audit-syslog
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/root/etc/init.d/rtl9617c-audit-syslog $(1)/etc/init.d/rtl9617c-audit-syslog
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/root/usr/libexec/rtl9617c-audit-nas $(1)/usr/libexec/rtl9617c-audit-nas
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/root/etc/init.d/rtl9617c-audit-nas $(1)/etc/init.d/rtl9617c-audit-nas
+	chmod 0600 $(1)/etc/config/rtl9617c_audit_nas
 	chmod 0755 $(1)/usr/share/rpcd/ucode/luci.rtl9617c-qos-v2 \
 		   $(1)/etc/init.d/rtl9617c-qos-v2 \
 		   $(1)/etc/hotplug.d/iface/90-rtl9617c-qos-v2 \
@@ -134,13 +138,16 @@ if [ -z "$${IPKG_INSTROOT}" ]; then
 		 /usr/libexec/rtl9617c-audit-logger \
 		 /usr/libexec/rtl9617c-audit-syslog \
 		 /etc/init.d/rtl9617c-audit-syslog \
+		 /usr/libexec/rtl9617c-audit-nas \
+		 /etc/init.d/rtl9617c-audit-nas \
 		 /etc/init.d/rtl9617c-qos-v2 \
 		 /etc/hotplug.d/iface/90-rtl9617c-qos-v2 \
 		 /etc/hotplug.d/firewall/90-rtl9617c-qos-v2; do
 		[ -f "$$f" ] && chmod 0755 "$$f"
 	done
+	[ -f /etc/config/rtl9617c_audit_nas ] && chmod 0600 /etc/config/rtl9617c_audit_nas
 	rm -f /etc/nftables.d/90-rtl9617c-qos.nft
-	for f in qos_v2.uc qos_v2_hw.uc qos_v2_probe.uc audit_event.uc qos_v2_syslog.uc; do
+	for f in qos_v2.uc qos_v2_hw.uc qos_v2_probe.uc audit_event.uc qos_v2_syslog.uc qos_v2_nas.uc; do
 		[ -f "/usr/share/ucode/rtl9617c/$$f" ] && chmod 0644 "/usr/share/ucode/rtl9617c/$$f"
 	done
 	[ -f /usr/share/rtl9617c-qos-v2/app_signatures.json ] && chmod 0644 /usr/share/rtl9617c-qos-v2/app_signatures.json

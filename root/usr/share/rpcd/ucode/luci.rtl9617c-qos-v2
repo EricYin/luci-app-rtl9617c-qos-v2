@@ -5,9 +5,12 @@ import { access, chmod, error as fs_error, glob, mkdir, open, popen, readfile, r
 import { cursor } from 'uci';
 import * as qos from 'rtl9617c.qos_v2';
 import * as auditlog from 'rtl9617c.qos_v2_syslog';
+import * as auditnas from 'rtl9617c.qos_v2_nas';
 
 const SYSLOG_BIN = '/usr/libexec/rtl9617c-audit-syslog';
 const SYSLOG_INIT = '/etc/init.d/rtl9617c-audit-syslog';
+const NAS_BIN = '/usr/libexec/rtl9617c-audit-nas';
+const NAS_INIT = '/etc/init.d/rtl9617c-audit-nas';
 const MY_PID = readlink('/proc/self') || ('' + time());
 let last_debugfs_error = null;
 
@@ -1720,6 +1723,165 @@ const methods = {
 		}
 	},
 
+	nas_status: {
+		call: function() {
+			let ctx = cursor();
+			ctx.load(auditnas.PACKAGE);
+			let mem = auditnas.detect_memory_profile();
+			let parsed = auditnas.validate(ctx.get_all(auditnas.PACKAGE, 'nas'), mem);
+			let cfg = parsed.config || auditnas.validate({}, mem).config;
+			let audit_en = qos.is_truthy(ctx.get('rtl9617c_qos_v2', 'audit', 'enabled') ?? '1');
+			let st = null;
+			try { st = json(readfile(auditnas.STATE, 16384) || '{}'); } catch (e) {}
+			let running = st && match('' + st.pid, /^[0-9]+$/) &&
+				index(split(readfile('/proc/' + st.pid + '/cmdline') || '', '\0'), NAS_BIN) >= 0;
+			let sp = auditnas.list_spool_segments(auditnas.SPOOL_DIR);
+			let curl_ok = access('/usr/bin/curl', 'x') || access('/bin/curl', 'x');
+			return {
+				ok: true,
+				config: auditnas.public_config(cfg),
+				error: parsed.error,
+				warning: parsed.warning,
+				memory: mem,
+				sources: auditnas.SOURCES,
+				formats: auditnas.FORMATS,
+				layouts: auditnas.LAYOUTS,
+				intervals: auditnas.INTERVALS,
+				audit_enabled: audit_en,
+				curl_available: !!curl_ok,
+				running: !!running,
+				updated: st?.updated || 0,
+				last_seq: st?.last_seq,
+				next_flush_ts: (running && cfg.enabled) ? (st?.next_flush_ts || 0) : 0,
+				buffered_events: sp.total_events,
+				buffered_bytes: sp.total_bytes,
+				segment_count: length(sp.segments),
+				stats: st?.stats || null
+			};
+		}
+	},
+
+	nas_save_config: {
+		args: {
+			enabled: false, ram_max_entries: 32768, url: '', username: '', password: '',
+			clear_password: false, insecure_tls: false, schedule_mode: 'daily',
+			daily_time: '03:30', interval_hours: 12, watermark_flush: true,
+			watermark_pct: 85, format: 'jsonl_gz', subdir_layout: 'monthly',
+			retain_days: 90, hostname: '', source: [],
+			include_mac: true, include_device_name: true, include_domain: true,
+			include_src_ip: true, include_dst_ip: true, include_category: true
+		},
+		call: function(req) {
+			let ctx = cursor(), pkg = auditnas.PACKAGE;
+			let cfg_path = '/etc/config/' + pkg;
+			if (!access(cfg_path, 'r')) {
+				write_whole_file(cfg_path, "config nas 'nas'\n", 0600);
+			}
+			if (!ctx.load(pkg) || (!ctx.get(pkg, 'nas') && !ctx.set(pkg, 'nas', 'nas')))
+				return { ok: false, error: 'Cannot open NAS archive configuration.' };
+			let stored = ctx.get_all(pkg, 'nas') || {};
+			let merged = { ...stored, ...req.args };
+			/* Preserve saved password when UI submits blank unless explicitly clearing */
+			let clr_pw = auditnas.enabled(req.args.clear_password);
+			if (clr_pw)
+				merged.password = '';
+			else if (req.args.password == null || '' + req.args.password === '')
+				merged.password = stored.password ?? '';
+			delete merged.clear_password;
+
+			let mem = auditnas.detect_memory_profile();
+			let parsed = auditnas.validate(merged, mem);
+			if (parsed.error)
+				return { ok: false, error: parsed.error };
+			let cfg = parsed.config;
+			if (cfg.enabled && (!qos.is_truthy(ctx.get('rtl9617c_qos_v2', 'audit', 'enabled') ?? '1') ||
+			    !access(qos.dpi_proc_file('audit_log'), 'r')))
+				return { ok: false, error: 'Enable behavior audit and load the DPI module first.' };
+			if (cfg.enabled && !access('/usr/bin/curl', 'x') && !access('/bin/curl', 'x'))
+				return { ok: false, error: 'Install curl to enable WebDAV NAS archival.' };
+
+			for (let k in keys(cfg)) {
+				let v = cfg[k];
+				if (type(v) == 'bool') v = v ? '1' : '0';
+				if (type(v) == 'int') v = '' + v;
+				if (v === '' && ctx.get(pkg, 'nas', k) == null) continue;
+				if (!ctx.set(pkg, 'nas', k, v))
+					return { ok: false, error: 'Cannot save NAS archive configuration.' };
+			}
+			if (!ctx.commit(pkg))
+				return { ok: false, error: 'Cannot save NAS archive configuration.' };
+			chmod(cfg_path, 0600);
+
+			/* Rotate session token so daemon restarts cleanly with new schedule/RAM cap */
+			unlink(auditnas.RUN_DIR + '/nas.active');
+			let rc = system([NAS_INIT, 'reload']);
+			return {
+				ok: rc == 0,
+				code: rc,
+				config: auditnas.public_config(cfg),
+				warning: parsed.warning
+			};
+		}
+	},
+
+	nas_test: {
+		call: function() {
+			if (!access('/usr/bin/curl', 'x') && !access('/bin/curl', 'x'))
+				return { ok: false, error: 'Install curl to enable WebDAV NAS archival.' };
+			let p = popen([NAS_BIN, 'test'], 'r');
+			let raw = p ? trim(p.read('all') || '') : '';
+			let rc = p ? p.close() : 1;
+			let obj = null;
+			try { obj = json(raw); } catch (e) {}
+			if (obj && type(obj) == 'object')
+				return obj;
+			return { ok: rc == 0, error: rc == 0 ? '' : 'WebDAV test failed.' };
+		}
+	},
+
+	nas_flush_now: {
+		call: function() {
+			if (!access('/usr/bin/curl', 'x') && !access('/bin/curl', 'x'))
+				return { ok: false, error: 'Install curl to enable WebDAV NAS archival.' };
+			let st = null;
+			try { st = json(readfile(auditnas.STATE, 16384) || '{}'); } catch (e) {}
+			let running = st && match('' + st.pid, /^[0-9]+$/) &&
+				index(split(readfile('/proc/' + st.pid + '/cmdline') || '', '\0'), NAS_BIN) >= 0;
+			if (running) {
+				let req_ts = time();
+				unlink(auditnas.FLUSH_RESULT);
+				if (system([NAS_INIT, 'flush_now']) != 0)
+					return { ok: false, error: 'Failed to signal NAS archiver daemon.' };
+				for (let i = 0; i < 80; i++) {
+					sleep(250);
+					let raw = readfile(auditnas.FLUSH_RESULT, 4096);
+					if (raw) {
+						try {
+							let res = json(raw);
+							if (res && (+res.ts || 0) >= req_ts)
+								return res;
+						} catch (e) {}
+					}
+				}
+				return { ok: false, error: 'Timed out waiting for NAS archive upload.' };
+			}
+			let p = popen([NAS_BIN, 'flush_once'], 'r');
+			let raw = p ? trim(p.read('all') || '') : '';
+			let rc = p ? p.close() : 1;
+			let obj = null;
+			try { obj = json(raw); } catch (e) {}
+			if (obj && type(obj) == 'object')
+				return obj;
+			return { ok: rc == 0, error: rc == 0 ? '' : 'Manual NAS archive failed.' };
+		}
+	},
+
+	nas_reset_stats: {
+		call: function() {
+			return { ok: system([NAS_INIT, 'reset_stats']) == 0 };
+		}
+	},
+
 	audit_status: {
 		call: function() {
 			let ctx = cursor();
@@ -1830,6 +1992,17 @@ const methods = {
 			let compact_mib = { ...audit_mib };
 			delete compact_mib.by_label;
 
+			/* Lightweight RAM spool & NAS archival status summary (no decompression on 4s poll) */
+			ctx.load(auditnas.PACKAGE);
+			let mem_prof = auditnas.detect_memory_profile();
+			let nas_parsed = auditnas.validate(ctx.get_all(auditnas.PACKAGE, 'nas'), mem_prof);
+			let nas_cfg = nas_parsed.config || auditnas.validate({}, mem_prof).config;
+			let nas_st = null;
+			try { nas_st = json(readfile(auditnas.STATE, 16384) || '{}'); } catch (e) {}
+			let nas_running = nas_st && match('' + nas_st.pid, /^[0-9]+$/) &&
+				index(split(readfile('/proc/' + nas_st.pid + '/cmdline') || '', '\0'), NAS_BIN) >= 0;
+			let sp = auditnas.list_spool_segments(auditnas.SPOOL_DIR);
+
 			return {
 				ok: true,
 				config: cfg,
@@ -1838,6 +2011,19 @@ const methods = {
 				group_meta,
 				fe_summary,
 				storage,
+				memory: mem_prof,
+				ram_spool: {
+					ram_max_entries: nas_cfg.ram_max_entries,
+					buffered_events: sp.total_events,
+					buffered_bytes: sp.total_bytes,
+					segment_count: length(sp.segments),
+					nas_enabled: !!nas_cfg.enabled,
+					nas_running: !!nas_running,
+					next_flush_ts: (nas_running && nas_cfg.enabled) ? (nas_st?.next_flush_ts || 0) : 0,
+					last_upload_ts: nas_st?.stats?.last_upload_ts || 0,
+					last_file: nas_st?.stats?.last_file || '',
+					last_error: nas_st?.stats?.last_error || ''
+				},
 				ring_summary: {
 					total_in_ring: length(events),
 					unique_devices: length(devices),
@@ -1857,12 +2043,19 @@ const methods = {
 	audit_events: {
 		args: { q: '', device: '', grp: 0, source: '', window_sec: 0, limit: 120, offset: 0, ts_from: 0, ts_to: 0 },
 		call: function(req) {
-			let all = qos.parse_audit_log(readfile(qos.dpi_proc_file('audit_log')), 4096);
+			let ctx = cursor();
+			ctx.load(auditnas.PACKAGE);
+			let nas_cfg = auditnas.validate(ctx.get_all(auditnas.PACKAGE, 'nas')).config || { ram_max_entries: 4096 };
+			let ram_cap = nas_cfg.ram_max_entries > 4096 ? nas_cfg.ram_max_entries : 4096;
+			let proc_events = qos.parse_audit_log(readfile(qos.dpi_proc_file('audit_log')), 4096);
+			let all = (ram_cap > 4096 || auditnas.list_spool_segments(auditnas.SPOOL_DIR).total_events > 0)
+				? auditnas.read_extended_audit_events(proc_events, auditnas.SPOOL_DIR, ram_cap)
+				: proc_events;
 			let dev_dir = read_lan_device_directory(null);
 			let ip_to_mac = dev_dir.ip_to_mac;
 			let win = qos.parse_uint(req.args.window_sec ?? '0', 0, 86400 * 30) ?? 0;
-			let lim = qos.parse_uint(req.args.limit ?? '120', 10, 200) ?? 120;
-			let off = qos.parse_uint(req.args.offset ?? '0', 0, 4096) ?? 0;
+			let lim = qos.parse_uint(req.args.limit ?? '120', 10, 500) ?? 120;
+			let off = qos.parse_uint(req.args.offset ?? '0', 0, ram_cap) ?? 0;
 			let ts_from = req.args.ts_from != null ? +req.args.ts_from : 0;
 			let ts_to = req.args.ts_to != null ? +req.args.ts_to : 0;
 			let now_s = time();
@@ -2056,6 +2249,8 @@ const methods = {
 				log_ok = write_debugfs_cmd(qos.dpi_proc_file('config'), 'clear_audit');
 			if (log_ok && access(auditlog.RUN_DIR + '/syslog.active', 'r'))
 				system([SYSLOG_INIT, 'clear_queue']);
+			if (scope == 'all' || scope == 'log')
+				system([NAS_INIT, 'clear_spool']);
 			return { ok: mib_ok || log_ok, mib_cleared: mib_ok, log_cleared: log_ok };
 		}
 	},
@@ -2109,18 +2304,22 @@ const methods = {
 			if (!ctx.commit('rtl9617c_qos_v2'))
 				return { ok: false, error: 'Cannot save audit configuration.' };
 
-			// Revoke the outbound session before any potentially slow policy work.
+			// Revoke outbound sessions before any potentially slow policy work.
 			if (!en && prev_en) {
 				unlink(auditlog.RUN_DIR + '/syslog.active');
 				system([SYSLOG_INIT, 'reload']);
+				unlink(auditnas.RUN_DIR + '/nas.active');
+				system([NAS_INIT, 'reload']);
 			}
 			let logger_was_active = prev_en && prev_mode == 'usb';
 			let logger_now_active = en && mode == 'usb';
 			let rc = (logger_was_active || logger_now_active)
 				? system(['/etc/init.d/rtl9617c-qos-v2', 'reload'])
 				: system(['/usr/libexec/rtl9617c-qos-v2-apply', 'audit-only']);
-			if (!prev_en && en && !logger_now_active)
+			if (!prev_en && en && !logger_now_active) {
 				rc |= system([SYSLOG_INIT, 'reload']);
+				rc |= system([NAS_INIT, 'reload']);
+			}
 			return {
 				ok: rc == 0,
 				code: rc,

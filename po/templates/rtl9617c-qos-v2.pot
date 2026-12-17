@@ -3156,3 +3156,300 @@ msgstr ""
 
 msgid "Queued bytes"
 msgstr ""
+
+msgid "RAM Buffer & Scheduled NAS Archival (WebDAV)"
+msgstr ""
+
+msgid "Exceeds recommended %d"
+msgstr ""
+
+msgid "Estimated tmpfs footprint: ≈ %s (%d entries · gzipped cold segments, zero flash wear)"
+msgstr ""
+
+msgid "RAM buffer size must be between 4096 and 524288 entries."
+msgstr ""
+
+msgid "Enter a valid WebDAV HTTP/HTTPS URL before enabling NAS archival."
+msgstr ""
+
+msgid "NAS archive operation failed."
+msgstr ""
+
+msgid "RAM buffer & NAS archival settings saved and applied."
+msgstr ""
+
+msgid "WebDAV NAS connection & write test succeeded (HTTP %d)."
+msgstr ""
+
+msgid "RAM buffer is currently empty — no new audit events to archive (NAS was not woken)."
+msgstr ""
+
+msgid "pruned %d expired"
+msgstr ""
+
+msgid "Archived %d events (%s) to NAS: %s"
+msgstr ""
+
+msgid "NAS archiver counters reset requested."
+msgstr ""
+
+msgid "Daily at fixed time (Best for HDD sleep)"
+msgstr ""
+
+msgid "Periodic interval (Every N hours)"
+msgstr ""
+
+msgid "Daily archive time (HH:MM)"
+msgstr ""
+
+msgid "Archive interval"
+msgstr ""
+
+msgid "Every %d hour(s)"
+msgstr ""
+
+msgid "JSONL + Gzip (.jsonl.gz · Recommended)"
+msgstr ""
+
+msgid "CSV + Gzip (.csv.gz · Excel)"
+msgstr ""
+
+msgid "Plain JSONL (.jsonl)"
+msgstr ""
+
+msgid "Plain CSV (.csv)"
+msgstr ""
+
+msgid "Monthly folders (YYYY-MM/)"
+msgstr ""
+
+msgid "Daily folders (YYYY-MM-DD/)"
+msgstr ""
+
+msgid "Flat (single folder)"
+msgstr ""
+
+msgid "(Saved — leave blank to keep)"
+msgstr ""
+
+msgid "Optional WebDAV password"
+msgstr ""
+
+msgid "1. Memory-Adaptive RAM Buffer Capacity"
+msgstr ""
+
+msgid "RAM: %d MiB total · %d MiB available · Safe max %d"
+msgstr ""
+
+msgid "Custom max entries:"
+msgstr ""
+
+msgid "2. Scheduled WebDAV NAS Archival (Disk-Sleep Friendly)"
+msgstr ""
+
+msgid "Enable scheduled batch archive upload to NAS via WebDAV"
+msgstr ""
+
+msgid "Buffers events silently in compressed RAM tmpfs and uploads ONE consolidated archive per schedule window — avoiding continuous NAS disk wakeups to save power and HDD lifespan."
+msgstr ""
+
+msgid "WebDAV Base URL"
+msgstr ""
+
+msgid "WebDAV Username"
+msgstr ""
+
+msgid "Optional"
+msgstr ""
+
+msgid "WebDAV Password"
+msgstr ""
+
+msgid "Schedule Mode"
+msgstr ""
+
+msgid "Archive Format"
+msgstr ""
+
+msgid "NAS Archive Directory Layout"
+msgstr ""
+
+msgid "Auto-Prune on NAS (days, 0 = forever)"
+msgstr ""
+
+msgid "Router Identifier (Filename Prefix)"
+msgstr ""
+
+msgid "Early flush when RAM buffer reaches"
+msgstr ""
+
+msgid "Ignore self-signed HTTPS TLS certificate"
+msgstr ""
+
+msgid "Clear saved password"
+msgstr ""
+
+msgid "Uncheck early flush if you strictly never want bursts to wake NAS disks ahead of schedule (oldest buffered records roll over in RAM). Retention pruning runs automatically inside the same upload window."
+msgstr ""
+
+msgid "Event Categories & Privacy Fields (Optional Filter)"
+msgstr ""
+
+msgid "Archived fields"
+msgstr ""
+
+msgid "Save & Apply NAS / RAM Settings"
+msgstr ""
+
+msgid "Test NAS Connection"
+msgstr ""
+
+msgid "Archive to NAS Now"
+msgstr ""
+
+msgid "Reset Archiver Counters"
+msgstr ""
+
+msgid "Upload Warning"
+msgstr ""
+
+msgid "NAS Scheduled Active"
+msgstr ""
+
+msgid "Extended RAM Buffer (%s)"
+msgstr ""
+
+msgid "RAM Buffer Ready"
+msgstr ""
+
+msgid "Default 4K Ring"
+msgstr ""
+
+msgid "curl binary is not installed; install curl to enable WebDAV NAS uploads."
+msgstr ""
+
+msgid "Last NAS upload error: %s"
+msgstr ""
+
+msgid "RAM Buffered"
+msgstr ""
+
+msgid "RAM Spool Used"
+msgstr ""
+
+msgid "Next NAS Archive"
+msgstr ""
+
+msgid "RAM Buffer Only"
+msgstr ""
+
+msgid "Archived Files"
+msgstr ""
+
+msgid "Archived Events"
+msgstr ""
+
+msgid "Uploaded Volume"
+msgstr ""
+
+msgid "Last Archive"
+msgstr ""
+
+msgid "Failed / Rolled"
+msgstr ""
+
+msgid "Last uploaded archive:"
+msgstr ""
+
+msgid "Cannot read NAS archive status"
+msgstr ""
+
+msgid "%d / %d in RAM"
+msgstr ""
+
+msgid "Showing %d–%d of %d matching events (%d-entry RAM buffer, newest first)."
+msgstr ""
+
+msgid "RAM Buffer Only (Configurable Capacity · Zero Flash Wear)"
+msgstr ""
+
+msgid "Hardware-Adaptive Mode: RAM Buffer (%d events · Zero Flash Wear)"
+msgstr ""
+
+msgid "This router hardware does not expose a USB host port. Audit logs stay strictly in RAM to protect internal flash longevity — adjust buffer capacity or schedule compressed NAS archival below."
+msgstr ""
+
+msgid "Enter a valid RAM buffer entry count."
+msgstr ""
+
+msgid "Enter a valid WebDAV HTTP/HTTPS URL (without embedded credentials or query strings)."
+msgstr ""
+
+msgid "Invalid WebDAV username."
+msgstr ""
+
+msgid "Invalid WebDAV password."
+msgstr ""
+
+msgid "Invalid schedule mode."
+msgstr ""
+
+msgid "Daily archive time must be HH:MM (00:00–23:59)."
+msgstr ""
+
+msgid "Interval must be 1, 3, 6, 12, or 24 hours."
+msgstr ""
+
+msgid "High-watermark threshold must be 70%–95%."
+msgstr ""
+
+msgid "Invalid archive file format."
+msgstr ""
+
+msgid "Invalid archive directory layout."
+msgstr ""
+
+msgid "Retention days must be 0–3650 (0 = keep forever)."
+msgstr ""
+
+msgid "Invalid router identifier."
+msgstr ""
+
+msgid "Install curl to enable WebDAV NAS archival."
+msgstr ""
+
+msgid "Cannot open NAS archive configuration."
+msgstr ""
+
+msgid "Cannot save NAS archive configuration."
+msgstr ""
+
+msgid "WebDAV URL is not configured."
+msgstr ""
+
+msgid "Could not resolve NAS host."
+msgstr ""
+
+msgid "Failed to connect to NAS WebDAV port."
+msgstr ""
+
+msgid "Connection to NAS timed out."
+msgstr ""
+
+msgid "TLS certificate verification failed (enable Ignore self-signed TLS if needed)."
+msgstr ""
+
+msgid "HTTP 401 Unauthorized — check WebDAV username and password."
+msgstr ""
+
+msgid "HTTP 403 Forbidden — check NAS WebDAV folder write permissions."
+msgstr ""
+
+msgid "HTTP 404 Not Found — check WebDAV base path on NAS."
+msgstr ""
+
+msgid "HTTP 409 Conflict — parent WebDAV directory does not exist on NAS."
+msgstr ""
+
+msgid "HTTP 507 Insufficient Storage on NAS."
+msgstr ""

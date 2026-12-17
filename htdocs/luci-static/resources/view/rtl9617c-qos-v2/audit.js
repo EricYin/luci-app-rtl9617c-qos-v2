@@ -4,6 +4,7 @@
 'require ui';
 'require view';
 'require rtl9617c-qos-v2.common as qos';
+'require rtl9617c-qos-v2.audit_nas as nasArchiver';
 'require rtl9617c-qos-v2.audit_syslog as syslog';
 
 /* Resilient RPC fallbacks so a stale browser-cached common.js after sysupgrade never breaks the page. */
@@ -280,6 +281,8 @@ return view.extend({
 		var filterBarMount = E('div');
 		var tabBodyMount = E('div');
 		var cfgMount = E('div');
+		var nasExp = nasArchiver.create();
+		nasExp.refresh(initStatus);
 		var exporter = syslog.create();
 		exporter.refresh(initStatus);
 		var lastRefresh = null;
@@ -527,7 +530,9 @@ return view.extend({
 					for (var i = 0; i < list.length; i++)
 						collected.push(list[i]);
 					var total = Number((res && res.total) || 0);
-					if (list.length === chunk && off + chunk < total && collected.length < 4096)
+					var ramMax = Number((state.status && state.status.ram_spool && state.status.ram_spool.ram_max_entries) || 4096);
+					var exportCap = Math.min(65536, Math.max(4096, ramMax));
+					if (list.length === chunk && off + chunk < total && collected.length < exportCap)
 						return nextPage(off + chunk);
 					return collected;
 				});
@@ -684,9 +689,16 @@ return view.extend({
 
 			var ringCnt = dpi.audit_ring_count != null ? dpi.audit_ring_count : (rs.total_in_ring || 0);
 			var ringCap = dpi.audit_ring_cap || 4096;
+			var ramSp = st.ram_spool || null;
+			var effCnt = (ramSp && ramSp.buffered_events > ringCnt) ? ramSp.buffered_events : ringCnt;
+			var effCap = (ramSp && ramSp.ram_max_entries > ringCap) ? ramSp.ram_max_entries : ringCap;
 			var srcs = rs.sources || {};
 			var k3 = qos.card(_('Behavior Audit Events'), qos.badge(!dpiAvail ? _('Unavailable') : (dpi.audit_enabled ? _('Capturing') : _('Paused')), !dpiAvail ? 'warn' : (dpi.audit_enabled ? 'good' : 'warn')), [
-				E('div', { class: 'rq-kpi' }, [_('%d / %d in ring').format(ringCnt, ringCap)]),
+				E('div', { class: 'rq-kpi' }, [
+					effCap > 4096
+						? _('%d / %d in RAM').format(effCnt, effCap)
+						: _('%d / %d in ring').format(ringCnt, ringCap)
+				]),
 				E('p', { class: 'rq-note' }, [
 					_('Total captured: %d · %d devices · %d unique domains').format(
 						dpi.audit_events || 0, rs.unique_devices || 0, rs.unique_hosts || 0
@@ -1873,7 +1885,10 @@ return view.extend({
 					]),
 					E('div', { class: 'rq-pager' }, [
 						E('span', { class: 'rq-note', style: 'margin:0' }, [
-							_('Showing %d–%d of %d matching events (4096-entry kernel ring buffer, newest first).').format(startIdx, endIdx, state.eventsTotal)
+							_('Showing %d–%d of %d matching events (%d-entry RAM buffer, newest first).').format(
+								startIdx, endIdx, state.eventsTotal,
+								Math.max(4096, Number((state.status && state.status.ram_spool && state.status.ram_spool.ram_max_entries) || 4096))
+							)
 						]),
 						E('div', { style: 'display:flex;gap:8px' }, [
 							E('button', {
@@ -2063,7 +2078,7 @@ return view.extend({
 						renderConfigCard();
 					}
 				}, [
-					E('option', { value: 'ram', selected: draft.storage_mode !== 'usb' ? 'selected' : null }, [_('RAM Ring Buffer Only (4096 events · Zero Flash Wear)')]),
+					E('option', { value: 'ram', selected: draft.storage_mode !== 'usb' ? 'selected' : null }, [_('RAM Buffer Only (Configurable Capacity · Zero Flash Wear)')]),
 					E('option', { value: 'usb', selected: draft.storage_mode === 'usb' ? 'selected' : null }, [_('Persist to USB External Disk (Daily Rotated JSONL)')])
 				]);
 
@@ -2108,12 +2123,13 @@ return view.extend({
 					_('USB host controller detected on this board. USB mode writes daily rotated JSONL files under <usb>/rtl9617c-audit/ and never touches internal NAND/NOR flash.')
 				]));
 			} else {
+				var curRamCap = Math.max(4096, Number((st.ram_spool && st.ram_spool.ram_max_entries) || 4096));
 				storageControls.push(E('div', { style: 'display:flex;flex-wrap:wrap;gap:8px;align-items:center' }, [
 					qos.badge(_('No USB Controller Detected'), 'info'),
-					E('strong', { style: 'font-size:12.5px' }, [_('Hardware-Adaptive Mode: RAM Ring Buffer Only (4096 events)')])
+					E('strong', { style: 'font-size:12.5px' }, [_('Hardware-Adaptive Mode: RAM Buffer (%d events · Zero Flash Wear)').format(curRamCap)])
 				]));
 				storageControls.push(E('p', { class: 'rq-note', style: 'margin:0' }, [
-					_('This router hardware does not expose a USB host port. To protect internal flash longevity, audit logs stay strictly in RAM (~600 KiB) and can be exported to CSV from the Behavior Audit Log tab anytime.')
+					_('This router hardware does not expose a USB host port. Audit logs stay strictly in RAM to protect internal flash longevity — adjust buffer capacity or schedule compressed NAS archival below.')
 				]));
 			}
 
@@ -2206,7 +2222,7 @@ return view.extend({
 			]);
 		}
 
-		dom.content(liveMount, [kpiMount, tabBarMount, filterBarMount, tabBodyMount, cfgMount, exporter.node]);
+		dom.content(liveMount, [kpiMount, tabBarMount, filterBarMount, tabBodyMount, cfgMount, nasExp.node, exporter.node]);
 
 		function onStatusUpdate(next, prev) {
 			if (!next) return;
@@ -2214,6 +2230,7 @@ return view.extend({
 			state.prevStatus = state.status;
 			state.status = next;
 			syncDraftFromStatus(next);
+			nasExp.refresh(next);
 			exporter.refresh(next);
 			renderKpis();
 			renderTabBar();
