@@ -9,6 +9,8 @@ const acl = Object.values(JSON.parse(fs.readFileSync('root/usr/share/rpcd/acl.d/
 const rpcObject = 'luci.rtl9617c-qos-v2';
 const calls = [];
 const notifications = [];
+const messages = [];
+let response;
 let writable = true;
 const status = { config: {
 	enabled: false, server: '', hostname: '', port: 514, interval_ms: 1000, format: 'rfc5424_json',
@@ -24,6 +26,7 @@ const rpc = {
 		return async (...args) => {
 			if (isRead) return JSON.parse(JSON.stringify(status));
 			calls.push(method);
+			if (response) return response;
 			if (method === 'syslog_save_config') {
 				status.config = Object.fromEntries(spec.params.map((key, i) => [key, args[i]]));
 				status.running = status.config.enabled;
@@ -39,7 +42,10 @@ function nodes(root) {
 }
 const widget = new Function('baseclass', 'dom', 'rpc', 'ui', 'qos', 'L', 'E', '_', source)(
 	{ extend: x => x }, { content: (el, children) => { el.children = children; } }, rpc,
-	{ addNotification: (_, node, kind) => notifications.push(kind) },
+	{ addNotification: (_, node, kind) => {
+		notifications.push(kind);
+		messages.push(node.children.join(''));
+	} },
 	{ card: (_, badge, children) => E('section', {}, [badge, ...children]), badge: x => x, sourceLabel: x => x },
 	{ hasViewPermission: () => writable }, E, x => x);
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -68,6 +74,28 @@ async function run() {
 	await tick();
 	assert.deepEqual(calls, ['syslog_save_config', 'syslog_test', 'syslog_reset_stats']);
 	assert.deepEqual(notifications, ['info', 'info', 'info']);
+	response = { ok: false, error: 'Test failed.', detail: 'Network is unreachable' };
+	button('Send test log').click();
+	await tick();
+	assert.equal(notifications.at(-1), 'error');
+	assert.match(messages.at(-1), /Network is unreachable/);
+	find(n => n.type === 'checkbox').change({ target: { checked: false } });
+	find(n => n.name === 'syslog_server').input({ target: { value: 'bad host' } });
+	status.config.enabled = status.running = false;
+	response = { ok: true, warning: 'Invalid changes were not saved.', config: status.config };
+	button('Save Syslog settings').click();
+	await tick();
+	assert.equal(notifications.at(-1), 'warning');
+	assert.equal(messages.at(-1), response.warning);
+	const draftServer = find(n => n.name === 'syslog_server');
+	draftServer.input({ target: { value: 'syslog.local' } });
+	response = { ok: false, error: 'Enter a unicast IPv4 or IPv6 address.' };
+	button('Save Syslog settings').click();
+	await tick();
+	assert.equal(notifications.at(-1), 'error');
+	assert.equal(messages.at(-1), response.error);
+	assert.equal(find(n => n.name === 'syslog_server'), draftServer, 'invalid draft was discarded');
+	response = null;
 	await page.refresh({ dpi: { available: false }, config: { enabled: false } });
 	assert(button('Send test log').disabled);
 	writable = false;

@@ -33,7 +33,7 @@ define Package/luci-app-rtl9617c-qos-v2
   TITLE:=RTL9617C Smart Hardware SQM v2 & Live Cockpit UI
   PKGARCH:=all
   CONFLICTS:=luci-app-rtl9617c-qos
-  DEPENDS:=@TARGET_rtl9617c +PACKAGE_luci-app-rtl9617c-qos-v2_WITH_DPI:kmod-rtl9617c-dpi +luci-base +tc +kmod-sched-core +kmod-sched-flower +kmod-sched-act-police +rpcd-mod-ucode +ucode-mod-fs +ucode-mod-uci +ucode-mod-socket
+  DEPENDS:=@TARGET_rtl9617c +PACKAGE_luci-app-rtl9617c-qos-v2_WITH_DPI:kmod-rtl9617c-dpi +luci-base +tc +kmod-sched-core +kmod-sched-flower +kmod-sched-act-police +rpcd-mod-ucode +ucode-mod-fs +ucode-mod-uci +PACKAGE_luci-app-rtl9617c-qos-v2_WITH_DPI:ucode-mod-socket
   URL:=https://github.com/crysister/luci-app-rtl9617c-qos-v2
 endef
 
@@ -140,9 +140,9 @@ if [ -z "$${IPKG_INSTROOT}" ]; then
 		[ -f "$$f" ] && chmod 0755 "$$f"
 	done
 	rm -f /etc/nftables.d/90-rtl9617c-qos.nft
-	[ -f /usr/share/ucode/rtl9617c/qos_v2.uc ] && chmod 0644 /usr/share/ucode/rtl9617c/qos_v2.uc
-	[ -f /usr/share/ucode/rtl9617c/qos_v2_hw.uc ] && chmod 0644 /usr/share/ucode/rtl9617c/qos_v2_hw.uc
-	[ -f /usr/share/ucode/rtl9617c/qos_v2_probe.uc ] && chmod 0644 /usr/share/ucode/rtl9617c/qos_v2_probe.uc
+	for f in qos_v2.uc qos_v2_hw.uc qos_v2_probe.uc audit_event.uc qos_v2_syslog.uc; do
+		[ -f "/usr/share/ucode/rtl9617c/$$f" ] && chmod 0644 "/usr/share/ucode/rtl9617c/$$f"
+	done
 	[ -f /usr/share/rtl9617c-qos-v2/app_signatures.json ] && chmod 0644 /usr/share/rtl9617c-qos-v2/app_signatures.json
 	[ -f /usr/share/rtl9617c-qos-v2/custom_oaf.cfg ] && chmod 0644 /usr/share/rtl9617c-qos-v2/custom_oaf.cfg
 	rm -f /tmp/luci-indexcache.*

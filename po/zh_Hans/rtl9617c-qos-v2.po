@@ -3081,6 +3081,15 @@ msgstr "请填写服务器 IP 和有效的 UDP 端口，并至少选择一种事
 msgid "Syslog operation failed. Check the system log."
 msgstr "Syslog 操作失败，请检查系统日志。"
 
+msgid "Install ucode-mod-socket to enable Syslog forwarding."
+msgstr "请安装 ucode-mod-socket 后再开启 Syslog 外发。"
+
+msgid "Syslog forwarding was disabled. Invalid changes were not saved."
+msgstr "已关闭 Syslog 外发。无效的修改未保存。"
+
+msgid "Cannot send the test datagram. Check Syslog settings and the route to the receiver."
+msgstr "测试日志发送失败，请检查 Syslog 配置和到接收端的路由。"
+
 msgid "Syslog settings saved."
 msgstr "Syslog 设置已保存。"
 

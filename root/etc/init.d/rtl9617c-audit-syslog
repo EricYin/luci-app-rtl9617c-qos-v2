@@ -4,6 +4,8 @@
 USE_PROCD=1
 SYSLOG_BIN=/usr/libexec/rtl9617c-audit-syslog
 RUN_DIR=/var/run/rtl9617c-qos-v2
+AUDIT_LOG=/proc/rtl9617c_dpi/audit_log
+SOCKET_LIB=/usr/lib/ucode/socket.so
 
 extra_command "reset_stats" "Reset the exporter counters"
 extra_command "clear_queue" "Forget unsent events after clearing the ring"
@@ -25,7 +27,8 @@ start_service() {
 
 	# Re-enabling creates a fresh session, even if the kernel kept collecting
 	# events for application policing while user audit was off.
-	if [ "$audit_en" != 1 ] || [ "$syslog_en" != 1 ]; then
+	if [ "$audit_en" != 1 ] || [ "$syslog_en" != 1 ] ||
+	   [ ! -r "$AUDIT_LOG" ] || [ ! -r "$SOCKET_LIB" ]; then
 		rm -f "$RUN_DIR/syslog.active" "$RUN_DIR/syslog.json"
 		return 0
 	fi

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 'use strict';
 
-import { readfile, readlink, open, rename, unlink, lstat } from 'fs';
+import { access, readfile, readlink, open, rename, unlink, lstat } from 'fs';
 import { cursor } from 'uci';
 import * as net from 'socket';
 import * as log from 'rtl9617c.qos_v2_syslog';
@@ -56,16 +56,19 @@ let router = log.router_name(cfg);
 let target = { family: index(cfg.server, ':') >= 0 ? net.AF_INET6 : net.AF_INET,
 	address: cfg.server, port: cfg.port };
 let sock = null;
+const testing = ARGV[0] == 'test';
 function send_udp(msg) {
 	if (!sock) sock = net.create(target.family, net.SOCK_DGRAM | net.SOCK_NONBLOCK);
 	if (sock && sock.send(msg, net.MSG_DONTWAIT, target) === length(msg)) return true;
+	// close() can overwrite the socket error. Only the one-shot RPC reads stdout.
+	if (testing) print(net.error() || '', '\n');
 	if (sock) sock.close();
 	sock = null;
 	return false;
 }
 
 // Only the saved destination is reachable. No ring or device data in a test.
-if (ARGV[0] == 'test')
+if (testing)
 	exit(send_udp(log.message(cfg, router, null)) ? 0 : 1);
 
 let token = readfile(TOKEN);
@@ -75,6 +78,7 @@ let saved = null;
 try { saved = json(readfile(log.STATE, 8192) || '{}'); } catch (e) {}
 let last = null, stopping = false, clearing = false, resetting = false;
 let queue = [], queued_bytes = 0, retry_at = 0, retries = 0;
+let read_retry_at = 0, read_retries = 0;
 let names = {}, refresh_at = 0;
 function counters() {
 	return { sent: 0, failed: 0, dropped: 0, missed: 0, filtered: 0,
@@ -86,6 +90,7 @@ if (saved && saved.key === key && saved.stats && type(saved.last_seq) == 'int') 
 	stats = saved.stats;
 	// UDP queue is deliberately volatile. Do not replay a possibly sent message.
 	stats.dropped += saved.pending || 0;
+	if (stats.error == 'send') stats.error = '';
 }
 signal('SIGINT', () => { stopping = true; });
 signal('SIGTERM', () => { stopping = true; });
@@ -135,12 +140,19 @@ function drain(now) {
 }
 
 function collect(now) {
+	if (now < read_retry_at) return;
 	let batch = log.read_delta(RING, last);
 	if (!batch) {
 		stats.read_errors++;
 		stats.error = 'read';
+		// The module may disappear during an upgrade. Keep draining queued UDP.
+		if (!access(RING, 'r')) {
+			read_retry_at = now + BACKOFF[read_retries];
+			if (read_retries < length(BACKOFF) - 1) read_retries++;
+		}
 		return;
 	}
+	read_retry_at = read_retries = 0;
 	if (stats.error == 'read') stats.error = '';
 	stats.missed += batch.missed;
 	stats.malformed += batch.malformed;
@@ -174,14 +186,15 @@ while (!stopping && readfile(TOKEN) === token) {
 	if (clearing) {
 		queue = [];
 		queued_bytes = retry_at = retries = 0;
+		if (stats.error == 'send') stats.error = '';
 		clearing = false;
 		next_status = 0;
 	}
-	let before = last, pending = length(queue);
+	let before = last, pending = length(queue), previous_error = stats.error;
 	drain(now);
 	if (active()) collect(now);
 	drain(now);
-	if (now >= next_status || last !== before || pending != length(queue) || stopping) {
+	if (now >= next_status || last !== before || pending != length(queue) || previous_error != stats.error || stopping) {
 		if (!checkpoint() && now >= next_warning && active()) {
 			warn('rtl9617c-audit: cannot save Syslog checkpoint\n');
 			next_warning = now + 60;

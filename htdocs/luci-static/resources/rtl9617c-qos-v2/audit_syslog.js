@@ -54,8 +54,11 @@ function create() {
 		var req = kind === 'save' ? save.apply(null, params.map(function(k) { return draft[k]; })) :
 			(kind === 'test' ? test() : reset());
 		req.then(function(result) {
-			if (!result || !result.ok)
-				throw new Error(result && result.error ? _(result.error) : _('Syslog operation failed. Check the system log.'));
+			if (!result || !result.ok) {
+				var reason = result && result.error ? _(result.error) : _('Syslog operation failed. Check the system log.');
+				if (result && result.detail) reason += ' ' + result.detail;
+				throw new Error(reason);
+			}
 			if (kind === 'save') {
 				dirty = false;
 				current.config = result.config;
@@ -64,7 +67,8 @@ function create() {
 			var message = kind === 'save' ? _('Syslog settings saved.') :
 				kind === 'test' ? _('Test datagram sent locally. Confirm receipt on the Syslog server.') :
 					_('Counter reset requested.');
-			ui.addNotification(null, E('p', {}, [message]), 'info');
+			ui.addNotification(null, E('p', {}, [result.warning ? _(result.warning) : message]),
+				result.warning ? 'warning' : 'info');
 		}).catch(function(err) {
 			ui.addNotification(null, E('p', {}, [err.message || String(err)]), 'error');
 		}).finally(function() {

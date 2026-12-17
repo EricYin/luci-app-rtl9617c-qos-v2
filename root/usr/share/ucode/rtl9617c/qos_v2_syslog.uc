@@ -178,10 +178,11 @@ export function read_delta(path, last) {
 
 export function decode(line) {
 	let e = parse_audit_line(trim(line));
+	// dpi_cos_to_user() exports -2 for a block, -1 for audit only, or a priority.
 	if (!e || !(e.seq > 0) || !(e.ts >= 0 && e.ts <= 253402300799) ||
 	    (e.family != 4 && e.family != 6) || !iptoarr(e.src) || !iptoarr(e.dst) ||
 	    !(e.sport >= 0 && e.sport <= 65535 && e.dport >= 0 && e.dport <= 65535) ||
-	    !(e.proto >= 0 && e.proto <= 255 && e.cos >= -1 && e.cos <= 7) ||
+	    !(e.proto >= 0 && e.proto <= 255 && type(e.cos) == 'int' && e.cos >= -2 && e.cos <= 7) ||
 	    !(e.audit_grp >= 0 && e.audit_grp <= 31 && e.bytes >= 0) ||
 	    index(SOURCES, e.source) < 0)
 		return null;

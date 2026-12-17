@@ -1672,16 +1672,21 @@ const methods = {
 				return { ok: false, error: 'Cannot open Syslog configuration.' };
 			let stored = ctx.get_all(pkg, 'syslog') || {};
 			let parsed = auditlog.validate({ ...stored, ...req.args });
-			// A bad draft or manually edited field must never prevent revocation.
-			if (parsed.error && exists(req.args, 'enabled') && !auditlog.enabled(req.args.enabled)) {
+			// Only an actual revocation may discard a bad draft. Report it to LuCI.
+			let warning = null;
+			if (parsed.error && auditlog.enabled(stored.enabled) &&
+			    exists(req.args, 'enabled') && !auditlog.enabled(req.args.enabled)) {
 				parsed = auditlog.validate({ ...stored, enabled: false });
 				if (parsed.error) parsed = auditlog.validate({});
+				warning = 'Syslog forwarding was disabled. Invalid changes were not saved.';
 			}
 			if (parsed.error) return { ok: false, error: parsed.error };
 			let cfg = parsed.config;
 			if (cfg.enabled && (!qos.is_truthy(ctx.get('rtl9617c_qos_v2', 'audit', 'enabled') ?? '1') ||
 			    !access(qos.dpi_proc_file('audit_log'), 'r')))
 				return { ok: false, error: 'Enable behavior audit and load the DPI module first.' };
+			if (cfg.enabled && !access('/usr/lib/ucode/socket.so', 'r'))
+				return { ok: false, error: 'Install ucode-mod-socket to enable Syslog forwarding.' };
 			for (let k in keys(cfg)) {
 				let v = cfg[k];
 				if (type(v) == 'bool') v = v ? '1' : '0';
@@ -1695,14 +1700,17 @@ const methods = {
 			if (!cfg.enabled || sprintf('%J', auditlog.validate(stored).config) !== sprintf('%J', cfg))
 				unlink(auditlog.RUN_DIR + '/syslog.active');
 			let rc = system([SYSLOG_INIT, 'reload']);
-			return { ok: rc == 0, config: cfg, code: rc };
+			return { ok: rc == 0, config: cfg, code: rc, warning };
 		}
 	},
 
 	syslog_test: {
 		call: function() {
 			// A fixed message from the installed helper, never an arbitrary RPC payload.
-			return { ok: system([SYSLOG_BIN, 'test']) == 0 };
+			let p = popen([SYSLOG_BIN, 'test'], 'r');
+			let detail = p ? trim(p.read(256) || '') : '';
+			if (p && p.close() === 0) return { ok: true };
+			return { ok: false, error: 'Cannot send the test datagram. Check Syslog settings and the route to the receiver.', detail };
 		}
 	},
 

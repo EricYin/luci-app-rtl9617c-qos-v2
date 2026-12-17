@@ -22,6 +22,14 @@ for (let bad in [{ port: 0 }, { port: 65536 }, { port: '0x200' }, { port: '12.1'
 let line = '102\t1700000200\t6\t17\t2001:db8::12\t51234\t2001:db8::30\t443\taa:bb:cc:dd:ee:50\t-1\tquic_sni\t7\tcat_04002\tBilibili\tdomain.example\t1280\n';
 let ev = log.decode(line);
 check('decode IPv6', ev && ev.seq == 102 && ev.cos == -1);
+let blocked = log.decode(replace(line, '\t-1\t', '\t-2\t'));
+check('DPI_COS_BLOCK is a valid audit record', blocked && blocked.cos === -2);
+for (let cos in [-3, -1.5, 8])
+	check('reject invalid CoS ' + cos, !log.decode(replace(line, '\t-1\t', '\t' + cos + '\t')));
+for (let cos in [0, 7])
+	check('accept priority ' + cos, log.decode(replace(line, '\t-1\t', '\t' + cos + '\t'))?.cos === cos);
+check('RFC3164 keeps the block marker',
+	index(log.message({ ...cfg, format: 'rfc3164' }, 'router', blocked), 'cos=-2 ') >= 0);
 check('incomplete row', !log.decode('1\t3'));
 check('invalid address', !log.decode(replace(line, '2001:db8::12', 'no-ip')));
 check('unknown source', !log.decode(replace(line, 'quic_sni', 'other')));

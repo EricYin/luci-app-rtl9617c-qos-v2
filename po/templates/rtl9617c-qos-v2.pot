@@ -2992,6 +2992,15 @@ msgstr ""
 msgid "Syslog operation failed. Check the system log."
 msgstr ""
 
+msgid "Install ucode-mod-socket to enable Syslog forwarding."
+msgstr ""
+
+msgid "Syslog forwarding was disabled. Invalid changes were not saved."
+msgstr ""
+
+msgid "Cannot send the test datagram. Check Syslog settings and the route to the receiver."
+msgstr ""
+
 msgid "Syslog settings saved."
 msgstr ""
 

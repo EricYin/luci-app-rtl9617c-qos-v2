@@ -114,7 +114,7 @@ src-git rtl9617c https://github.com/crysister/rtl9617c-packages.git
 
 ## 远程审计日志（UDP Syslog）
 
-需要 `kmod-rtl9617c-dpi` 提供审计事件。软件包会安装 `ucode-mod-socket`。外发默认关闭，关闭时没有常驻外发进程，无需 USB，也无需开启 OpenWrt 的全局日志转发。
+外发需要 `kmod-rtl9617c-dpi` 提供审计事件。启用 `WITH_DPI` 的构建会自动依赖 `ucode-mod-socket`。纯硬件版如需后装 DPI 并开启外发，请同时安装这两个包。外发默认关闭，关闭时没有常驻外发进程，无需 USB，也无需开启 OpenWrt 的全局日志转发。
 
 1. 在「硬件行为审计」页启用行为审计。需要 DNS 查询时，同时启用 DNS 审计并保存。
 2. 在「远程审计日志 · Syslog」中输入接收机的单播 IPv4 或 IPv6 地址和 UDP 端口（默认 514），选择事件和字段，开启并保存。暂不支持主机名解析、需要接口作用域的 IPv6 链路本地地址、TCP 或 TLS。
@@ -124,7 +124,7 @@ src-git rtl9617c https://github.com/crysister/rtl9617c-packages.git
 
 - **采集与存储**　默认每秒按序列号读取新增记录，可选 0.5、1、3、5 秒。首次启用或更改外发配置时从当前最新事件开始，之前的记录不会发给新目标。相同配置下进程重启可从 RAM 检查点继续。清空本地审计日志会丢弃待发缓存，无法删除接收端已存日志。
 - **可靠性**　“本机已发送”只统计本机 UDP 发送调用成功的次数。远端宕机或网络丢包可能无法察觉。可检测的本机发送错误按 1、2、5、10、30、60 秒退避重试。内存重试队列最多容纳 1024 条、512 KiB 报文，满时丢弃新增报文并计数。进程退出后队列不保留，异常退出可能造成少量重复或遗漏。内核环形缓冲区只有 4096 条，序号缺口也可能来自手动清空。
-- **统计口径**　`bytes_at_event` 表示识别时的字节数。整条连接的最终流量、阻断结论和完整 URL 无法从这些事件得出。硬件流量请查看原有 POL2 统计。
+- **统计口径**　内核上报的事件中，`cos=-2` 表示阻断，`cos=-1` 表示仅审计，`cos=0…7` 表示队列优先级。没有阻断标记也不能证明连接最终获准放行。`bytes_at_event` 仅表示识别时的字节数。事件不包含整条连接的最终流量或完整 URL。硬件流量请查看原有 POL2 统计。
 - **服务隔离**　配置独立保存在 `/etc/config/rtl9617c_audit_syslog`。主服务负责联动启停。手动修改外发 UCI 配置并提交后，只需执行 `/etc/init.d/rtl9617c-audit-syslog reload`。用 `ubus call luci.rtl9617c-qos-v2 syslog_status` 检查状态。异常时先确认审计已启用且 `/proc/rtl9617c_dpi/audit_log` 可读，再核对接收端口、路由和防火墙。
 
 **安装前自测**　在目标 OpenWrt 设备上，将已验签的 LuCI 主包与对应架构和 ucode 版本的 `ucode-mod-socket` 解包到同一个空目录，例如 `/tmp/extracted`。运行 `sh tests/test_syslog_openwrt.sh /tmp/extracted`。脚本使用临时 UCI、模拟审计文件和回环 UDP，检查测试报文、4096 条事件的顺序、默认隐私字段和计数，输出进程内存及空闲 CPU 时钟滴答数。无需安装软件包或重启服务。
