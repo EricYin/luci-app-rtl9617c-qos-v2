@@ -1525,5 +1525,98 @@ let dpi_st_mb = q.parse_dpi_status('enabled=1\nmac_block_supported=1\nblocked_ma
 assert_eq('dpi_status_mac_blk_sup', dpi_st_mb.mac_block_supported, 1);
 assert_eq('dpi_status_blk_mac_cnt', dpi_st_mb.blocked_mac_rules, 3);
 
+/* 24. Inbound WAN-to-LAN FullCone audit events must never pollute LAN device profiles */
+let wan_in_evs = q.parse_audit_log(join('\n', [
+	'204\t1700000400\t4\t17\t123.121.145.185\t31316\t10.70.72.125\t52866\tb4:96:91:f9:1b:30\t0\tbt_dpi\t25\t-\t-\t-\t705',
+	'203\t1700000399\t4\t17\t114.247.113.176\t22222\t10.70.72.125\t52866\t-\t0\tbt_dpi\t25\t-\t-\t-\t690',
+	'202\t1700000398\t6\t17\t2408:8234:c16::1\t44444\t2408:8207:7890:3bd0::130\t52866\t-\t0\tbt_dpi\t25\t-\t-\t-\t680',
+	'201\t1700000397\t4\t6\t192.168.2.130\t8447\t116.132.235.228\t443\tb4:96:91:f9:1b:30\t4\ttls_sni\t7\tcat_05006\tQQMusic\ty.gtimg.cn\t706'
+]), 64);
+let wan_ip_to_mac = {
+	'192.168.2.130': 'b4:96:91:f9:1b:30',
+	'2408:8207:7890:3bd0::130': 'b4:96:91:f9:1b:30'
+};
+let wan_dir = {
+	mac_to_ipv4: { 'b4:96:91:f9:1b:30': '192.168.2.130' },
+	ip_to_mac: wan_ip_to_mac,
+	aliases: {},
+	dhcp_names: {}
+};
+let wan_profs = q.build_audit_device_profiles(wan_in_evs, [], wan_ip_to_mac, wan_dir);
+assert_eq('wan_in_prof_only_lan', length(wan_profs), 1);
+assert_eq('wan_in_prof_mac', wan_profs[0].mac, 'b4:96:91:f9:1b:30');
+assert_eq('wan_in_prof_ipv4_clean', wan_profs[0].ipv4, '192.168.2.130');
+assert_eq('wan_in_prof_ip_clean', wan_profs[0].ip, '192.168.2.130');
+assert_eq('wan_in_prof_name_clean', wan_profs[0].display_name, 'Intel Host (.130)');
+assert_eq('wan_in_prof_events', wan_profs[0].events, 3);
+
+/* Authoritative mac_to_ipv4 always beats stray public IPv4 in resolve_device_identity */
+let id_pub_override = q.resolve_device_identity('b4:96:91:f9:1b:30', '123.121.145.185', {}, wan_dir);
+assert_eq('id_pub_override_ipv4', id_pub_override.ipv4, '192.168.2.130');
+assert_eq('id_pub_override_name', id_pub_override.name, 'Intel Host (.130)');
+
+/* Visual flow matrix also excludes unmapped public WAN peers */
+let wan_vis = q.build_audit_visual_stats(wan_in_evs, wan_ip_to_mac, 1700000450);
+assert_eq('wan_vis_only_lan_dev', length(wan_vis.flow_matrix.devices), 1);
+assert_eq('wan_vis_dev_ip_clean', wan_vis.flow_matrix.devices[0].ip, '192.168.2.130');
+
+/* 25. Device-aggregated audit log groups & single-device target deduplication */
+let agg_evs = q.parse_audit_log(join('\n', [
+	'305\t1700000500\t4\t6\t192.168.2.221\t40001\t101.1.1.1\t443\td6:9f:81:28:d6:8e\t5\ttls_sni\t6\tcat_01001\tWeChat\textshort.weixin.qq.com\t900',
+	'304\t1700000490\t4\t17\t192.168.2.130\t52866\t111.1.1.1\t30001\tb4:96:91:f9:1b:30\t0\tbt_dpi\t25\t-\t-\t-\t700',
+	'303\t1700000480\t4\t17\t192.168.2.130\t52866\t111.1.1.2\t30002\tb4:96:91:f9:1b:30\t0\tbt_dpi\t25\t-\t-\t-\t710',
+	'302\t1700000470\t4\t6\t192.168.2.130\t8447\t116.132.235.228\t443\tb4:96:91:f9:1b:30\t4\ttls_sni\t7\tcat_05006\tQQMusic\ty.gtimg.cn\t600',
+	'301\t1700000460\t4\t6\t192.168.2.130\t8446\t116.132.235.229\t443\tb4:96:91:f9:1b:30\t4\ttls_sni\t7\tcat_05006\tQQMusic\ty.gtimg.cn\t650'
+]), 64);
+let agg_flt = q.filter_audit_events(agg_evs, { include_matched: true });
+assert_eq('agg_flt_matched_len', length(agg_flt.matched), 5);
+
+let dev_grps = q.build_audit_log_device_groups(agg_flt.matched, { '192.168.2.130': 'b4:96:91:f9:1b:30', '192.168.2.221': 'd6:9f:81:28:d6:8e' }, wan_dir, []);
+assert_eq('agg_dev_grps_len', length(dev_grps), 2);
+/* Default sort: most recently active device first (d6:9f.. at ts 500 before b4:96.. at ts 490) */
+assert_eq('agg_dev_0_mac', dev_grps[0].mac, 'd6:9f:81:28:d6:8e');
+assert_eq('agg_dev_0_latest_host', dev_grps[0].latest.host, 'extshort.weixin.qq.com');
+assert_eq('agg_dev_1_mac', dev_grps[1].mac, 'b4:96:91:f9:1b:30');
+assert_eq('agg_dev_1_events', dev_grps[1].events, 4);
+assert_eq('agg_dev_1_uniq_doms', dev_grps[1].unique_domains, 1);
+assert_eq('agg_dev_1_src_bt', dev_grps[1].sources.bt_dpi, 2);
+assert_eq('agg_dev_1_src_tls', dev_grps[1].sources.tls_sni, 2);
+
+/* Drill-down into b4:96:91:f9:1b:30 collapses 4 events into 2 deduplicated targets */
+let dev1_flt = q.filter_audit_events(agg_evs, { device: 'b4:96:91:f9:1b:30', include_matched: true });
+assert_eq('agg_dev1_flt_cnt', dev1_flt.total, 4);
+let tgt_grps = q.build_audit_log_target_groups(dev1_flt.matched);
+assert_eq('agg_tgt_grps_len', length(tgt_grps), 2);
+assert_eq('agg_tgt_0_cnt', tgt_grps[0].count, 2);
+assert_eq('agg_tgt_0_uniq_ep', tgt_grps[0].unique_endpoints, 2);
+assert_eq('agg_tgt_1_uniq_ep', tgt_grps[1].unique_endpoints, 2);
+
+/* Single-device interactive timeline chart buckets & Top-6 swimlanes */
+let dev1_tl = q.build_audit_device_timeline(dev1_flt.matched, 1700000500);
+assert_eq('agg_tl_total', dev1_tl.total, 4);
+assert_eq('agg_tl_buckets', length(dev1_tl.buckets), 24);
+assert_eq('agg_tl_lanes', length(dev1_tl.lanes), 2);
+let tl_sum = 0;
+for (let b in dev1_tl.buckets) tl_sum += b.total;
+assert_eq('agg_tl_bucket_sum', tl_sum, 4);
+assert_true('agg_tl_lane0_has_bins', length(dev1_tl.lanes[0].bins) >= 1);
+assert_true('agg_tl_lane0_has_segs', length(dev1_tl.lanes[0].segments) >= 1);
+assert_true('agg_tl_lane0_active_sec', dev1_tl.lanes[0].active_sec >= 1);
+/* Verify Gantt session splitting across an idle gap (> merge_gap) */
+let gantt_evs = q.parse_audit_log(join('\n', [
+	'404\t1700003600\t4\t6\t192.168.2.130\t8004\t1.1.1.1\t443\tb4:96:91:f9:1b:30\t4\ttls_sni\t7\tcat_05006\tQQMusic\ty.gtimg.cn\t500',
+	'403\t1700003560\t4\t6\t192.168.2.130\t8003\t1.1.1.1\t443\tb4:96:91:f9:1b:30\t4\ttls_sni\t7\tcat_05006\tQQMusic\ty.gtimg.cn\t500',
+	'402\t1700000060\t4\t6\t192.168.2.130\t8002\t1.1.1.1\t443\tb4:96:91:f9:1b:30\t4\ttls_sni\t7\tcat_05006\tQQMusic\ty.gtimg.cn\t500',
+	'401\t1700000000\t4\t6\t192.168.2.130\t8001\t1.1.1.1\t443\tb4:96:91:f9:1b:30\t4\ttls_sni\t7\tcat_05006\tQQMusic\ty.gtimg.cn\t500'
+]), 64);
+let gantt_tl = q.build_audit_device_timeline(gantt_evs, 1700003600);
+assert_eq('agg_gantt_split_segs', length(gantt_tl.lanes[0].segments), 2);
+assert_eq('agg_gantt_seg0_cnt', gantt_tl.lanes[0].segments[0].count, 2);
+assert_eq('agg_gantt_seg1_cnt', gantt_tl.lanes[0].segments[1].count, 2);
+assert_eq('agg_gantt_active_sec', gantt_tl.lanes[0].active_sec, 100);
+let empty_tl = q.build_audit_device_timeline([], 1700000500);
+assert_eq('agg_tl_empty', empty_tl.total, 0);
+assert_eq('agg_tl_empty_buckets', length(empty_tl.buckets), 0);
+
 print(`test_qos_v2: ${passed} passed, ${failed} failed\n`);
 exit(failed > 0 ? 1 : 0);

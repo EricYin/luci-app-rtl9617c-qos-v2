@@ -2919,7 +2919,7 @@ export function filter_audit_events(events, opts) {
 			continue;
 		if (src_f != '' && e.source != src_f)
 			continue;
-		let emac = lc(e.mac || (ip_to_mac && ip_to_mac[e.src]) || '');
+		let emac = lc(e.mac || (ip_to_mac && (ip_to_mac[e.src] || ip_to_mac[lc(e.src || '')] || ip_to_mac[e.dst] || ip_to_mac[lc(e.dst || '')])) || '');
 		if (dev != '') {
 			if (emac != dev && lc(e.src || '') != dev)
 				continue;
@@ -2935,7 +2935,10 @@ export function filter_audit_events(events, opts) {
 	}
 	let total = length(matched);
 	let page = off < total ? slice(matched, off, off + lim) : [];
-	return { total, items: page };
+	let out = { total, items: page };
+	if (opts.include_matched)
+		out.matched = matched;
+	return out;
 };
 
 export const DEVICE_DOMAIN_FINGERPRINTS = [
@@ -3041,6 +3044,77 @@ function is_ipv4_str(ip) {
 	return ip != null && index(ip, '.') > 0 && index(ip, ':') < 0;
 }
 
+function is_lan_ipv4(ip) {
+	if (!is_ipv4_str(ip))
+		return false;
+	let p = split(ip, '.');
+	if (length(p) != 4)
+		return false;
+	let a = +p[0], b = +p[1];
+	if (a == 10)
+		return true;
+	if (a == 192 && b == 168)
+		return true;
+	if (a == 172 && b >= 16 && b <= 31)
+		return true;
+	if (a == 169 && b == 254)
+		return true;
+	return false;
+}
+
+function is_lan_ipv6_local(ip) {
+	if (!ip || index(ip, ':') < 0)
+		return false;
+	let s = lc(trim(ip));
+	let p2 = substr(s, 0, 2);
+	return p2 == 'fc' || p2 == 'fd' || substr(s, 0, 4) == 'fe80';
+}
+
+/*
+ * Attribute an audit event to its LAN device (MAC + LAN IP).
+ * Rejects unmapped external/public WAN peer IPs (e.g. legacy inbound FullCone
+ * or WAN scan events with empty MAC) so they never appear as fake LAN devices.
+ */
+function resolve_audit_event_device(e, ip_to_mac) {
+	if (!e)
+		return null;
+	let src = trim('' + (e.src ?? ''));
+	let dst = trim('' + (e.dst ?? ''));
+	let src_l = lc(src), dst_l = lc(dst);
+	let src_mac = (ip_to_mac && (ip_to_mac[src] || ip_to_mac[src_l])) || '';
+	let dst_mac = (ip_to_mac && (ip_to_mac[dst] || ip_to_mac[dst_l])) || '';
+	let mac = lc(trim('' + (e.mac ?? '')));
+	if (mac == '')
+		mac = lc(src_mac || dst_mac || '');
+
+	let src_is_lan = src_mac != '' || is_lan_ipv4(src) || is_lan_ipv6_local(src);
+	/* Only trust dst as the LAN endpoint when it matches a known LAN neighbor/DHCP IP
+	 * (prevents ISP private 10.x WAN IPs on inbound DNAT events from becoming fake LAN devices). */
+	let dst_is_lan = dst_mac != '';
+
+	/* Without a LAN MAC, refuse to materialize an unmapped public WAN IP as a LAN device. */
+	if (mac == '' && !src_is_lan && !dst_is_lan)
+		return null;
+
+	let lan_ip = '';
+	let lan_ipv4 = '';
+	if (src_is_lan) {
+		lan_ip = src;
+		if (is_ipv4_str(src)) lan_ipv4 = src;
+	} else if (dst_is_lan) {
+		lan_ip = dst;
+		if (is_ipv4_str(dst)) lan_ipv4 = dst;
+	} else if (mac != '' && src != '' && !is_ipv4_str(src)) {
+		/* Global IPv6 LAN client whose NDP entry aged out, still identified by LAN MAC. */
+		lan_ip = src;
+	}
+
+	let key = mac != '' ? mac : (lan_ip != '' ? lan_ip : 'unknown');
+	if (key == 'unknown')
+		return null;
+	return { key, mac, ip: lan_ip, ipv4: lan_ipv4 };
+}
+
 function is_bare_addr_label(s) {
 	if (!s || s == '')
 		return true;
@@ -3066,9 +3140,8 @@ function is_bare_addr_label(s) {
  */
 export function resolve_device_identity(mac, ip, hosts_counts, known) {
 	let m = mac ? lc(trim(mac)) : '';
-	let ipv4 = is_ipv4_str(ip) ? ip : '';
-	if (ipv4 == '' && known && known.mac_to_ipv4 && m != '' && known.mac_to_ipv4[m])
-		ipv4 = known.mac_to_ipv4[m];
+	let known_v4 = (known && known.mac_to_ipv4 && m != '' && known.mac_to_ipv4[m]) ? known.mac_to_ipv4[m] : '';
+	let ipv4 = known_v4 != '' ? known_v4 : (is_ipv4_str(ip) ? ip : '');
 
 	let disp_ip = ipv4 != '' ? ipv4 : (ip || '');
 	let suf = short_ip_suffix(ipv4);
@@ -3162,14 +3235,17 @@ export function build_audit_device_profiles(events, hostpol_items, ip_to_mac, kn
 	}
 
 	for (let e in (events || [])) {
-		let mac = e.mac || (ip_to_mac && ip_to_mac[e.src]) || '';
-		let key = mac != '' ? mac : (e.src || 'unknown');
+		let ed = resolve_audit_event_device(e, ip_to_mac);
+		if (!ed)
+			continue;
+		let mac = ed.mac;
+		let key = ed.key;
 		if (!exists(by_dev, key)) {
 			by_dev[key] = {
 				key,
 				mac,
-				ip: e.src || '',
-				ipv4: is_ipv4_str(e.src) ? e.src : '',
+				ip: ed.ip,
+				ipv4: ed.ipv4,
 				events: 0,
 				last_ts: 0,
 				apps: {},
@@ -3180,8 +3256,8 @@ export function build_audit_device_profiles(events, hostpol_items, ip_to_mac, kn
 		let d = by_dev[key];
 		d.events++;
 		if (e.ts > d.last_ts) d.last_ts = e.ts;
-		if (d.ipv4 == '' && is_ipv4_str(e.src)) d.ipv4 = e.src;
-		if (d.ip == '' && e.src) d.ip = e.src;
+		if (d.ipv4 == '' && ed.ipv4 != '') d.ipv4 = ed.ipv4;
+		if (d.ip == '' && ed.ip != '') d.ip = ed.ip;
 		if (e.app_name != '')
 			d.apps[e.app_name] = (d.apps[e.app_name] || 0) + 1;
 		if (e.host != '')
@@ -3246,6 +3322,381 @@ export function build_audit_device_profiles(events, hostpol_items, ip_to_mac, kn
 };
 
 /**
+ * Aggregate a (possibly filtered) set of audit events by LAN device for the
+ * device-grouped audit log overview with 1-click drill-down.
+ */
+export function build_audit_log_device_groups(events, ip_to_mac, known_names, hostpol_items) {
+	let by_dev = {};
+	let hp_by_mac = {};
+	for (let h in (hostpol_items || [])) {
+		if (h && h.mac)
+			hp_by_mac[lc(h.mac)] = h;
+	}
+
+	for (let e in (events || [])) {
+		let ed = resolve_audit_event_device(e, ip_to_mac);
+		if (!ed)
+			continue;
+		let key = ed.key;
+		if (!exists(by_dev, key)) {
+			by_dev[key] = {
+				key,
+				mac: ed.mac,
+				ip: ed.ip,
+				ipv4: ed.ipv4,
+				events: 0,
+				bytes: 0,
+				last_ts: 0,
+				first_ts: 0,
+				apps: {},
+				hosts: {},
+				sources: {},
+				latest: null
+			};
+		}
+		let d = by_dev[key];
+		let ts = +(e.ts || 0);
+		d.events++;
+		d.bytes += +(e.bytes || 0);
+		if (ts > 0) {
+			if (d.last_ts == 0 || ts > d.last_ts) {
+				d.last_ts = ts;
+				d.latest = {
+					ts,
+					app_name: e.app_name || '',
+					host: e.host || '',
+					source: e.source || '',
+					audit_grp: +(e.audit_grp || 0),
+					dst: e.dst || '',
+					dport: +(e.dport || 0),
+					proto: +(e.proto || 6),
+					cos: e.cos != null ? +e.cos : -1
+				};
+			}
+			if (d.first_ts == 0 || ts < d.first_ts)
+				d.first_ts = ts;
+		}
+		if (d.ipv4 == '' && ed.ipv4 != '') d.ipv4 = ed.ipv4;
+		if (d.ip == '' && ed.ip != '') d.ip = ed.ip;
+		if (e.app_name != '')
+			d.apps[e.app_name] = (d.apps[e.app_name] || 0) + 1;
+		if (e.host != '')
+			d.hosts[e.host] = (d.hosts[e.host] || 0) + 1;
+		let sk = e.source || 'other';
+		d.sources[sk] = (d.sources[sk] || 0) + 1;
+	}
+
+	let top_n = (m, n) => {
+		let arr = [];
+		for (let k in keys(m))
+			push(arr, { name: k, count: m[k] });
+		sort(arr, (a, b) => b.count != a.count ? (b.count - a.count) : (a.name < b.name ? -1 : 1));
+		return length(arr) > n ? slice(arr, 0, n) : arr;
+	};
+
+	let list = [];
+	for (let k in keys(by_dev)) {
+		let d = by_dev[k];
+		let hp = d.mac != '' ? hp_by_mac[d.mac] : null;
+		let ident = resolve_device_identity(d.mac, d.ipv4 || d.ip, d.hosts, known_names);
+		push(list, {
+			key: d.key,
+			mac: d.mac,
+			ip: ident.ip || d.ip,
+			ipv4: ident.ipv4,
+			display_name: ident.name,
+			name_label: ident.label,
+			name_suffix: ident.suffix,
+			name_source: ident.source,
+			events: d.events,
+			bytes: d.bytes,
+			last_ts: d.last_ts,
+			first_ts: d.first_ts,
+			unique_domains: length(keys(d.hosts)),
+			unique_apps: length(keys(d.apps)),
+			sources: d.sources,
+			top_apps: top_n(d.apps, 5),
+			top_hosts: top_n(d.hosts, 5),
+			latest: d.latest,
+			hw_monitored: hp != null,
+			hw_ul_bytes: hp ? (hp.rx_bytes || 0) : 0,
+			hw_dl_bytes: hp ? (hp.tx_bytes || 0) : 0
+		});
+	}
+	sort(list, (a, b) => {
+		if (b.last_ts != a.last_ts) return b.last_ts - a.last_ts;
+		return b.events - a.events;
+	});
+	return length(list) > 64 ? slice(list, 0, 64) : list;
+};
+
+/**
+ * Deduplicate a single device's filtered audit events by domain/app/engine target
+ * for clean drill-down inspection without repetitive raw rows.
+ */
+export function build_audit_log_target_groups(events) {
+	let by_t = {};
+	for (let e in (events || [])) {
+		let host = trim('' + (e.host ?? ''));
+		let app = trim('' + (e.app_name ?? ''));
+		let src = trim('' + (e.source ?? '')) || 'other';
+		let grp = +(e.audit_grp || 0);
+		let key = host != ''
+			? ('h:' + lc(host))
+			: (app != '' ? ('a:' + lc(app)) : (`s:${src}:${grp}`));
+		if (!exists(by_t, key)) {
+			by_t[key] = {
+				key,
+				host,
+				app_name: app,
+				audit_grp: grp,
+				source: src,
+				cos: e.cos != null ? +e.cos : -1,
+				proto: +(e.proto || 6),
+				count: 0,
+				bytes: 0,
+				last_ts: 0,
+				first_ts: 0,
+				sample_dst: e.dst || '',
+				sample_dport: +(e.dport || 0),
+				dsts: {}
+			};
+		}
+		let t = by_t[key];
+		let ts = +(e.ts || 0);
+		t.count++;
+		t.bytes += +(e.bytes || 0);
+		if (ts > 0) {
+			if (t.last_ts == 0 || ts > t.last_ts) {
+				t.last_ts = ts;
+				t.sample_dst = e.dst || t.sample_dst;
+				t.sample_dport = +(e.dport || t.sample_dport);
+				t.cos = e.cos != null ? +e.cos : t.cos;
+			}
+			if (t.first_ts == 0 || ts < t.first_ts)
+				t.first_ts = ts;
+		}
+		if (t.app_name == '' && app != '') t.app_name = app;
+		if (t.audit_grp == 0 && grp > 0) t.audit_grp = grp;
+		if (e.dst)
+			t.dsts[`${e.dst}:${e.dport || 0}`] = true;
+	}
+
+	let list = [];
+	for (let k in keys(by_t)) {
+		let t = by_t[k];
+		push(list, {
+			key: t.key,
+			host: t.host,
+			app_name: t.app_name,
+			audit_grp: t.audit_grp,
+			source: t.source,
+			cos: t.cos,
+			proto: t.proto,
+			count: t.count,
+			bytes: t.bytes,
+			last_ts: t.last_ts,
+			first_ts: t.first_ts,
+			sample_dst: t.sample_dst,
+			sample_dport: t.sample_dport,
+			unique_endpoints: length(keys(t.dsts))
+		});
+	}
+	sort(list, (a, b) => {
+		if (b.count != a.count) return b.count - a.count;
+		return b.last_ts - a.last_ts;
+	});
+	return length(list) > 200 ? slice(list, 0, 200) : list;
+};
+
+/**
+ * Build a 24-bucket stacked activity timeline + Top-6 app/domain swimlane track
+ * for a single drilled-down LAN device across all matching audit events.
+ */
+export function build_audit_device_timeline(events, now_ts) {
+	let list = events || [];
+	let total = length(list);
+	if (total == 0) {
+		return {
+			total: 0,
+			min_ts: 0,
+			max_ts: 0,
+			bucket_sec: 60,
+			buckets: [],
+			lanes: []
+		};
+	}
+
+	let min_ts = 0, max_ts = 0;
+	for (let e in list) {
+		let ts = +(e.ts || 0);
+		if (ts <= 0) continue;
+		if (min_ts == 0 || ts < min_ts) min_ts = ts;
+		if (ts > max_ts) max_ts = ts;
+	}
+	if (max_ts == 0) {
+		max_ts = (now_ts && now_ts > 0) ? +now_ts : time();
+		min_ts = max_ts;
+	}
+
+	let n_buckets = 24;
+	let span = max_ts - min_ts;
+	if (span < 60) {
+		span = 60;
+		min_ts = max_ts - span;
+	}
+	let step = span / n_buckets;
+	if (step < 1) step = 1;
+
+	let buckets = [];
+	let bucket_labels = [];
+	for (let i = 0; i < n_buckets; i++) {
+		let s_ts = int(min_ts + i * step);
+		let e_ts = (i == n_buckets - 1) ? (max_ts + 1) : int(min_ts + (i + 1) * step);
+		push(buckets, {
+			start_ts: s_ts,
+			end_ts: e_ts,
+			total: 0,
+			matched: 0,
+			quic: 0,
+			http: 0,
+			sni_dns: 0,
+			bt_bulk: 0,
+			bytes: 0,
+			top_label: '',
+			top_count: 0
+		});
+		push(bucket_labels, {});
+	}
+
+	/* Track per-target total & sparse bucket hits to pick Top-6 swimlanes */
+	let lane_map = {};
+	for (let e in list) {
+		let ts = +(e.ts || 0);
+		if (ts <= 0) continue;
+		let bi = int((ts - min_ts) / step);
+		if (bi < 0) bi = 0;
+		if (bi >= n_buckets) bi = n_buckets - 1;
+
+		let b = buckets[bi];
+		let src = e.source || 'other';
+		b.total++;
+		b.bytes += +(e.bytes || 0);
+		if (src == 'tls_sni' || src == 'oaf_bytes')
+			b.matched++;
+		else if (src == 'quic_sni')
+			b.quic++;
+		else if (src == 'http_host')
+			b.http++;
+		else if (src == 'audit_sni' || src == 'audit_dns')
+			b.sni_dns++;
+		else
+			b.bt_bulk++;
+
+		let app = trim('' + (e.app_name ?? ''));
+		let host = trim('' + (e.host ?? ''));
+		let lbl = app != '' ? app : (host != '' ? host : src);
+		let is_app = app != '';
+		let is_host = !is_app && host != '';
+		let lkey = (is_app ? 'a:' : (is_host ? 'h:' : 's:')) + lc(lbl);
+
+		let bl = bucket_labels[bi];
+		bl[lbl] = (bl[lbl] || 0) + 1;
+
+		if (!exists(lane_map, lkey)) {
+			lane_map[lkey] = {
+				key: lkey,
+				label: lbl,
+				is_app,
+				is_host,
+				source: src,
+				total: 0,
+				bins: {},
+				ts_list: []
+			};
+		}
+		let lm = lane_map[lkey];
+		lm.total++;
+		let bsk = '' + bi;
+		lm.bins[bsk] = (lm.bins[bsk] || 0) + 1;
+		push(lm.ts_list, ts);
+	}
+
+	for (let i = 0; i < n_buckets; i++) {
+		let bl = bucket_labels[i];
+		let best_l = '', best_c = 0;
+		for (let k in keys(bl)) {
+			if (bl[k] > best_c) {
+				best_c = bl[k];
+				best_l = k;
+			}
+		}
+		buckets[i].top_label = best_l;
+		buckets[i].top_count = best_c;
+	}
+
+	let lane_arr = [];
+	for (let k in keys(lane_map))
+		push(lane_arr, lane_map[k]);
+	sort(lane_arr, (a, b) => b.total != a.total ? (b.total - a.total) : (a.label < b.label ? -1 : 1));
+	if (length(lane_arr) > 12)
+		lane_arr = slice(lane_arr, 0, 12);
+
+	/* Adaptive session merge gap for clean horizontal Gantt spans (45s..300s) */
+	let merge_gap = int(span / 28);
+	if (merge_gap < 45) merge_gap = 45;
+	if (merge_gap > 300) merge_gap = 300;
+
+	let lanes = [];
+	for (let lm in lane_arr) {
+		let pts = [];
+		for (let i = 0; i < n_buckets; i++) {
+			let c = lm.bins['' + i] || 0;
+			if (c > 0)
+				push(pts, { i, count: c });
+		}
+		let tsl = lm.ts_list;
+		sort(tsl, (a, b) => a - b);
+		let segs = [];
+		let cur = null;
+		for (let ts in tsl) {
+			if (!cur || (ts - cur.e) > merge_gap) {
+				cur = { s: ts, e: ts, count: 1 };
+				push(segs, cur);
+			} else {
+				cur.e = ts;
+				cur.count++;
+			}
+		}
+		let active_sec = 0;
+		for (let sg in segs)
+			active_sec += (sg.e > sg.s) ? (sg.e - sg.s) : 1;
+		push(lanes, {
+			label: lm.label,
+			is_app: lm.is_app,
+			is_host: lm.is_host,
+			source: lm.source,
+			total: lm.total,
+			active_sec,
+			first_ts: length(tsl) > 0 ? tsl[0] : 0,
+			last_ts: length(tsl) > 0 ? tsl[length(tsl) - 1] : 0,
+			segments: segs,
+			bins: pts
+		});
+	}
+
+	return {
+		total,
+		min_ts,
+		max_ts,
+		bucket_sec: int(step),
+		merge_gap,
+		buckets,
+		lanes
+	};
+};
+
+/**
  * Hardware-adaptive USB storage discovery:
  *   - has_usb_host: true if the board exposes USB host controllers (/sys/bus/usb/devices/usb*)
  *   - mounts: writable mounted external USB/block filesystems (never internal flash /overlay)
@@ -3307,41 +3758,44 @@ export function build_audit_visual_stats(events, ip_to_mac, now_ts, dev_name_map
 			if (ts > max_ts) max_ts = ts;
 		}
 
-		let mac = e.mac || (ip_to_mac && ip_to_mac[e.src]) || '';
-		let dkey = mac != '' ? mac : (e.src || 'unknown');
-		dev_totals[dkey] = (dev_totals[dkey] || 0) + 1;
-		if (!exists(dev_meta, dkey))
-			dev_meta[dkey] = { key: dkey, mac, ip: e.src || '' };
-		else if ((dev_meta[dkey].ip == '' || !is_ipv4_str(dev_meta[dkey].ip)) && is_ipv4_str(e.src))
-			dev_meta[dkey].ip = e.src;
+		let ed = resolve_audit_event_device(e, ip_to_mac);
+		if (ed) {
+			let mac = ed.mac;
+			let dkey = ed.key;
+			dev_totals[dkey] = (dev_totals[dkey] || 0) + 1;
+			if (!exists(dev_meta, dkey))
+				dev_meta[dkey] = { key: dkey, mac, ip: ed.ipv4 || ed.ip };
+			else if ((dev_meta[dkey].ip == '' || !is_ipv4_str(dev_meta[dkey].ip)) && ed.ipv4 != '')
+				dev_meta[dkey].ip = ed.ipv4;
 
-		/* Target node: matched app_name if known, otherwise POL2 group bucket */
-		let t_id = e.app_name != '' ? ('app:' + e.app_name) : ('grp:' + (e.audit_grp || 31));
-		let t_name = e.app_name != '' ? e.app_name : ('#' + (e.audit_grp || 31));
-		tgt_totals[t_id] = (tgt_totals[t_id] || 0) + 1;
-		if (!exists(tgt_meta, t_id))
-			tgt_meta[t_id] = { id: t_id, name: t_name, is_app: e.app_name != '', grp: +(e.audit_grp || 0) };
+			/* Target node: matched app_name if known, otherwise POL2 group bucket */
+			let t_id = e.app_name != '' ? ('app:' + e.app_name) : ('grp:' + (e.audit_grp || 31));
+			let t_name = e.app_name != '' ? e.app_name : ('#' + (e.audit_grp || 31));
+			tgt_totals[t_id] = (tgt_totals[t_id] || 0) + 1;
+			if (!exists(tgt_meta, t_id))
+				tgt_meta[t_id] = { id: t_id, name: t_name, is_app: e.app_name != '', grp: +(e.audit_grp || 0) };
 
-		let pkey = dkey + '\t' + t_id;
-		pair_counts[pkey] = (pair_counts[pkey] || 0) + 1;
+			let pkey = dkey + '\t' + t_id;
+			pair_counts[pkey] = (pair_counts[pkey] || 0) + 1;
 
-		if (e.host != '') {
-			if (!exists(dom_map, e.host)) {
-				dom_map[e.host] = {
-					host: e.host,
-					count: 0,
-					grp: +(e.audit_grp || 0),
-					app_name: e.app_name || '',
-					source: e.source || '',
-					last_ts: ts,
-					devs: {}
-				};
+			if (e.host != '') {
+				if (!exists(dom_map, e.host)) {
+					dom_map[e.host] = {
+						host: e.host,
+						count: 0,
+						grp: +(e.audit_grp || 0),
+						app_name: e.app_name || '',
+						source: e.source || '',
+						last_ts: ts,
+						devs: {}
+					};
+				}
+				let dm = dom_map[e.host];
+				dm.count++;
+				dm.devs[dkey] = true;
+				if (ts > dm.last_ts) dm.last_ts = ts;
+				if (dm.app_name == '' && e.app_name != '') dm.app_name = e.app_name;
 			}
-			let dm = dom_map[e.host];
-			dm.count++;
-			dm.devs[dkey] = true;
-			if (ts > dm.last_ts) dm.last_ts = ts;
-			if (dm.app_name == '' && e.app_name != '') dm.app_name = e.app_name;
 		}
 	}
 

@@ -3821,3 +3821,240 @@ msgstr "按 MAC 地址配置硬件 ASIC 上传/下载限速，或配置静默全
 
 msgid "Invalid unicast MAC address"
 msgstr "无效的单播 MAC 地址"
+
+msgid "TLS"
+msgstr "TLS"
+
+msgid "QUIC"
+msgstr "QUIC"
+
+msgid "HTTP"
+msgstr "HTTP"
+
+msgid "SNI"
+msgstr "SNI"
+
+msgid "DNS"
+msgstr "DNS"
+
+msgid "BT"
+msgstr "BT"
+
+msgid "Bulk"
+msgstr "大流量"
+
+msgid "Port"
+msgstr "端口"
+
+msgid "%d domains"
+msgstr "%d 个域名"
+
+msgid "No LAN devices match the active filters."
+msgstr "当前筛选条件下没有匹配的局域网设备。"
+
+msgid "Matching LAN Devices (Click to Drill Down)"
+msgstr "匹配的局域网设备（点击下钻明细）"
+
+msgid "Recent Activity by LAN Device"
+msgstr "近期活跃设备汇总"
+
+msgid "%d devices · %d events"
+msgstr "%d 台设备 · %d 条事件"
+
+msgid "Top Apps & Domains"
+msgstr "热门应用与域名"
+
+msgid "Latest Access"
+msgstr "最近一次访问"
+
+msgid "Selected Device Recent Events (Linked Preview)"
+msgstr "所选设备近期明细（联动预览）"
+
+msgid "Open Device Drill-Down (%d) ▸"
+msgstr "进入该设备完整明细 (%d) ▸"
+
+msgid "By Device"
+msgstr "按设备聚合"
+
+msgid "Flat Stream"
+msgstr "全部时间流水"
+
+msgid "Most Recent"
+msgstr "按最近活跃"
+
+msgid "Most Events"
+msgstr "按事件数"
+
+msgid "Drill down into %s on this device"
+msgstr "下钻查看该设备的 %s 明细"
+
+msgid "events"
+msgstr "条事件"
+
+msgid "Last: %s"
+msgstr "最近：%s"
+
+msgid "By Domain"
+msgstr "按域名汇总"
+
+msgid "Network Behavior Audit Log (Aggregated by LAN Device)"
+msgstr "网络行为审计日志（按局域网设备聚合）"
+
+msgid "%d devices · %d matched / %d in ring"
+msgstr "%d 台设备 · 命中 %d / 缓冲 %d 条"
+
+msgid "Grouped by LAN device to eliminate repetitive raw streams. Click any device row (or an app/domain chip) to drill down into that device's detailed timeline or deduplicated domain summary."
+msgstr "默认按局域网设备聚合展示，避免大量重复明细刷屏。点击任意设备行（或应用/域名标签）即可下钻查看该设备的逐条时间线或按域名/应用去重汇总。"
+
+msgid "Matching Events / Engines"
+msgstr "命中事件 / 引擎分布"
+
+msgid "Accessed Apps & Top Domains"
+msgstr "访问过的应用与热门域名"
+
+msgid "Drill-Down"
+msgstr "下钻查看"
+
+msgid "Aggregated across %d matching events (%d-entry RAM buffer). Click a device row to inspect full per-event details."
+msgstr "已从 %d 条命中事件（%d 条内存环形缓冲）按设备聚合；点击任意设备行即可下钻查看逐条明细。"
+
+msgid "← All Devices"
+msgstr "← 返回设备列表"
+
+msgid "%d unique domains"
+msgstr "%d 个独立域名"
+
+msgid "Timeline (%d)"
+msgstr "时间明细 (%d)"
+
+msgid "By Domain / App (%d)"
+msgstr "按域名/应用汇总 (%d)"
+
+msgid "+ %d more endpoints"
+msgstr "及另外 %d 个远端节点"
+
+msgid "Timestamps ▸"
+msgstr "查看时间点 ▸"
+
+msgid "No matching events for this device."
+msgstr "该设备在当前筛选条件下无匹配记录。"
+
+msgid "Device Behavior Audit Detail (Deduplicated by Domain / App)"
+msgstr "单设备行为审计明细（按域名 / 应用去重汇总）"
+
+msgid "%d unique targets · %d events"
+msgstr "%d 个目标 · 共 %d 条事件"
+
+msgid "Domain / App / POL2 Group"
+msgstr "域名 / 应用 / POL2 分组"
+
+msgid "Hits / Sampled Traffic"
+msgstr "命中次数 / 采样流量"
+
+msgid "Active Window"
+msgstr "活跃时段"
+
+msgid "Detail"
+msgstr "明细"
+
+msgid "Drill down into this device"
+msgstr "下钻查看该设备明细"
+
+msgid "Device Behavior Audit Detail (Timeline)"
+msgstr "单设备行为审计明细（时间线）"
+
+msgid "Network Behavior Audit Log (Flat Chronological Stream)"
+msgstr "网络行为审计日志（全部时间流水）"
+
+msgid "No timeline data available for this device under the active filters."
+msgstr "当前筛选条件下该设备暂无时间线数据。"
+
+msgid "TLS App"
+msgstr "TLS 应用"
+
+msgid "SNI / DNS"
+msgstr "SNI / DNS"
+
+msgid "BT / Bulk"
+msgstr "BT / 大流量"
+
+msgid "Total: %d events"
+msgstr "合计：%d 条事件"
+
+msgid "Top: %s (%d)"
+msgstr "最活跃：%s (%d)"
+
+msgid "Click bar to zoom into this time slice"
+msgstr "点击柱条可放大查看该时间切片"
+
+msgid "%d hits total · click to filter"
+msgstr "共 %d 次访问 · 点击筛选"
+
+msgid "%d hits in this slice · click to filter"
+msgstr "该时段命中 %d 次 · 点击筛选"
+
+msgid "Reset Time Slice"
+msgstr "还原时段缩放"
+
+msgid "Activity Timeline & Top %d App/Domain Swimlanes"
+msgstr "活跃度时间线与 Top %d 应用 / 域名泳道图"
+
+msgid "Activity Timeline (Click any bar to zoom)"
+msgstr "活跃度时间线（点击柱条可缩放时段）"
+
+msgid "Collapse"
+msgstr "收起"
+
+msgid "×%d burst · expand"
+msgstr "×%d 连续突发 · 展开"
+
+msgid "Filter by domain %s"
+msgstr "按域名 %s 筛选"
+
+msgid "(and %d more)"
+msgstr "（另含 %d 条同类）"
+
+msgid "Timeline Chart"
+msgstr "时间线图"
+
+msgid "List (%d)"
+msgstr "明细列表 (%d)"
+
+msgid "Device Behavior Audit Detail (Timeline Chart)"
+msgstr "单设备行为审计明细（时间线图）"
+
+msgid "Activity Pulse"
+msgstr "活跃脉冲"
+
+msgid "hits"
+msgstr "次"
+
+msgid "App / Domain"
+msgstr "应用 / 域名"
+
+msgid "Hits / Span"
+msgstr "次数 / 时长"
+
+msgid "Hits: %d · Duration: %s"
+msgstr "命中：%d 次 · 持续：%s"
+
+msgid "Click Gantt bar to inspect logs in this window"
+msgstr "点击甘特条直接查看该时段的明细记录"
+
+msgid "%d hits total · active %s"
+msgstr "共 %d 次访问 · 累计活跃 %s"
+
+msgid "Click to open filtered logs for this target"
+msgstr "点击查看该目标的全部明细日志"
+
+msgid "Application Activity Gantt Chart (Top %d)"
+msgstr "应用 / 域名活跃甘特图（Top %d）"
+
+msgid "Each horizontal bar represents a continuous activity session. Click any Gantt bar to jump to its detailed logs, or click a pulse column to zoom into a time slice."
+msgstr "每条横杠代表该应用/域名的一段连续活跃时段；点击任意甘特条可直达对应时段的明细列表，点击顶部脉冲柱可缩放时段。"
+
+msgid "Gantt Chart"
+msgstr "甘特图"
+
+msgid "Device Behavior Audit Detail (Gantt Chart)"
+msgstr "单设备行为审计明细（甘特图）"

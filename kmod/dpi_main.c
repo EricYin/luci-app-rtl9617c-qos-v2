@@ -21,6 +21,8 @@
 #include <linux/soc/realtek/rtl9617c-fe-audit.h>
 #include <net/ip.h>
 #include <net/ipv6.h>
+#include <net/dst.h>
+#include <net/neighbour.h>
 #include <net/net_namespace.h>
 #include <net/netfilter/nf_conntrack.h>
 #include <net/netfilter/nf_conntrack_core.h>
@@ -1334,6 +1336,39 @@ static bool dpi_extract_l4_payload(struct sk_buff *skb, u8 *proto_out,
 	return true;
 }
 
+static bool dpi_is_wan_ifname(const char *name)
+{
+	return strncmp(name, "pon", 3) == 0 ||
+	       strncmp(name, "pppoe", 5) == 0 ||
+	       strncmp(name, "wan", 3) == 0 ||
+	       strncmp(name, "mwan", 4) == 0;
+}
+
+/*
+ * Determine whether a forwarded packet crosses LAN <-> WAN:
+ *   1 = LAN -> WAN
+ *   0 = WAN -> LAN
+ *  -1 = LAN <-> LAN or indeterminate
+ */
+static int dpi_pkt_dir_is_lan_in(const struct nf_hook_state *state)
+{
+	bool in_br, out_br, in_wan, out_wan;
+
+	if (!state || !state->in || !state->out)
+		return -1;
+
+	in_br = netif_is_bridge_master(state->in);
+	out_br = netif_is_bridge_master(state->out);
+	if (in_br != out_br)
+		return in_br ? 1 : 0;
+
+	in_wan = dpi_is_wan_ifname(state->in->name);
+	out_wan = dpi_is_wan_ifname(state->out->name);
+	if (in_wan == out_wan)
+		return -1;
+	return in_wan ? 0 : 1;
+}
+
 static bool dpi_extract_lan_mac(const struct sk_buff *skb,
 				const struct net_device *indev,
 				u8 mac_out[ETH_ALEN])
@@ -1343,16 +1378,43 @@ static bool dpi_extract_lan_mac(const struct sk_buff *skb,
 	if (!skb || !indev || !skb_mac_header_was_set(skb))
 		return false;
 	/* Only trust source MAC when packet entered from a LAN/bridge interface. */
-	if (strncmp(indev->name, "pon", 3) == 0 ||
-	    strncmp(indev->name, "pppoe", 5) == 0 ||
-	    strncmp(indev->name, "wan", 3) == 0 ||
-	    strncmp(indev->name, "mwan", 4) == 0)
+	if (dpi_is_wan_ifname(indev->name))
 		return false;
 	eh = eth_hdr(skb);
 	if (!eh || !is_valid_ether_addr(eh->h_source))
 		return false;
 	ether_addr_copy(mac_out, eh->h_source);
 	return true;
+}
+
+/*
+ * Resolve the LAN destination client's MAC address on WAN -> LAN forwarded
+ * packets via the routed dst ARP/NDP neighbour cache (lock-free seqlock read).
+ */
+static bool dpi_extract_dst_lan_mac(struct sk_buff *skb,
+				    const struct net_device *outdev,
+				    u8 mac_out[ETH_ALEN])
+{
+	const struct dst_entry *dst;
+	struct neighbour *n;
+	bool ok = false;
+
+	if (!skb || !outdev || dpi_is_wan_ifname(outdev->name) ||
+	    outdev->addr_len != ETH_ALEN)
+		return false;
+	dst = skb_dst(skb);
+	if (!dst || !dst->ops || !dst->ops->neigh_lookup)
+		return false;
+	n = dst_neigh_lookup_skb(dst, skb);
+	if (!n)
+		return false;
+	if ((READ_ONCE(n->nud_state) & NUD_VALID) && n->dev &&
+	    n->dev->addr_len == ETH_ALEN) {
+		neigh_ha_snapshot(mac_out, n, n->dev);
+		ok = is_valid_ether_addr(mac_out);
+	}
+	neigh_release(n);
+	return ok;
 }
 
 static u64 dpi_ct_total_bytes(struct nf_conn *ct, u64 fallback)
@@ -1400,14 +1462,6 @@ static bool dpi_ct_is_bulk_shaped(struct nf_conn *ct, u64 fallback_bytes,
 		return tp > 0 && tb >= tp * (u64)min_avg;
 	}
 	return fallback_pkts > 0 && fallback_bytes >= (u64)fallback_pkts * (u64)min_avg;
-}
-
-static bool dpi_is_wan_ifname(const char *name)
-{
-	return strncmp(name, "pon", 3) == 0 ||
-	       strncmp(name, "pppoe", 5) == 0 ||
-	       strncmp(name, "wan", 3) == 0 ||
-	       strncmp(name, "mwan", 4) == 0;
 }
 
 /*
@@ -1769,6 +1823,10 @@ static unsigned int dpi_dns_local_in_hook(void *priv, struct sk_buff *skb,
 
 	if (!READ_ONCE(dpi_cfg.audit_enabled) || !READ_ONCE(dpi_cfg.audit_dns))
 		return NF_ACCEPT;
+	/* Ignore WAN DNS probes and loopback router-local queries. */
+	if (!state || !state->in || dpi_is_wan_ifname(state->in->name) ||
+	    (state->in->flags & IFF_LOOPBACK))
+		return NF_ACCEPT;
 
 	local_bh_disable();
 	scratch = this_cpu_ptr(dpi_scratch_buf);
@@ -1828,6 +1886,9 @@ static unsigned int dpi_forward_hook(void *priv, struct sk_buff *skb,
 	struct dpi_p2p_ep_key udp_ep;
 	u32 udp_peer_hash = 0;
 	bool has_nat = false;
+	bool has_rt_key = false;
+	bool orig_is_wan_in = false;
+	int lan_in = -1;
 	bool has_udp_probe = false;
 	bool has_udp_ep = false;
 	bool want_bt = false;
@@ -1965,7 +2026,11 @@ static unsigned int dpi_forward_hook(void *priv, struct sk_buff *skb,
 	    (ot->src.l3num == NFPROTO_IPV4 || ot->src.l3num == NFPROTO_IPV6)) {
 		bool mac_drop = false;
 		u8 m_mac[ETH_ALEN];
+		int mac_lan_in = dpi_pkt_dir_is_lan_in(state);
 		bool has_m_mac = dpi_extract_lan_mac(skb, state->in, m_mac);
+
+		if (!has_m_mac && mac_lan_in == 0)
+			has_m_mac = dpi_extract_dst_lan_mac(skb, state->out, m_mac);
 
 		if (dpi_tuple_from_ct(ot, &key)) {
 			khash = dpi_tuple_hash(&key);
@@ -2105,8 +2170,12 @@ static unsigned int dpi_forward_hook(void *priv, struct sk_buff *skb,
 	if (!dpi_tuple_from_ct(ot, &key))
 		return NF_ACCEPT;
 	rt = &ct->tuplehash[IP_CT_DIR_REPLY].tuple;
-	if (dpi_tuple_from_ct(rt, &alt_key) && !dpi_tuple_is_reverse(&key, &alt_key))
+	has_rt_key = dpi_tuple_from_ct(rt, &alt_key);
+	if (has_rt_key && !dpi_tuple_is_reverse(&key, &alt_key))
 		has_nat = true;
+	lan_in = dpi_pkt_dir_is_lan_in(state);
+	orig_is_wan_in = (lan_in >= 0) &&
+		((CTINFO2DIR(ctinfo) == IP_CT_DIR_ORIGINAL) ? (lan_in == 0) : (lan_in == 1));
 
 	memset(&res, 0, sizeof(res));
 	memset(&udp_probe, 0, sizeof(udp_probe));
@@ -2241,8 +2310,13 @@ static unsigned int dpi_forward_hook(void *priv, struct sk_buff *skb,
 
 				if (dpi_extract_dns_qname(scratch, pay_len, qname, sizeof(qname)) > 0 &&
 				    dpi_dns_should_emit(&key, qname)) {
+					const struct dpi_tuple_key *dns_emit_key =
+						(orig_is_wan_in && has_rt_key) ? &alt_key : &key;
+
 					pkt_has_mac = dpi_extract_lan_mac(skb, state->in, pkt_mac);
-					dpi_audit_emit(&key, pkt_mac, pkt_has_mac, 7,
+					if (!pkt_has_mac && lan_in == 0)
+						pkt_has_mac = dpi_extract_dst_lan_mac(skb, state->out, pkt_mac);
+					dpi_audit_emit(dns_emit_key, pkt_mac, pkt_has_mac, 7,
 						       DPI_SRC_AUDIT_DNS, 0, 0, qname, skb->len);
 				}
 			}
@@ -2265,6 +2339,8 @@ static unsigned int dpi_forward_hook(void *priv, struct sk_buff *skb,
 
 	if (!pkt_has_mac)
 		pkt_has_mac = dpi_extract_lan_mac(skb, state->in, pkt_mac);
+	if (!pkt_has_mac && lan_in == 0)
+		pkt_has_mac = dpi_extract_dst_lan_mac(skb, state->out, pkt_mac);
 	emit_host[0] = '\0';
 
 	/* Update flow cache + compute PPS + decide classification/audit/offload release */
@@ -2794,9 +2870,19 @@ static unsigned int dpi_forward_hook(void *priv, struct sk_buff *skb,
 			atomic64_inc(&dpi_st.quic_hits);
 	}
 
-	if (emit_audit)
-		dpi_audit_emit(&key, emit_mac, emit_has_mac, out_cos, out_src,
+	if (emit_audit) {
+		/*
+		 * For WAN->LAN inbound flows (FullCone NAT, UPnP, DNAT, inbound IPv6),
+		 * conntrack ORIGINAL has src=remote_WAN_peer, dst=WAN/LAN; REPLY has
+		 * src=real_LAN_client, dst=remote_WAN_peer. Always orient audit events
+		 * as (LAN client -> remote peer) so per-device profiles stay clean.
+		 */
+		const struct dpi_tuple_key *emit_key =
+			(orig_is_wan_in && has_rt_key) ? &alt_key : &key;
+
+		dpi_audit_emit(emit_key, emit_mac, emit_has_mac, out_cos, out_src,
 			       out_grp, out_app, emit_host, total_bytes);
+	}
 
 	if (out_blocked) {
 		dpi_record_block(out_app, out_grp, skb->len, !blocked_recheck);
@@ -2965,4 +3051,4 @@ module_exit(rtl9617c_dpi_exit);
 MODULE_LICENSE("GPL");
 MODULE_AUTHOR("crysister");
 MODULE_DESCRIPTION("RTL9617C first-packet L7 DPI, QUIC SNI, OAF signature & POL2 hardware audit engine");
-MODULE_VERSION("2.6.0");
+MODULE_VERSION("2.6.1");

@@ -217,6 +217,12 @@ return view.extend({
 	},
 
 	render: function(loaded) {
+		/* Ensure latest common.css cache-buster even if browser held an older common.js */
+		var wantHref = L.resource('rtl9617c-qos-v2/common.css') + '?v=20261218d';
+		var cssLink = document.head && document.head.querySelector('link[href*="rtl9617c-qos-v2/common.css"]');
+		if (cssLink && cssLink.getAttribute('href') !== wantHref)
+			cssLink.setAttribute('href', wantHref);
+
 		var initStatus = loaded[0] || {};
 		var hints = qos.normalizeHints(loaded[1]);
 
@@ -229,9 +235,15 @@ return view.extend({
 			totalDlBps: 0,
 			history: [],
 			events: (initStatus && initStatus.recent_events) || [],
+			eventsDevices: (initStatus && (initStatus.log_device_groups || initStatus.devices)) || [],
+			eventsTargets: [],
+			eventsTimeline: null,
 			eventsTotal: (initStatus && initStatus.ring_summary && initStatus.ring_summary.total_in_ring) || 0,
 			eventsRingCount: (initStatus && initStatus.ring_summary && initStatus.ring_summary.total_in_ring) || 0,
 			eventsLoading: false,
+			logViewMode: 'by_device',
+			logSort: 'recent',
+			drillViewMode: 'timeline',
 			filterQ: '',
 			filterDev: '',
 			filterGrp: 0,
@@ -460,6 +472,12 @@ return view.extend({
 					state.events = res.items || [];
 					state.eventsTotal = Number(res.total || 0);
 					state.eventsRingCount = Number(res.ring_count || 0);
+					if (Array.isArray(res.device_groups))
+						state.eventsDevices = res.device_groups;
+					if (Array.isArray(res.target_groups))
+						state.eventsTargets = res.target_groups;
+					if (res.device_timeline !== undefined)
+						state.eventsTimeline = res.device_timeline;
 				}
 				if (state.tab === 'logs' || state.tab === 'visual')
 					renderTabBody();
@@ -481,7 +499,11 @@ return view.extend({
 				state.filterTsTo = 0;
 			}
 			if (patch.q !== undefined) state.filterQ = String(patch.q);
-			if (patch.device !== undefined) state.filterDev = String(patch.device);
+			if (patch.device !== undefined) {
+				state.filterDev = String(patch.device);
+				if (patch.drillMode)
+					state.drillViewMode = patch.drillMode;
+			}
 			if (patch.grp !== undefined) state.filterGrp = Number(patch.grp || 0);
 			if (patch.source !== undefined) state.filterSrc = String(patch.source);
 			if (patch.window_sec !== undefined) {
@@ -1495,34 +1517,389 @@ return view.extend({
 			);
 		}
 
-		/* --- Inline Linked Live Preview Table inside Visual Studio --- */
+		function engineColor(src) {
+			if (src === 'tls_sni' || src === 'oaf_bytes') return '#5e72e4';
+			if (src === 'quic_sni') return '#11cdef';
+			if (src === 'http_host') return '#2dce89';
+			if (src === 'audit_sni' || src === 'audit_dns') return '#8965e0';
+			return '#fb6340';
+		}
+
+		function formatDurationCompact(sec) {
+			var s = Math.max(0, Math.round(Number(sec || 0)));
+			if (s < 60) return s + 's';
+			var m = Math.floor(s / 60);
+			var rs = s % 60;
+			if (m < 60) return rs > 0 ? (m + 'm' + rs + 's') : (m + 'm');
+			var h = Math.floor(m / 60);
+			var rm = m % 60;
+			return rm > 0 ? (h + 'h' + rm + 'm') : (h + 'h');
+		}
+
+		function buildDeviceGanttChart(tl) {
+			var buckets = (tl && tl.buckets) || [];
+			var lanes = (tl && tl.lanes) || [];
+			var minTs = Number((tl && tl.min_ts) || 0);
+			var maxTs = Number((tl && tl.max_ts) || 0);
+			var span = Math.max(60, maxTs - minTs);
+
+			if (!buckets.length || !lanes.length) {
+				return E('div', { class: 'rq-gantt-box' }, [
+					E('p', { class: 'rq-note', style: 'margin:0' }, [_('No timeline data available for this device under the active filters.')])
+				]);
+			}
+
+			var series = [
+				{ k: 'matched', color: '#5e72e4', label: _('TLS App') },
+				{ k: 'quic', color: '#11cdef', label: _('QUIC') },
+				{ k: 'http', color: '#2dce89', label: _('HTTP') },
+				{ k: 'sni_dns', color: '#8965e0', label: _('SNI / DNS') },
+				{ k: 'bt_bulk', color: '#fb6340', label: _('BT / Bulk') }
+			];
+
+			var maxTot = 1;
+			buckets.forEach(function(b) {
+				if ((b.total || 0) > maxTot) maxTot = b.total;
+			});
+
+			/* 1. Compact 44px Activity Pulse strip (24 stacked CSS columns, click to zoom) */
+			var pulseCols = buckets.map(function(b) {
+				var tot = Number(b.total || 0);
+				var segs = [];
+				if (tot > 0) {
+					series.slice().reverse().forEach(function(s) {
+						var v = Number(b[s.k] || 0);
+						if (v <= 0) return;
+						var hPct = Math.max(4, (v / maxTot) * 100);
+						segs.push(E('div', {
+							class: 'rq-gantt-pseg',
+							style: 'height:' + hPct.toFixed(1) + '%;background:' + s.color
+						}));
+					});
+				}
+				var tipLines = function() {
+					var lns = [_('Total: %d events').format(tot)];
+					series.forEach(function(s) {
+						if (Number(b[s.k] || 0) > 0)
+							lns.push(s.label + ': ' + b[s.k]);
+					});
+					if (b.top_label)
+						lns.push(_('Top: %s (%d)').format(_(b.top_label), b.top_count || 0));
+					if (tot > 0)
+						lns.push(_('Click bar to zoom into this time slice'));
+					return lns;
+				};
+				return E('div', {
+					class: 'rq-gantt-pcol' + (tot > 0 ? ' is-hit' : ''),
+					mouseenter: function(ev) { showTip(ev, formatClock(b.start_ts) + ' – ' + formatShortTime(b.end_ts), tipLines()); },
+					mousemove: function(ev) { showTip(ev, formatClock(b.start_ts) + ' – ' + formatShortTime(b.end_ts), tipLines()); },
+					mouseleave: hideTip,
+					click: function() {
+						if (tot > 0) {
+							hideTip();
+							applyVisualFilter({ ts_from: b.start_ts, ts_to: b.end_ts }, false);
+						}
+					}
+				}, segs);
+			});
+
+			var pulseRow = E('div', { class: 'rq-gantt-row rq-gantt-pulse-row' }, [
+				E('div', { style: 'font-size:11.5px;font-weight:600;color:var(--rq-muted)' }, [_('Activity Pulse')]),
+				E('div', { class: 'rq-gantt-pulse' }, pulseCols),
+				E('div', { class: 'rq-gantt-stat' }, [E('strong', {}, [String(tl.total || 0)]), ' ', _('hits')])
+			]);
+
+			/* 2. Shared Time Axis Ruler (5 crisp native-font clock ticks) */
+			var tickNodes = [0, 0.25, 0.5, 0.75, 1].map(function(frac, idx) {
+				var ts = Math.round(minTs + span * frac);
+				var cls = 'rq-gantt-tick' + (idx === 0 ? ' is-first' : (idx === 4 ? ' is-last' : ''));
+				var stAttr = (idx > 0 && idx < 4) ? ('left:' + (frac * 100) + '%') : null;
+				return E('span', { class: cls, style: stAttr }, [formatClock(ts)]);
+			});
+
+			var rulerRow = E('div', { class: 'rq-gantt-row rq-gantt-ruler-row' }, [
+				E('div', { style: 'font-weight:600' }, [_('App / Domain')]),
+				E('div', { class: 'rq-gantt-ruler' }, tickNodes),
+				E('div', { style: 'text-align:right;font-weight:600' }, [_('Hits / Span')])
+			]);
+
+			/* 3. Horizontal Application Activity Gantt Tracks (native 31px rows, never scales up on wide monitors) */
+			var laneRows = lanes.map(function(lane, li) {
+				var laneColor = lane.is_app ? VIZ_COLORS[li % VIZ_COLORS.length] : engineColor(lane.source);
+				var dispLbl = lane.is_app ? _(lane.label) : (lane.is_host ? lane.label : auditSourceLabel(lane.label));
+				var segs = lane.segments || [];
+
+				var jumpLane = function(tsFrom, tsTo) {
+					hideTip();
+					var patch = { drillMode: 'timeline' };
+					if (lane.is_app || lane.is_host)
+						patch.q = lane.label;
+					else
+						patch.source = lane.source;
+					if (tsFrom && tsTo) {
+						patch.ts_from = tsFrom;
+						patch.ts_to = tsTo;
+					}
+					applyVisualFilter(patch, false);
+				};
+
+				var bars = segs.map(function(sg) {
+					var sTs = Number(sg.s || minTs);
+					var eTs = Number(sg.e || sTs);
+					var leftPct = Math.max(0, Math.min(99.2, ((sTs - minTs) / span) * 100));
+					var widthPct = Math.max(0.6, ((Math.max(eTs, sTs) - sTs) / span) * 100);
+					if (leftPct + widthPct > 100)
+						widthPct = Math.max(0.5, 100 - leftPct);
+					var durSec = Math.max(1, eTs - sTs);
+					var titleTxt = dispLbl + ' · ' + formatClock(sTs) + (eTs > sTs ? (' – ' + formatShortTime(eTs)) : '');
+					var lines = [
+						_('Hits: %d · Duration: %s').format(sg.count || 1, formatDurationCompact(durSec)),
+						_('Click Gantt bar to inspect logs in this window')
+					];
+					return E('div', {
+						class: 'rq-gantt-bar',
+						style: 'left:' + leftPct.toFixed(2) + '%;width:' + widthPct.toFixed(2) + '%;background:' + laneColor,
+						mouseenter: function(ev) { showTip(ev, titleTxt, lines); },
+						mousemove: function(ev) { showTip(ev, titleTxt, lines); },
+						mouseleave: hideTip,
+						click: function() { jumpLane(Math.max(1, sTs - 2), eTs + 2); }
+					});
+				});
+
+				return E('div', { class: 'rq-gantt-row rq-gantt-lane' }, [
+					E('div', {
+						class: 'rq-gantt-label',
+						title: dispLbl,
+						mouseenter: function(ev) {
+							showTip(ev, dispLbl, [
+								_('%d hits total · active %s').format(lane.total || 0, formatDurationCompact(lane.active_sec || 0)),
+								_('Click to open filtered logs for this target')
+							]);
+						},
+						mouseleave: hideTip,
+						click: function() { jumpLane(0, 0); }
+					}, [
+						E('span', { class: 'rq-gantt-dot', style: 'background:' + laneColor }),
+						E('span', {
+							class: 'rq-gantt-label-txt' + (lane.is_host ? ' rq-mono' : ''),
+							style: lane.is_app ? 'font-weight:600' : ''
+						}, [dispLbl])
+					]),
+					E('div', { class: 'rq-gantt-track' }, bars),
+					E('div', { class: 'rq-gantt-stat' }, [
+						E('strong', {}, [String(lane.total || 0)]),
+						' · ' + formatDurationCompact(lane.active_sec || 0)
+					])
+				]);
+			});
+
+			var legend = E('div', { class: 'rq-gantt-legend' }, series.map(function(s) {
+				return E('span', { class: 'rq-gantt-leg-item' }, [
+					E('span', { class: 'rq-gantt-dot', style: 'background:' + s.color }),
+					s.label
+				]);
+			}));
+
+			var zoomResetBtn = (state.filterTsFrom > 0 || state.filterTsTo > 0) ? E('button', {
+				type: 'button',
+				class: 'btn cbi-button rq-btn-sm',
+				click: function() { applyVisualFilter({ ts_from: 0, ts_to: 0 }, false); }
+			}, [_('Reset Time Slice')]) : null;
+
+			return E('div', { class: 'rq-gantt-box' }, [
+				E('div', { class: 'rq-gantt-head' }, [
+					E('div', { style: 'font-size:12.5px;font-weight:600;color:var(--rq-text)' }, [
+						_('Application Activity Gantt Chart (Top %d)').format(lanes.length)
+					]),
+					E('div', { style: 'display:flex;align-items:center;gap:10px;flex-wrap:wrap' }, [
+						legend,
+						zoomResetBtn
+					])
+				]),
+				E('div', { class: 'rq-gantt-scroll' }, [
+					E('div', { class: 'rq-gantt-grid' }, [pulseRow, rulerRow].concat(laneRows))
+				]),
+				E('div', { class: 'rq-gantt-foot' }, [
+					E('span', {}, [_('Each horizontal bar represents a continuous activity session. Click any Gantt bar to jump to its detailed logs, or click a pulse column to zoom into a time slice.')]),
+					E('span', { class: 'rq-mono' }, [
+						formatClock(minTs) + ' – ' + formatClock(maxTs) + ' (' + formatDurationCompact(span) + ')'
+					])
+				])
+			]);
+		}
+
+		function renderEngineSummaryPills(sources) {
+			if (!sources || typeof sources !== 'object')
+				return null;
+			var order = [
+				['tls_sni', _('TLS'), 'is-good'],
+				['quic_sni', _('QUIC'), 'is-good'],
+				['http_host', _('HTTP'), 'is-accent'],
+				['audit_sni', _('SNI'), ''],
+				['audit_dns', _('DNS'), ''],
+				['oaf_bytes', _('OAF'), 'is-accent'],
+				['bt_dpi', _('BT'), 'is-warn'],
+				['elephant', _('Bulk'), 'is-warn'],
+				['port_sig', _('Port'), '']
+			];
+			var pills = [];
+			order.forEach(function(item) {
+				var cnt = Number(sources[item[0]] || 0);
+				if (cnt > 0) {
+					pills.push(E('span', {
+						class: 'rq-drill-tag' + (item[2] ? (' ' + item[2]) : '')
+					}, [item[1] + ' ' + cnt]));
+				}
+			});
+			return pills.length ? E('div', { class: 'rq-audit-eng-pills' }, pills) : null;
+		}
+
+		function renderLatestHitCell(latest, gMeta) {
+			if (!latest)
+				return E('span', { class: 'rq-note', style: 'margin:0' }, ['—']);
+			var protoStr = latest.proto === 17 ? 'UDP' : 'TCP';
+			var grpName = latest.audit_grp > 0 ? groupDisplayName(latest.audit_grp, gMeta, '') : '';
+			return E('div', { class: 'rq-audit-latest' }, [
+				E('div', { style: 'display:flex;align-items:center;gap:6px;flex-wrap:wrap' }, [
+					E('span', { class: 'rq-mono rq-note', style: 'margin:0' }, [formatClock(latest.ts)]),
+					latest.app_name
+						? E('strong', {}, [_(latest.app_name)])
+						: (grpName ? E('span', { class: 'rq-drill-tag is-accent' }, ['#' + latest.audit_grp + ' ' + grpName]) : null),
+					E('span', {
+						class: 'rq-drill-tag' + (latest.source === 'quic_sni' || latest.source === 'tls_sni' ? ' is-good' : (latest.source === 'bt_dpi' ? ' is-warn' : ''))
+					}, [auditSourceLabel(latest.source)])
+				]),
+				latest.host
+					? E('div', { class: 'rq-audit-latest-host' }, [latest.host])
+					: (latest.dst ? E('div', { class: 'rq-mono rq-note', style: 'margin:0' }, [protoStr + ' ' + latest.dst + ':' + latest.dport]) : null)
+			]);
+		}
+
+		/* --- Inline Linked Live Preview inside Visual Studio (Aggregated by Device unless filtered to 1 device) --- */
 		function buildLinkedEventsCard() {
 			var st = state.status || {};
 			var gMeta = st.group_meta || {};
-			var list = hasActiveFilters() ? (state.events || []) : ((st.recent_events && st.recent_events.length) ? st.recent_events : (state.events || []));
-			var visible = list.slice(0, 10);
+			var totalShown = hasActiveFilters() ? state.eventsTotal : ((st.ring_summary && st.ring_summary.total_in_ring) || 0);
 
+			if (!state.filterDev) {
+				var devList = hasActiveFilters()
+					? (state.eventsDevices || [])
+					: ((st.log_device_groups && st.log_device_groups.length) ? st.log_device_groups : (st.devices || []));
+				var visibleDevs = devList.slice(0, 8);
+				var devRows = visibleDevs.map(function(d) {
+					var info = resolveDevice(d.mac, d.ip, hints, devNamesMap(), d);
+					var targetKey = d.mac || d.ip;
+					var dispIp = info.ip || d.ip || '';
+					var chips = [];
+					(d.top_apps || []).slice(0, 3).forEach(function(a) {
+						chips.push(E('button', {
+							type: 'button',
+							class: 'rq-btn-xs',
+							click: function(ev) {
+								ev.stopPropagation();
+								applyVisualFilter({ device: targetKey, q: a.name }, true);
+							}
+						}, [_(a.name) + ' (' + a.count + ')']));
+					});
+					(d.top_hosts || []).slice(0, 2).forEach(function(h) {
+						chips.push(E('button', {
+							type: 'button',
+							class: 'rq-btn-xs rq-mono',
+							click: function(ev) {
+								ev.stopPropagation();
+								applyVisualFilter({ device: targetKey, q: h.name }, true);
+							}
+						}, [truncLabel(h.name, 26) + ' (' + h.count + ')']));
+					});
+
+					return E('tr', {
+						class: 'rq-audit-dev-row',
+						click: function() { applyVisualFilter({ device: targetKey }, true); }
+					}, [
+						E('td', { class: 'rq-wrap' }, [
+							E('div', { class: 'rq-dev-head' }, [
+								E('strong', {}, [info.name || dispIp || d.mac]),
+								deviceSourceBadge(info.source),
+								makeRenameBtn(d.mac || info.mac, info)
+							]),
+							E('div', { class: 'rq-mono rq-note', style: 'margin:0' }, [
+								dispIp + (dispIp && d.mac ? ' · ' : '') + (d.mac || '')
+							])
+						]),
+						E('td', { class: 'rq-mono' }, [
+							E('strong', {}, [_('%d events').format(d.events || 0)]),
+							E('div', { class: 'rq-note', style: 'margin:0' }, [
+								(d.last_ts ? formatClock(d.last_ts) : '—') +
+								(d.unique_domains ? (' · ' + _('%d domains').format(d.unique_domains)) : '')
+							])
+						]),
+						E('td', { class: 'rq-wrap' }, [
+							chips.length
+								? E('div', { class: 'rq-cat-chips' }, chips)
+								: E('span', { class: 'rq-note', style: 'margin:0' }, ['—'])
+						]),
+						E('td', { class: 'rq-wrap' }, [renderLatestHitCell(d.latest, gMeta)]),
+						E('td', {}, [
+							E('button', {
+								type: 'button',
+								class: 'btn cbi-button rq-btn-sm',
+								click: function(ev) {
+									ev.stopPropagation();
+									applyVisualFilter({ device: targetKey }, true);
+								}
+							}, [_('Details ▸')])
+						])
+					]);
+				});
+
+				if (!devRows.length) {
+					devRows.push(E('tr', {}, [
+						E('td', { colspan: 5, class: 'rq-note' }, [
+							state.eventsLoading ? _('Loading audit events…') : _('No LAN devices match the active filters.')
+						])
+					]));
+				}
+
+				return qos.card(
+					hasActiveFilters() ? _('Matching LAN Devices (Click to Drill Down)') : _('Recent Activity by LAN Device'),
+					qos.badge(_('%d devices · %d events').format(devList.length, totalShown), devList.length > 0 ? 'good' : ''),
+					[
+						E('div', { class: 'rq-table-wrap' }, [
+							E('table', { class: 'rq-table' }, [
+								E('thead', {}, [E('tr', {}, [
+									E('th', {}, [_('LAN Device')]),
+									E('th', {}, [_('Events / Last Seen')]),
+									E('th', {}, [_('Top Apps & Domains')]),
+									E('th', {}, [_('Latest Access')]),
+									E('th', {}, [_('Action')])
+								])]),
+								E('tbody', {}, devRows)
+							])
+						]),
+						E('div', { class: 'rq-actions-row' }, [
+							E('button', {
+								type: 'button',
+								class: 'btn cbi-button cbi-button-apply rq-btn-sm',
+								click: function() { state.tab = 'logs'; renderTabBar(); renderFilterBar(); renderTabBody(); fetchEvents(); }
+							}, [_('Open Full Behavior Log (%d) ▸').format(totalShown)]),
+							E('button', {
+								type: 'button',
+								class: 'btn cbi-button rq-btn-sm',
+								disabled: state.exporting ? 'disabled' : null,
+								click: exportCsv
+							}, [state.exporting ? _('Exporting…') : _('Export CSV')])
+						])
+					]
+				);
+			}
+
+			var list = state.events || [];
+			var visible = list.slice(0, 10);
 			var rows = visible.map(function(e) {
-				var dev = resolveDevice(e.mac, e.src, hints, devNamesMap());
 				var protoStr = e.proto === 17 ? 'UDP' : 'TCP';
 				var grpName = e.audit_grp > 0 ? groupDisplayName(e.audit_grp, gMeta, '') : '—';
-				var subIp = dev.ipv4 || e.src;
 				return E('tr', {}, [
 					E('td', { class: 'rq-mono' }, [formatClock(e.ts)]),
-					E('td', { class: 'rq-wrap' }, [
-						E('div', { class: 'rq-dev-head' }, [
-							E('a', {
-								href: '#',
-								style: 'font-weight:600;color:var(--rq-text);text-decoration:none',
-								click: function(ev) { ev.preventDefault(); applyVisualFilter({ device: dev.mac || e.src }, false); }
-							}, [dev.name || subIp]),
-							deviceSourceBadge(dev.source),
-							makeRenameBtn(dev.mac, dev)
-						]),
-						E('div', { class: 'rq-mono rq-note', style: 'margin:0' }, [
-							subIp + (subIp !== e.src ? (' · ' + e.src) : '')
-						])
-					]),
 					E('td', { class: 'rq-wrap' }, [
 						e.app_name ? E('strong', {}, [_(e.app_name)]) : E('span', { class: 'rq-note', style: 'margin:0' }, [_('General Traffic')]),
 						e.audit_grp > 0 ? E('span', { class: 'rq-drill-tag is-accent', style: 'margin-left:6px' }, ['#' + e.audit_grp + ' ' + grpName]) : null
@@ -1541,22 +1918,20 @@ return view.extend({
 
 			if (!rows.length) {
 				rows.push(E('tr', {}, [
-					E('td', { colspan: 5, class: 'rq-note' }, [
+					E('td', { colspan: 4, class: 'rq-note' }, [
 						state.eventsLoading ? _('Loading audit events…') : _('No behavior audit events match the active filters.')
 					])
 				]));
 			}
 
-			var totalShown = hasActiveFilters() ? state.eventsTotal : ((st.ring_summary && st.ring_summary.total_in_ring) || visible.length);
 			return qos.card(
-				hasActiveFilters() ? _('Filtered Behavior Events (Linked Preview)') : _('Latest Behavior Audit Stream'),
+				_('Selected Device Recent Events (Linked Preview)'),
 				qos.badge(_('%d events').format(totalShown), totalShown > 0 ? 'good' : ''),
 				[
 					E('div', { class: 'rq-table-wrap' }, [
 						E('table', { class: 'rq-table' }, [
 							E('thead', {}, [E('tr', {}, [
 								E('th', {}, [_('Time')]),
-								E('th', {}, [_('LAN Device')]),
 								E('th', {}, [_('App / POL2 Group')]),
 								E('th', {}, [_('Domain (SNI/Host) & Remote Endpoint')]),
 								E('th', {}, [_('Engine')])
@@ -1569,7 +1944,7 @@ return view.extend({
 							type: 'button',
 							class: 'btn cbi-button cbi-button-apply rq-btn-sm',
 							click: function() { state.tab = 'logs'; renderTabBar(); renderFilterBar(); renderTabBody(); fetchEvents(); }
-						}, [_('Open Full Behavior Log (%d) ▸').format(totalShown)]),
+						}, [_('Open Device Drill-Down (%d) ▸').format(totalShown)]),
 						E('button', {
 							type: 'button',
 							class: 'btn cbi-button rq-btn-sm',
@@ -1707,7 +2082,19 @@ return view.extend({
 		function renderLogsTab() {
 			var st = state.status || {};
 			var gMeta = st.group_meta || {};
-			var devs = st.devices || [];
+			var devs = (st.devices || []).slice();
+			var seenMerge = {};
+			devs.forEach(function(d) {
+				var k = d.mac || d.ip;
+				if (k) seenMerge[k] = true;
+			});
+			(state.eventsDevices || []).forEach(function(d) {
+				var k = d.mac || d.ip;
+				if (k && !seenMerge[k]) {
+					seenMerge[k] = true;
+					devs.push(d);
+				}
+			});
 			var composing = false;
 
 			var searchInp = E('input', {
@@ -1796,23 +2183,400 @@ return view.extend({
 				click: exportCsv
 			}, [state.exporting ? _('Exporting…') : _('Export CSV')]);
 
+			var modeSwitch = !state.filterDev ? E('div', { class: 'rq-audit-seg' }, [
+				E('button', {
+					type: 'button',
+					class: 'rq-audit-seg-btn' + (state.logViewMode === 'by_device' ? ' is-active' : ''),
+					click: function() { state.logViewMode = 'by_device'; renderTabBody(); }
+				}, [_('By Device')]),
+				E('button', {
+					type: 'button',
+					class: 'rq-audit-seg-btn' + (state.logViewMode === 'stream' ? ' is-active' : ''),
+					click: function() { state.logViewMode = 'stream'; renderTabBody(); }
+				}, [_('Flat Stream')])
+			]) : null;
+
+			var sortSwitch = (!state.filterDev && state.logViewMode === 'by_device') ? E('div', { class: 'rq-audit-seg' }, [
+				E('button', {
+					type: 'button',
+					class: 'rq-audit-seg-btn' + (state.logSort === 'recent' ? ' is-active' : ''),
+					click: function() { state.logSort = 'recent'; renderTabBody(); }
+				}, [_('Most Recent')]),
+				E('button', {
+					type: 'button',
+					class: 'rq-audit-seg-btn' + (state.logSort === 'events' ? ' is-active' : ''),
+					click: function() { state.logSort = 'events'; renderTabBody(); }
+				}, [_('Most Events')])
+			]) : null;
+
+			var toolbar = E('div', { class: 'rq-toolbar' }, [
+				modeSwitch, sortSwitch,
+				searchInp, devSel, grpSel, srcSel, winSel,
+				E('button', { type: 'button', class: 'btn cbi-button rq-btn-sm', click: function() { state.pageOffset = 0; fetchEvents(); } }, [_('Filter')]),
+				clearFilterBtn,
+				exportBtn
+			]);
+
+			var ramCap = Math.max(4096, Number((state.status && state.status.ram_spool && state.status.ram_spool.ram_max_entries) || 4096));
+
+			/* =================================================================
+			 * LEVEL 1: Aggregated by LAN Device (Default when no single device drilled into)
+			 * ================================================================= */
+			if (!state.filterDev && state.logViewMode === 'by_device') {
+				var grouped = (state.eventsDevices || []).slice();
+				if (state.logSort === 'events') {
+					grouped.sort(function(a, b) {
+						if ((b.events || 0) !== (a.events || 0)) return (b.events || 0) - (a.events || 0);
+						return (b.last_ts || 0) - (a.last_ts || 0);
+					});
+				} else {
+					grouped.sort(function(a, b) {
+						if ((b.last_ts || 0) !== (a.last_ts || 0)) return (b.last_ts || 0) - (a.last_ts || 0);
+						return (b.events || 0) - (a.events || 0);
+					});
+				}
+
+				var devRows = grouped.map(function(d) {
+					var info = resolveDevice(d.mac, d.ip, hints, devNamesMap(), d);
+					var targetKey = d.mac || d.ip;
+					var dispIp = info.ip || d.ip || '';
+					var appChips = (d.top_apps || []).slice(0, 4).map(function(a) {
+						return E('button', {
+							type: 'button',
+							class: 'rq-btn-xs',
+							title: _('Drill down into %s on this device').format(_(a.name)),
+							click: function(ev) {
+								ev.stopPropagation();
+								applyVisualFilter({ device: targetKey, q: a.name, drillMode: 'timeline' }, false);
+							}
+						}, [_(a.name) + ' (' + a.count + ')']);
+					});
+					var hostChips = (d.top_hosts || []).slice(0, 4).map(function(h) {
+						return E('button', {
+							type: 'button',
+							class: 'rq-btn-xs rq-mono',
+							title: _('Drill down into %s on this device').format(h.name),
+							click: function(ev) {
+								ev.stopPropagation();
+								applyVisualFilter({ device: targetKey, q: h.name, drillMode: 'timeline' }, false);
+							}
+						}, [truncLabel(h.name, 28) + ' (' + h.count + ')']);
+					});
+
+					return E('tr', {
+						class: 'rq-audit-dev-row',
+						click: function() {
+							applyVisualFilter({ device: targetKey, drillMode: 'timeline' }, false);
+						}
+					}, [
+						E('td', { class: 'rq-wrap' }, [
+							E('div', { class: 'rq-dev-head' }, [
+								E('strong', {}, [info.name || dispIp || d.mac]),
+								deviceSourceBadge(info.source),
+								makeRenameBtn(d.mac || info.mac, info)
+							]),
+							E('div', { class: 'rq-mono rq-note', style: 'margin:0' }, [
+								dispIp + (dispIp && d.mac ? ' · ' : '') + (d.mac || '')
+							])
+						]),
+						E('td', { class: 'rq-mono' }, [
+							E('div', { style: 'display:flex;align-items:baseline;gap:6px;flex-wrap:wrap' }, [
+								E('strong', { style: 'font-size:14px' }, [String(d.events || 0)]),
+								E('span', { class: 'rq-note', style: 'margin:0' }, [
+									(d.unique_domains ? _('%d domains').format(d.unique_domains) : _('events'))
+								])
+							]),
+							E('div', { class: 'rq-note', style: 'margin:1px 0 0' }, [
+								d.last_ts ? (_('Last: %s').format(formatClock(d.last_ts))) : '—'
+							]),
+							renderEngineSummaryPills(d.sources)
+						]),
+						E('td', { class: 'rq-wrap' }, [
+							appChips.length
+								? E('div', { class: 'rq-cat-chips' }, appChips)
+								: null,
+							hostChips.length
+								? E('div', { class: 'rq-cat-chips', style: appChips.length ? 'margin-top:4px' : '' }, hostChips)
+								: null,
+							(!appChips.length && !hostChips.length)
+								? E('span', { class: 'rq-note', style: 'margin:0' }, ['—'])
+								: null
+						]),
+						E('td', { class: 'rq-wrap' }, [renderLatestHitCell(d.latest, gMeta)]),
+						E('td', {}, [
+							E('div', { style: 'display:flex;gap:6px;flex-wrap:wrap' }, [
+								E('button', {
+									type: 'button',
+									class: 'btn cbi-button cbi-button-apply rq-btn-sm',
+									click: function(ev) {
+										ev.stopPropagation();
+										applyVisualFilter({ device: targetKey, drillMode: 'timeline' }, false);
+									}
+								}, [_('Details ▸')]),
+								E('button', {
+									type: 'button',
+									class: 'btn cbi-button rq-btn-sm',
+									click: function(ev) {
+										ev.stopPropagation();
+										applyVisualFilter({ device: targetKey, drillMode: 'chart' }, false);
+									}
+								}, [_('Gantt Chart')]),
+								E('button', {
+									type: 'button',
+									class: 'btn cbi-button rq-btn-sm',
+									click: function(ev) {
+										ev.stopPropagation();
+										applyVisualFilter({ device: targetKey, drillMode: 'targets' }, false);
+									}
+								}, [_('By Domain')])
+							])
+						])
+					]);
+				});
+
+				if (!devRows.length) {
+					devRows.push(E('tr', {}, [
+						E('td', { colspan: 5, class: 'rq-note' }, [
+							state.eventsLoading
+								? _('Loading audit events…')
+								: (hasActiveFilters()
+									? _('No LAN devices match the active filters.')
+									: _('No behavior audit events captured in the ring buffer yet. Browse any website or open an app to watch TLS SNI / QUIC / HTTP events appear immediately.'))
+						])
+					]));
+				}
+
+				return qos.card(
+					_('Network Behavior Audit Log (Aggregated by LAN Device)'),
+					qos.badge(_('%d devices · %d matched / %d in ring').format(grouped.length, state.eventsTotal, state.eventsRingCount), grouped.length > 0 ? 'good' : ''),
+					[
+						toolbar,
+						E('p', { class: 'rq-note', style: 'margin:0 0 10px' }, [
+							_('Grouped by LAN device to eliminate repetitive raw streams. Click any device row (or an app/domain chip) to drill down into that device\'s detailed timeline or deduplicated domain summary.')
+						]),
+						E('div', { class: 'rq-table-wrap' }, [
+							E('table', { class: 'rq-table' }, [
+								E('thead', {}, [E('tr', {}, [
+									E('th', {}, [_('LAN Device')]),
+									E('th', {}, [_('Matching Events / Engines')]),
+									E('th', {}, [_('Accessed Apps & Top Domains')]),
+									E('th', {}, [_('Latest Access')]),
+									E('th', {}, [_('Drill-Down')])
+								])]),
+								E('tbody', {}, devRows)
+							])
+						]),
+						E('div', { class: 'rq-pager' }, [
+							E('span', { class: 'rq-note', style: 'margin:0' }, [
+								_('Aggregated across %d matching events (%d-entry RAM buffer). Click a device row to inspect full per-event details.').format(state.eventsTotal, ramCap)
+							])
+						])
+					]
+				);
+			}
+
+			/* =================================================================
+			 * LEVEL 2: Single-Device Drill-Down (when state.filterDev is set)
+			 * ================================================================= */
+			var drillHeader = null;
+			if (state.filterDev) {
+				var selDevRec = null;
+				(state.eventsDevices || []).forEach(function(d) {
+					if ((d.mac && d.mac.toLowerCase() === state.filterDev.toLowerCase()) ||
+					    (d.ip && d.ip.toLowerCase() === state.filterDev.toLowerCase()))
+						selDevRec = d;
+				});
+				if (!selDevRec) {
+					(st.devices || []).forEach(function(d) {
+						if ((d.mac && d.mac.toLowerCase() === state.filterDev.toLowerCase()) ||
+						    (d.ip && d.ip.toLowerCase() === state.filterDev.toLowerCase()))
+							selDevRec = d;
+					});
+				}
+				var selInfo = resolveDevice(
+					(selDevRec && selDevRec.mac) || (state.filterDev.indexOf(':') === 2 ? state.filterDev : ''),
+					(selDevRec && selDevRec.ip) || (state.filterDev.indexOf(':') !== 2 ? state.filterDev : ''),
+					hints,
+					devNamesMap(),
+					selDevRec
+				);
+				var selIp = selInfo.ip || (selDevRec && selDevRec.ip) || '';
+				var selMac = selInfo.mac || (selDevRec && selDevRec.mac) || '';
+				var tgtCnt = (state.eventsTargets || []).length;
+				var spanStr = (selDevRec && selDevRec.first_ts && selDevRec.last_ts)
+					? (formatClock(selDevRec.first_ts) + ' – ' + formatClock(selDevRec.last_ts))
+					: '—';
+
+				drillHeader = E('div', { class: 'rq-audit-drill-bar' }, [
+					E('div', { class: 'rq-audit-drill-left' }, [
+						E('button', {
+							type: 'button',
+							class: 'btn cbi-button rq-btn-sm',
+							click: function() {
+								state.logViewMode = 'by_device';
+								applyVisualFilter({ device: '' }, false);
+							}
+						}, [_('← All Devices')]),
+						E('div', { class: 'rq-audit-drill-meta' }, [
+							E('div', { class: 'rq-dev-head' }, [
+								E('strong', { style: 'font-size:14px' }, [selInfo.name || selIp || state.filterDev]),
+								deviceSourceBadge(selInfo.source),
+								makeRenameBtn(selMac, selInfo)
+							]),
+							E('div', { class: 'rq-mono rq-note', style: 'margin:0' }, [
+								selIp + (selIp && selMac ? ' · ' : '') + selMac +
+								' · ' + _('%d events').format(state.eventsTotal) +
+								(selDevRec && selDevRec.unique_domains ? (' · ' + _('%d unique domains').format(selDevRec.unique_domains)) : '') +
+								(spanStr !== '—' ? (' · ' + spanStr) : '')
+							])
+						])
+					]),
+					E('div', { class: 'rq-audit-drill-right' }, [
+						E('div', { class: 'rq-audit-seg' }, [
+							E('button', {
+								type: 'button',
+								class: 'rq-audit-seg-btn' + (state.drillViewMode === 'timeline' ? ' is-active' : ''),
+								click: function() { state.drillViewMode = 'timeline'; renderTabBody(); }
+							}, [_('List (%d)').format(state.eventsTotal)]),
+							E('button', {
+								type: 'button',
+								class: 'rq-audit-seg-btn' + (state.drillViewMode === 'chart' ? ' is-active' : ''),
+								click: function() { state.drillViewMode = 'chart'; renderTabBody(); }
+							}, [_('Gantt Chart')]),
+							E('button', {
+								type: 'button',
+								class: 'rq-audit-seg-btn' + (state.drillViewMode === 'targets' ? ' is-active' : ''),
+								click: function() { state.drillViewMode = 'targets'; renderTabBody(); }
+							}, [_('By Domain / App (%d)').format(tgtCnt)])
+						])
+					])
+				]);
+
+				/* Level 2C: Compact Native Application Activity Gantt Chart (no duplicate vertical list below) */
+				if (state.drillViewMode === 'chart') {
+					return qos.card(
+						_('Device Behavior Audit Detail (Gantt Chart)'),
+						qos.badge(_('%d matched / %d in ring').format(state.eventsTotal, state.eventsRingCount), state.eventsTotal > 0 ? 'good' : ''),
+						[
+							toolbar,
+							drillHeader,
+							buildDeviceGanttChart(state.eventsTimeline)
+						]
+					);
+				}
+
+				/* Level 2B: Deduplicated By Domain / App summary inside the drilled-down device */
+				if (state.drillViewMode === 'targets') {
+					var tRows = (state.eventsTargets || []).map(function(t) {
+						var protoStr = t.proto === 17 ? 'UDP' : 'TCP';
+						var grpName = t.audit_grp > 0 ? groupDisplayName(t.audit_grp, gMeta, '') : '—';
+						var filterToken = t.host || t.app_name || '';
+						var timeSpan = (t.first_ts && t.last_ts && t.first_ts !== t.last_ts)
+							? (formatClock(t.first_ts) + ' – ' + formatClock(t.last_ts))
+							: formatClock(t.last_ts);
+
+						return E('tr', {}, [
+							E('td', { class: 'rq-wrap' }, [
+								t.host
+									? E('div', { class: 'rq-mono', style: 'color:var(--rq-accent);font-weight:600;word-break:break-all' }, [t.host])
+									: null,
+								E('div', { style: 'display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:' + (t.host ? '2px' : '0') }, [
+									t.app_name
+										? E('strong', {}, [_(t.app_name)])
+										: E('span', { class: 'rq-note', style: 'margin:0' }, [_('General Traffic')]),
+									t.audit_grp > 0
+										? E('span', { class: 'rq-drill-tag is-accent' }, ['#' + t.audit_grp + ' ' + grpName])
+										: null
+								]),
+								t.sample_dst
+									? E('div', { class: 'rq-mono rq-note', style: 'margin:2px 0 0' }, [
+										protoStr + ' ' + t.sample_dst + ':' + t.sample_dport +
+										(t.unique_endpoints > 1 ? (' ' + _('+ %d more endpoints').format(t.unique_endpoints - 1)) : '')
+									])
+									: null
+							]),
+							E('td', { class: 'rq-mono' }, [
+								E('strong', { style: 'font-size:13.5px' }, [String(t.count || 0)]),
+								t.bytes > 0 ? E('div', { class: 'rq-note', style: 'margin:0' }, [qos.formatBytes(t.bytes)]) : null
+							]),
+							E('td', { class: 'rq-mono' }, [timeSpan]),
+							E('td', {}, [
+								E('span', {
+									class: 'rq-drill-tag' + (t.source === 'quic_sni' || t.source === 'tls_sni' ? ' is-good' : (t.source === 'bt_dpi' ? ' is-warn' : ''))
+								}, [auditSourceLabel(t.source)])
+							]),
+							E('td', {}, [qos.queueTag(t.cos)]),
+							E('td', {}, [
+								E('button', {
+									type: 'button',
+									class: 'btn cbi-button rq-btn-sm',
+									click: function() {
+										if (filterToken) {
+											applyVisualFilter({ q: filterToken, drillMode: 'timeline' }, false);
+										} else {
+											applyVisualFilter({ source: t.source, drillMode: 'timeline' }, false);
+										}
+									}
+								}, [_('Timestamps ▸')])
+							])
+						]);
+					});
+
+					if (!tRows.length) {
+						tRows.push(E('tr', {}, [
+							E('td', { colspan: 6, class: 'rq-note' }, [
+								state.eventsLoading ? _('Loading audit events…') : _('No matching events for this device.')
+							])
+						]));
+					}
+
+					return qos.card(
+						_('Device Behavior Audit Detail (Deduplicated by Domain / App)'),
+						qos.badge(_('%d unique targets · %d events').format(tRows.length && state.eventsTargets.length ? state.eventsTargets.length : 0, state.eventsTotal), state.eventsTotal > 0 ? 'good' : ''),
+						[
+							toolbar,
+							drillHeader,
+							E('div', { class: 'rq-table-wrap' }, [
+								E('table', { class: 'rq-table' }, [
+									E('thead', {}, [E('tr', {}, [
+										E('th', {}, [_('Domain / App / POL2 Group')]),
+										E('th', {}, [_('Hits / Sampled Traffic')]),
+										E('th', {}, [_('Active Window')]),
+										E('th', {}, [_('Engine')]),
+										E('th', {}, [_('QoS')]),
+										E('th', {}, [_('Detail')])
+									])]),
+									E('tbody', {}, tRows)
+								])
+							])
+						]
+					);
+				}
+			}
+
+			/* =================================================================
+			 * LEVEL 2A (Single-Device Timeline) OR Cross-Device Flat Stream
+			 * ================================================================= */
+			var singleDeviceMode = !!state.filterDev;
 			var rows = (state.events || []).map(function(e) {
 				var dev = resolveDevice(e.mac, e.src, hints, devNamesMap());
 				var protoStr = e.proto === 17 ? 'UDP' : 'TCP';
 				var grpName = e.audit_grp > 0 ? groupDisplayName(e.audit_grp, gMeta, '') : '—';
 				var subIp = dev.ipv4 || e.src;
 
-				return E('tr', {}, [
-					E('td', { class: 'rq-mono' }, [formatClock(e.ts)]),
-					E('td', { class: 'rq-wrap' }, [
+				var cols = [
+					E('td', { class: 'rq-mono' }, [formatClock(e.ts)])
+				];
+				if (!singleDeviceMode) {
+					cols.push(E('td', { class: 'rq-wrap' }, [
 						E('div', { class: 'rq-dev-head' }, [
 							E('a', {
 								href: '#',
 								style: 'font-weight:600;color:var(--rq-text);text-decoration:none',
-								title: _('Filter by this device'),
+								title: _('Drill down into this device'),
 								click: function(ev) {
 									ev.preventDefault();
-									applyVisualFilter({ device: dev.mac || e.src }, false);
+									applyVisualFilter({ device: dev.mac || e.src, drillMode: 'timeline' }, false);
 								}
 							}, [dev.name || subIp]),
 							deviceSourceBadge(dev.source),
@@ -1821,7 +2585,9 @@ return view.extend({
 						E('div', { class: 'rq-mono rq-note', style: 'margin:0' }, [
 							subIp + (dev.mac ? (' · ' + dev.mac) : '')
 						])
-					]),
+					]));
+				}
+				cols.push(
 					E('td', { class: 'rq-wrap' }, [
 						e.app_name ? E('strong', {}, [_(e.app_name)]) : E('span', { class: 'rq-note', style: 'margin:0' }, [_('General Traffic')]),
 						e.audit_grp > 0 ? E('div', { class: 'rq-note', style: 'margin:2px 0 0' }, [
@@ -1840,12 +2606,14 @@ return view.extend({
 					E('td', {}, [
 						qos.queueTag(e.cos)
 					])
-				]);
+				);
+				return E('tr', {}, cols);
 			});
 
+			var colCount = singleDeviceMode ? 5 : 6;
 			if (!rows.length) {
 				rows.push(E('tr', {}, [
-					E('td', { colspan: 6, class: 'rq-note' }, [
+					E('td', { colspan: colCount, class: 'rq-note' }, [
 						state.eventsLoading
 							? _('Loading audit events…')
 							: (hasActiveFilters()
@@ -1860,34 +2628,34 @@ return view.extend({
 			var hasPrev = state.pageOffset > 0;
 			var hasNext = (state.pageOffset + state.pageLimit) < state.eventsTotal;
 
+			var headCols = [E('th', {}, [_('Time')])];
+			if (!singleDeviceMode)
+				headCols.push(E('th', {}, [_('LAN Device')]));
+			headCols.push(
+				E('th', {}, [_('App / POL2 Group')]),
+				E('th', {}, [_('Domain (SNI/Host) & Remote Endpoint')]),
+				E('th', {}, [_('Engine')]),
+				E('th', {}, [_('QoS')])
+			);
+
 			return qos.card(
-				_('Network Behavior Audit Log (TLS SNI / QUIC v1-v2 / HTTP / DNS)'),
+				singleDeviceMode
+					? _('Device Behavior Audit Detail (Timeline)')
+					: _('Network Behavior Audit Log (Flat Chronological Stream)'),
 				qos.badge(_('%d matched / %d in ring').format(state.eventsTotal, state.eventsRingCount), state.eventsTotal > 0 ? 'good' : ''),
 				[
-					E('div', { class: 'rq-toolbar' }, [
-						searchInp, devSel, grpSel, srcSel, winSel,
-						E('button', { type: 'button', class: 'btn cbi-button rq-btn-sm', click: function() { state.pageOffset = 0; fetchEvents(); } }, [_('Filter')]),
-						clearFilterBtn,
-						exportBtn
-					]),
+					toolbar,
+					drillHeader,
 					E('div', { class: 'rq-table-wrap' }, [
 						E('table', { class: 'rq-table' }, [
-							E('thead', {}, [E('tr', {}, [
-								E('th', {}, [_('Time')]),
-								E('th', {}, [_('LAN Device')]),
-								E('th', {}, [_('App / POL2 Group')]),
-								E('th', {}, [_('Domain (SNI/Host) & Remote Endpoint')]),
-								E('th', {}, [_('Engine')]),
-								E('th', {}, [_('QoS')])
-							])]),
+							E('thead', {}, [E('tr', {}, headCols)]),
 							E('tbody', {}, rows)
 						])
 					]),
 					E('div', { class: 'rq-pager' }, [
 						E('span', { class: 'rq-note', style: 'margin:0' }, [
 							_('Showing %d–%d of %d matching events (%d-entry RAM buffer, newest first).').format(
-								startIdx, endIdx, state.eventsTotal,
-								Math.max(4096, Number((state.status && state.status.ram_spool && state.status.ram_spool.ram_max_entries) || 4096))
+								startIdx, endIdx, state.eventsTotal, ramCap
 							)
 						]),
 						E('div', { style: 'display:flex;gap:8px' }, [
@@ -2229,6 +2997,14 @@ return view.extend({
 			computeRates(next, prev || state.status);
 			state.prevStatus = state.status;
 			state.status = next;
+			if (!hasActiveFilters() && Array.isArray(next.log_device_groups)) {
+				state.eventsDevices = next.log_device_groups;
+				if (next.ring_summary && next.ring_summary.total_in_ring != null) {
+					state.eventsRingCount = Number(next.ring_summary.total_in_ring || 0);
+					if (!state.filterDev)
+						state.eventsTotal = state.eventsRingCount;
+				}
+			}
 			syncDraftFromStatus(next);
 			nasExp.refresh(next);
 			exporter.refresh(next);

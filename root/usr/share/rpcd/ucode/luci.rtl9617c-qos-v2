@@ -330,16 +330,27 @@ function clean_hostname_str(raw) {
 	return s;
 }
 
+function is_wan_ifname(name) {
+	if (!name)
+		return false;
+	return substr(name, 0, 3) == 'pon' ||
+	       substr(name, 0, 5) == 'pppoe' ||
+	       substr(name, 0, 3) == 'wan' ||
+	       substr(name, 0, 4) == 'mwan';
+}
+
 function read_lan_device_directory(ctx) {
 	let aliases = {};
 	let dhcp_names = {};
 	let mac_to_ipv4 = {};
 	let ip_to_mac = {};
 
-	/* 1. ARP (IPv4) & NDP (IPv6) neighbor tables */
+	/* 1. ARP (IPv4) & NDP (IPv6) neighbor tables (LAN interfaces only; skip WAN/PON gateways) */
 	let arp = readfile('/proc/net/arp') || '';
 	for (let line in split(arp, '\n')) {
 		let f = split(trim(line), /\s+/);
+		if (length(f) >= 6 && is_wan_ifname(f[5]))
+			continue;
 		if (length(f) >= 4 && match(f[3], /^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$/) && f[3] != '00:00:00:00:00:00') {
 			let ip = f[0], mac = lc(f[3]);
 			ip_to_mac[ip] = mac;
@@ -349,9 +360,9 @@ function read_lan_device_directory(ctx) {
 	}
 	let n6 = read_cmd_output('ip -6 neigh show');
 	for (let line in split(n6, '\n')) {
-		let m = match(trim(line), /^([0-9a-fA-F:]+)\s+dev\s+\S+\s+lladdr\s+([0-9a-fA-F:]{17})/);
-		if (m != null)
-			ip_to_mac[lc(m[1])] = lc(m[2]);
+		let m = match(trim(line), /^([0-9a-fA-F:]+)\s+dev\s+(\S+)\s+lladdr\s+([0-9a-fA-F:]{17})/);
+		if (m != null && !is_wan_ifname(m[2]))
+			ip_to_mac[lc(m[1])] = lc(m[3]);
 	}
 
 	/* 2. DHCP active leases (/tmp/dhcp.leases) */
@@ -1997,6 +2008,7 @@ const methods = {
 			let ip_to_mac = dev_dir.ip_to_mac;
 			let events = qos.parse_audit_log(readfile(qos.dpi_proc_file('audit_log')), 4096);
 			let devices = qos.build_audit_device_profiles(events, hostpol.items, ip_to_mac, dev_dir);
+			let log_device_groups = qos.build_audit_log_device_groups(events, ip_to_mac, dev_dir, hostpol.items);
 
 			/* Build compact device name directory keyed by MAC (and IP when MAC absent) */
 			let dev_name_map = {};
@@ -2117,6 +2129,7 @@ const methods = {
 				visual,
 				device_names: dev_name_map,
 				recent_events,
+				log_device_groups: length(log_device_groups) > 36 ? slice(log_device_groups, 0, 36) : log_device_groups,
 				devices: length(devices) > 36 ? slice(devices, 0, 36) : devices,
 				uptime_ms: uptime_ms(),
 				queried_at: now_s
@@ -2155,6 +2168,7 @@ const methods = {
 				}
 			}
 
+			let want_groups = (off == 0);
 			let res = qos.filter_audit_events(all, {
 				q: req.args.q,
 				device: req.args.device,
@@ -2165,13 +2179,14 @@ const methods = {
 				limit: lim,
 				offset: off,
 				ip_to_mac,
-				dev_names
+				dev_names,
+				include_matched: want_groups
 			});
 			for (let it in (res.items || [])) {
 				if (it.mac == '' && ip_to_mac[it.src])
 					it.mac = ip_to_mac[it.src];
 			}
-			return {
+			let out = {
 				ok: true,
 				ring_count: length(all),
 				total: res.total,
@@ -2180,6 +2195,17 @@ const methods = {
 				items: res.items,
 				queried_at: now_s
 			};
+			if (want_groups) {
+				out.device_groups = qos.build_audit_log_device_groups(res.matched, ip_to_mac, dev_dir, null);
+				if (trim('' + (req.args.device ?? '')) != '') {
+					out.target_groups = qos.build_audit_log_target_groups(res.matched);
+					out.device_timeline = qos.build_audit_device_timeline(res.matched, now_s);
+				} else {
+					out.target_groups = [];
+					out.device_timeline = null;
+				}
+			}
+			return out;
 		}
 	},
 

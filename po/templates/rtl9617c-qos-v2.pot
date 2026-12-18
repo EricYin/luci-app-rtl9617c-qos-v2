@@ -3792,3 +3792,240 @@ msgstr ""
 
 msgid "Auto-Exempt: DNS/NTP/VoIP/Apps"
 msgstr ""
+
+msgid "TLS"
+msgstr ""
+
+msgid "QUIC"
+msgstr ""
+
+msgid "HTTP"
+msgstr ""
+
+msgid "SNI"
+msgstr ""
+
+msgid "DNS"
+msgstr ""
+
+msgid "BT"
+msgstr ""
+
+msgid "Bulk"
+msgstr ""
+
+msgid "Port"
+msgstr ""
+
+msgid "%d domains"
+msgstr ""
+
+msgid "No LAN devices match the active filters."
+msgstr ""
+
+msgid "Matching LAN Devices (Click to Drill Down)"
+msgstr ""
+
+msgid "Recent Activity by LAN Device"
+msgstr ""
+
+msgid "%d devices · %d events"
+msgstr ""
+
+msgid "Top Apps & Domains"
+msgstr ""
+
+msgid "Latest Access"
+msgstr ""
+
+msgid "Selected Device Recent Events (Linked Preview)"
+msgstr ""
+
+msgid "Open Device Drill-Down (%d) ▸"
+msgstr ""
+
+msgid "By Device"
+msgstr ""
+
+msgid "Flat Stream"
+msgstr ""
+
+msgid "Most Recent"
+msgstr ""
+
+msgid "Most Events"
+msgstr ""
+
+msgid "Drill down into %s on this device"
+msgstr ""
+
+msgid "events"
+msgstr ""
+
+msgid "Last: %s"
+msgstr ""
+
+msgid "By Domain"
+msgstr ""
+
+msgid "Network Behavior Audit Log (Aggregated by LAN Device)"
+msgstr ""
+
+msgid "%d devices · %d matched / %d in ring"
+msgstr ""
+
+msgid "Grouped by LAN device to eliminate repetitive raw streams. Click any device row (or an app/domain chip) to drill down into that device's detailed timeline or deduplicated domain summary."
+msgstr ""
+
+msgid "Matching Events / Engines"
+msgstr ""
+
+msgid "Accessed Apps & Top Domains"
+msgstr ""
+
+msgid "Drill-Down"
+msgstr ""
+
+msgid "Aggregated across %d matching events (%d-entry RAM buffer). Click a device row to inspect full per-event details."
+msgstr ""
+
+msgid "← All Devices"
+msgstr ""
+
+msgid "%d unique domains"
+msgstr ""
+
+msgid "Timeline (%d)"
+msgstr ""
+
+msgid "By Domain / App (%d)"
+msgstr ""
+
+msgid "+ %d more endpoints"
+msgstr ""
+
+msgid "Timestamps ▸"
+msgstr ""
+
+msgid "No matching events for this device."
+msgstr ""
+
+msgid "Device Behavior Audit Detail (Deduplicated by Domain / App)"
+msgstr ""
+
+msgid "%d unique targets · %d events"
+msgstr ""
+
+msgid "Domain / App / POL2 Group"
+msgstr ""
+
+msgid "Hits / Sampled Traffic"
+msgstr ""
+
+msgid "Active Window"
+msgstr ""
+
+msgid "Detail"
+msgstr ""
+
+msgid "Drill down into this device"
+msgstr ""
+
+msgid "Device Behavior Audit Detail (Timeline)"
+msgstr ""
+
+msgid "Network Behavior Audit Log (Flat Chronological Stream)"
+msgstr ""
+
+msgid "No timeline data available for this device under the active filters."
+msgstr ""
+
+msgid "TLS App"
+msgstr ""
+
+msgid "SNI / DNS"
+msgstr ""
+
+msgid "BT / Bulk"
+msgstr ""
+
+msgid "Total: %d events"
+msgstr ""
+
+msgid "Top: %s (%d)"
+msgstr ""
+
+msgid "Click bar to zoom into this time slice"
+msgstr ""
+
+msgid "%d hits total · click to filter"
+msgstr ""
+
+msgid "%d hits in this slice · click to filter"
+msgstr ""
+
+msgid "Reset Time Slice"
+msgstr ""
+
+msgid "Activity Timeline & Top %d App/Domain Swimlanes"
+msgstr ""
+
+msgid "Activity Timeline (Click any bar to zoom)"
+msgstr ""
+
+msgid "Collapse"
+msgstr ""
+
+msgid "×%d burst · expand"
+msgstr ""
+
+msgid "Filter by domain %s"
+msgstr ""
+
+msgid "(and %d more)"
+msgstr ""
+
+msgid "Timeline Chart"
+msgstr ""
+
+msgid "List (%d)"
+msgstr ""
+
+msgid "Device Behavior Audit Detail (Timeline Chart)"
+msgstr ""
+
+msgid "Activity Pulse"
+msgstr ""
+
+msgid "hits"
+msgstr ""
+
+msgid "App / Domain"
+msgstr ""
+
+msgid "Hits / Span"
+msgstr ""
+
+msgid "Hits: %d · Duration: %s"
+msgstr ""
+
+msgid "Click Gantt bar to inspect logs in this window"
+msgstr ""
+
+msgid "%d hits total · active %s"
+msgstr ""
+
+msgid "Click to open filtered logs for this target"
+msgstr ""
+
+msgid "Application Activity Gantt Chart (Top %d)"
+msgstr ""
+
+msgid "Each horizontal bar represents a continuous activity session. Click any Gantt bar to jump to its detailed logs, or click a pulse column to zoom into a time slice."
+msgstr ""
+
+msgid "Gantt Chart"
+msgstr ""
+
+msgid "Device Behavior Audit Detail (Gantt Chart)"
+msgstr ""
