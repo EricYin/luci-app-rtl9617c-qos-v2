@@ -3428,3 +3428,20 @@ export function build_audit_visual_stats(events, ip_to_mac, now_ts, dev_name_map
 		}
 	};
 };
+
+/* Detect whether `dnsmasq --version` includes compiled-in `nftset` support.
+ * Vanilla OpenWrt ships basic `dnsmasq` (`no-nftset`), while `dnsmasq-full` ships `nftset`. */
+export function parse_dnsmasq_nftset_support(version_text) {
+	if (type(version_text) != 'string' || version_text == '')
+		return false;
+	for (let line in split(version_text, '\n')) {
+		if (index(line, 'Compile time options:') < 0)
+			continue;
+		let opts = split(trim(line), /\s+/);
+		if (index(opts, 'nftset') >= 0)
+			return true;
+		if (index(opts, 'no-nftset') >= 0)
+			return false;
+	}
+	return false;
+}

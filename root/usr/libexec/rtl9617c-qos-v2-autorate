@@ -119,6 +119,14 @@ function read_qdisc_show(tc, dev) {
 	return out;
 }
 
+function find_tc_bin() {
+	for (let p in ['/usr/libexec/tc-tiny', '/usr/libexec/tc-full', '/usr/libexec/tc-bpf', '/sbin/tc', '/usr/sbin/tc']) {
+		if (access(p, 'x'))
+			return p;
+	}
+	return null;
+}
+
 function apply_rate_kbps(cfg, rate_kbps) {
 	let mode = cfg.target_mode;
 	if (mode == 'auto' || mode == 'pe_fq') {
@@ -133,8 +141,8 @@ function apply_rate_kbps(cfg, rate_kbps) {
 		}
 	}
 	if (mode == 'auto' || mode == 'tc_tbf') {
-		let tc = access('/usr/libexec/tc-tiny', 'x') ? '/usr/libexec/tc-tiny' : '/usr/sbin/tc';
-		if (access(tc, 'x') && access(`/sys/class/net/${cfg.wan_dev}`, 'r')) {
+		let tc = find_tc_bin();
+		if (tc && access(`/sys/class/net/${cfg.wan_dev}`, 'r')) {
 			let live = qos.parse_tc_qdisc(read_qdisc_show(tc, cfg.wan_dev));
 			if (live.has_tbf && live.tbf_is_root && live.tbf_handle) {
 				/* Preserve child 10: ets 8-VoQ scheduler when adapting TBF rate */

@@ -1296,5 +1296,10 @@ let pp_gudp_blk = q.build_dpi_rules_payload(
 assert_eq('pp_gudp_blk_zero_slots', pp_gudp_blk.audit_plan.custom_slots_used, 0);
 assert_true('pp_gudp_blk_bsig', index(pp_gudp_blk.payload, 'bsig blk_blk_all_udp Block_All_UDP 17 0 0 0 0 - - 0') >= 0);
 
+/* OpenWrt default dnsmasq (no-nftset) vs dnsmasq-full (nftset) detection */
+assert_true('qos_dm_nftset_full', q.parse_dnsmasq_nftset_support('Dnsmasq version 2.91\nCompile time options: IPv6 GNU-getopt UBus DHCP no-ipset nftset auth DNSSEC\n'));
+assert_true('qos_dm_nftset_basic', !q.parse_dnsmasq_nftset_support('Dnsmasq version 2.91\nCompile time options: IPv6 GNU-getopt UBus DHCP no-ipset no-nftset no-auth\n'));
+assert_true('qos_dm_nftset_empty', !q.parse_dnsmasq_nftset_support(''));
+
 print(`test_qos_v2: ${passed} passed, ${failed} failed\n`);
 exit(failed > 0 ? 1 : 0);

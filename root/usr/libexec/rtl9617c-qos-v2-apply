@@ -644,9 +644,31 @@ function apply_wan_mcast_drop(enabled, global_sec) {
 	return 0;
 }
 
+let _dnsmasq_nftset_cache = null;
+function probe_dnsmasq_nftset() {
+	if (_dnsmasq_nftset_cache != null)
+		return _dnsmasq_nftset_cache;
+	let bin = access('/usr/sbin/dnsmasq', 'x') ? '/usr/sbin/dnsmasq'
+		: (access('/sbin/dnsmasq', 'x') ? '/sbin/dnsmasq' : null);
+	if (!bin) {
+		_dnsmasq_nftset_cache = false;
+		return false;
+	}
+	let p = popen(bin + ' --version 2>&1', 'r');
+	let out = p ? p.read('all') : '';
+	if (p)
+		p.close();
+	_dnsmasq_nftset_cache = qos.parse_dnsmasq_nftset_support(out);
+	return _dnsmasq_nftset_cache;
+}
+
 function apply_dnsmasq_nftset(dnsmasq_conf) {
 	if (getenv('RTL9617C_DRY_RUN'))
 		return 0;
+	if (dnsmasq_conf != '' && !probe_dnsmasq_nftset()) {
+		log_warn('dnsmasq lacks nftset support (OpenWrt default dnsmasq); skipping 90-rtl9617c-qos-v2-apps.conf to avoid breaking DNS. Install dnsmasq-full to enable dnsmasq nftset app matching.');
+		dnsmasq_conf = '';
+	}
 	let dirs = glob('/tmp/dnsmasq.*.d');
 	if (!length(dirs))
 		return 0;
