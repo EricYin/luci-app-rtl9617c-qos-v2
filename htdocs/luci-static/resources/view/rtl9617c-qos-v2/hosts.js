@@ -1,19 +1,89 @@
 'use strict';
 'require view';
 'require dom';
-'require form';
-'require uci';
+'require rpc';
 'require ui';
 'require rtl9617c-qos-v2.common as q';
+
+function hDecl(method, params) {
+	var spec = { object: 'luci.rtl9617c-qos-v2', method: method, expect: { '': {} }, reject: true };
+	if (params) spec.params = params;
+	return rpc.declare(spec);
+}
+
+var callHostStatus = (q && typeof q.callHostStatus === 'function')
+	? q.callHostStatus : hDecl('host_status');
+var callHostSave = hDecl('host_save', [
+	'id', 'enabled', 'name', 'mac', 'action', 'ingress_kbps', 'egress_kbps',
+	'schedule_enabled', 'schedule_days', 'schedule_start', 'schedule_end'
+]);
+var callHostToggle = (q && typeof q.callHostToggle === 'function')
+	? q.callHostToggle : hDecl('host_toggle', ['id', 'enabled']);
+var callHostDelete = (q && typeof q.callHostDelete === 'function')
+	? q.callHostDelete : hDecl('host_delete', ['id']);
+var callHostClearCounters = (q && typeof q.callHostClearCounters === 'function')
+	? q.callHostClearCounters : hDecl('host_clear_counters', ['mac']);
+var callSetQosEnabled = (q && typeof q.callSetQosEnabled === 'function')
+	? q.callSetQosEnabled : hDecl('set_qos_enabled', ['enabled']);
+
+var HOST_QUICK_PRESETS = [
+	{
+		icon: '🌙',
+		btnLabel: 'Night Silent Blackhole (22:00–07:00)',
+		action: 'block',
+		schedule_enabled: true,
+		schedule_days: '1,2,3,4,5,6,7',
+		schedule_start: '22:00',
+		schedule_end: '07:00'
+	},
+	{
+		icon: '🚫',
+		btnLabel: 'Immediate Silent Blackhole (24/7)',
+		action: 'block',
+		schedule_enabled: false
+	},
+	{
+		icon: '📱',
+		btnLabel: 'Mobile / TV Cap (20M / 50M)',
+		action: 'limit',
+		ingress_kbps: 20000,
+		egress_kbps: 50000,
+		schedule_enabled: false
+	},
+	{
+		icon: '💻',
+		btnLabel: 'PC / NAS Cap (100M / 300M)',
+		action: 'limit',
+		ingress_kbps: 100000,
+		egress_kbps: 300000,
+		schedule_enabled: false
+	},
+	{
+		icon: '📊',
+		btnLabel: 'Traffic Monitor Only (Unlimited)',
+		action: 'limit',
+		ingress_kbps: 0,
+		egress_kbps: 0,
+		schedule_enabled: false
+	}
+];
+
+function fmtKbpsCompact(kbps) {
+	var n = Number(kbps || 0);
+	if (!isFinite(n) || n <= 0) return '';
+	if (n >= 1000000) return (n / 1000000).toFixed(2).replace(/\.?0+$/, '') + ' Gbps';
+	if (n >= 1000) return (n / 1000).toFixed(2).replace(/\.?0+$/, '') + ' Mbps';
+	return Math.round(n) + ' kbps';
+}
 
 function computeRates(next, prev) {
 	var out = {};
 	if (!next || !prev || !next.hostpol || !prev.hostpol)
 		return out;
 	var dtMs = Number(next.uptime_ms || 0) - Number(prev.uptime_ms || 0);
-	if (!isFinite(dtMs) || dtMs <= 0)
+	if (!isFinite(dtMs) || dtMs < 500 || dtMs > 60000)
 		dtMs = (Number(next.queried_at || 0) - Number(prev.queried_at || 0)) * 1000;
-	if (!isFinite(dtMs) || dtMs <= 0)
+	if (!isFinite(dtMs) || dtMs < 500 || dtMs > 60000)
 		return out;
 
 	var prevMap = {};
@@ -25,125 +95,348 @@ function computeRates(next, prev) {
 		var old = prevMap[item.mac];
 		if (!old)
 			return;
-		var dRx = Number(item.rx_bytes || 0) - Number(old.rx_bytes || 0);
-		var dTx = Number(item.tx_bytes || 0) - Number(old.tx_bytes || 0);
+		var dRx = Math.max(0, Number(item.rx_bytes || 0) - Number(old.rx_bytes || 0));
+		var dTx = Math.max(0, Number(item.tx_bytes || 0) - Number(old.tx_bytes || 0));
 		out[item.mac] = {
-			in_bps: dRx >= 0 ? (dRx * 8000 / dtMs) : 0,
-			out_bps: dTx >= 0 ? (dTx * 8000 / dtMs) : 0
+			in_bps: (dRx * 8000) / dtMs,
+			out_bps: (dTx * 8000) / dtMs
 		};
 	});
 	return out;
 }
 
-function renderLiveHosts(container, data, prevData, hints) {
-	var hp = (data && data.hostpol) || {};
-	var fe = (data && data.fe_summary) || {};
-	var rates = computeRates(data, prevData);
-	var items = hp.items || [];
-
-	var nameByMac = {};
-	uci.sections('rtl9617c_qos_v2', 'host', function(s) {
-		if (s.mac)
-			nameByMac[String(s.mac).toLowerCase()] = s.name || '';
-	});
-
-	var rows = items.map(function(item) {
-		var mac = String(item.mac || '').toLowerCase();
-		var hint = hints[mac];
-		var label = nameByMac[mac] || (hint && hint.name) || _('Unnamed Device');
-		var ipText = (hint && hint.ips && hint.ips.length) ? hint.ips[0] : '';
-		var r = rates[mac] || {};
-
-		var clearBtn = L.hasViewPermission() ? E('button', {
-			type: 'button',
-			class: 'btn cbi-button',
-			click: function() {
-				clearBtn.disabled = true;
-				q.callClearHostMib(mac).then(function(res) {
-					clearBtn.disabled = false;
-					if (res && res.ok === false) {
-						ui.addNotification(null, E('p', {}, [_('Clear failed: %s').format(res.error || '')]), 'error');
-						return;
-					}
-					ui.addNotification(null, E('p', {}, [_('Cleared cumulative traffic counters for device %s.').format(mac)]), 'info');
-				}).catch(function(err) {
-					clearBtn.disabled = false;
-					ui.addNotification(null, E('p', {}, [_('Clear failed: %s').format(err.message || String(err))]), 'error');
-				});
-			}
-		}, [_('Clear Traffic')]) : '—';
-
-		var inMode = item.ingress_vm >= 0 ? _('Policer %d').format(item.ingress_vm) : _('Stats only');
-		var outMode = item.egress_vm >= 0 ? _('Policer %d').format(item.egress_vm) : _('Stats only');
-
-		return E('tr', {}, [
-			E('td', { class: 'rq-mono' }, [String(item.idx)]),
-			E('td', {}, [
-				E('strong', {}, [label]),
-				ipText ? E('div', { class: 'rq-note', style: 'margin:2px 0 0' }, [ipText]) : null
-			]),
-			E('td', { class: 'rq-mono' }, [mac]),
-			E('td', {}, [q.formatKbpsLimit(item.ingress_kbps)]),
-			E('td', {}, [q.formatKbpsLimit(item.egress_kbps)]),
-			E('td', { class: 'rq-mono' }, [
-				_('UL #%d (%s) / DL #%d (%s)').format(item.ingress_pol1, inMode, item.egress_pol1, outMode)
-			]),
-			E('td', { class: 'rq-mono' }, [q.formatBps(r.in_bps != null ? r.in_bps : 0)]),
-			E('td', { class: 'rq-mono' }, [q.formatBps(r.out_bps != null ? r.out_bps : 0)]),
-			E('td', { class: 'rq-mono' }, [
-				'↑ ' + q.formatBytes(item.rx_bytes) + ' / ↓ ' + q.formatBytes(item.tx_bytes)
-			]),
-			E('td', {}, [clearBtn])
+return view.extend({
+	load: function() {
+		return Promise.all([
+			callHostStatus().catch(function() { return null; }),
+			q.callHostHints().catch(function() { return {}; })
 		]);
-	});
+	},
 
-	if (!rows.length) {
-		rows.push(E('tr', {}, [
-			E('td', { colspan: 10, class: 'rq-note' }, [
-				_('No active per-device rate limiting or traffic monitoring rules yet. Click "Add" under "Per-Device Rate Limiting Rules" below, choose a LAN device, and click "Save & Apply".')
-			])
-		]));
-	}
+	render: function(loaded) {
+		var initData = (loaded && loaded[0]) || {};
+		var hints = q.normalizeHints(loaded ? loaded[1] : {});
+		var hintMacs = Object.keys(hints).sort();
 
-	var clearAllBtn = (L.hasViewPermission() && items.length > 0) ? E('button', {
-		type: 'button',
-		class: 'btn cbi-button',
-		click: function() {
-			clearAllBtn.disabled = true;
-			q.callClearHostMib('').then(function(res) {
-				clearAllBtn.disabled = false;
-				if (res && res.ok === false) {
-					ui.addNotification(null, E('p', {}, [_('Clear failed: %s').format(res.error || '')]), 'error');
-					return;
+		var state = {
+			data: initData,
+			prevData: null,
+			rates: {},
+			togglingGlobal: false
+		};
+		var canWrite = L.hasViewPermission();
+		var liveMount = E('div');
+		var triggerRefresh = null;
+
+		function openHostModal(initial, isEdit) {
+			if (!canWrite) return;
+			var draft = {
+				id: isEdit ? String((initial && initial.id) || '') : '',
+				enabled: initial && initial.enabled !== false,
+				action: (initial && initial.action === 'block') ? 'block' : 'limit',
+				name: String((initial && initial.name) || ''),
+				mac: String((initial && initial.mac) || '').toLowerCase(),
+				ul_mbps: (initial && Number(initial.ingress_kbps || 0) > 0) ? String(Number((Number(initial.ingress_kbps) / 1000).toFixed(3))) : '0',
+				dl_mbps: (initial && Number(initial.egress_kbps || 0) > 0) ? String(Number((Number(initial.egress_kbps) / 1000).toFixed(3))) : '0',
+				schedule_enabled: !!(initial && initial.schedule_enabled),
+				schedule_days: String((initial && initial.schedule_days) || '1,2,3,4,5,6,7'),
+				schedule_start: String((initial && initial.schedule_start) || '22:00'),
+				schedule_end: String((initial && initial.schedule_end) || '07:00'),
+				saving: false,
+				error: ''
+			};
+
+			var modalBody = E('div', { class: 'rq-cat-modal rq-applim-modal' });
+
+			function renderModalBody() {
+				var isBlk = (draft.action === 'block');
+
+				var actionBtns = [
+					E('button', {
+						type: 'button',
+						class: 'rq-applim-action-btn' + (!isBlk ? ' is-limit-active' : ''),
+						click: function() {
+							draft.action = 'limit';
+							draft.error = '';
+							renderModalBody();
+						}
+					}, ['⚡ ' + _('Hardware Rate Limit / Monitor (ASIC)')]),
+					E('button', {
+						type: 'button',
+						class: 'rq-applim-action-btn' + (isBlk ? ' is-block-active' : ''),
+						click: function() {
+							draft.action = 'block';
+							draft.error = '';
+							renderModalBody();
+						}
+					}, ['🚫 ' + _('Silent Blacklist (Drop All Packets)')])
+				];
+
+				var devSel = E('select', {
+					change: function(ev) {
+						var m = ev.target.value;
+						if (!m) return;
+						draft.mac = m;
+						var h = hints[m];
+						if (h && h.name && !draft.name.trim())
+							draft.name = h.name;
+						renderModalBody();
+					}
+				}, [E('option', { value: '' }, [_('— Pick an online LAN device (optional) —')])].concat(hintMacs.map(function(m) {
+					return E('option', {
+						value: m,
+						selected: draft.mac === m ? 'selected' : null
+					}, [hints[m].label]);
+				})));
+
+				var macInp = E('input', {
+					type: 'text',
+					value: draft.mac,
+					placeholder: 'aa:bb:cc:dd:ee:ff',
+					spellcheck: 'false',
+					input: function(ev) { draft.mac = ev.target.value.trim().toLowerCase(); }
+				});
+
+				var nameInp = E('input', {
+					type: 'text',
+					maxlength: '48',
+					value: draft.name,
+					placeholder: _('e.g., Living Room TV / Kid iPad / Study PC'),
+					input: function(ev) { draft.name = ev.target.value; }
+				});
+
+				/* Rate controls (when action === 'limit') */
+				var ulPillSpecs = [0, 10, 20, 30, 50, 100, 300, 500, 1000];
+				var dlPillSpecs = [0, 20, 50, 100, 200, 300, 500, 1000];
+				var ulPresets = [];
+				var dlPresets = [];
+				function syncPills(btns, specs, valStr) {
+					var cur = String(Number(valStr || 0));
+					btns.forEach(function(b, idx) {
+						if (b && b.classList)
+							b.classList.toggle('is-active', String(specs[idx]) === cur);
+					});
 				}
-				ui.addNotification(null, E('p', {}, [_('Cleared cumulative traffic counters for all devices.')]), 'info');
-			}).catch(function(err) {
-				clearAllBtn.disabled = false;
-				ui.addNotification(null, E('p', {}, [_('Clear failed: %s').format(err.message || String(err))]), 'error');
-			});
-		}
-	}, [_('Clear All Traffic')]) : null;
+				var ulInp = E('input', {
+					type: 'number', min: '0', max: '32767', step: 'any',
+					value: draft.ul_mbps,
+					placeholder: _('0 = unlimited (stats only)'),
+					input: function(ev) { draft.ul_mbps = ev.target.value; syncPills(ulPresets, ulPillSpecs, draft.ul_mbps); }
+				});
+				var dlInp = E('input', {
+					type: 'number', min: '0', max: '32767', step: 'any',
+					value: draft.dl_mbps,
+					placeholder: _('0 = unlimited (stats only)'),
+					input: function(ev) { draft.dl_mbps = ev.target.value; syncPills(dlPresets, dlPillSpecs, draft.dl_mbps); }
+				});
 
-	dom.content(container, [
-		q.guideCard(_('How to Use (Per-Device Rate Limiting & Traffic Monitoring)'), [
-			_('1. Click "Add" under "Per-Device Rate Limiting Rules" below and select your phone, PC, or TV from the "Device MAC Address" dropdown.'),
-			_('2. Speed unit conversion: 1000 kbps ≈ 1 Mbps (e.g. 50000 for 50 Mbps, 100000 for 100 Mbps, 1000000 for 1000 Mbps).'),
-			_('3. To monitor real-time speed and total traffic for a device without throttling it, set both "Upload Limit" and "Download Limit" to 0 (0 = unlimited, stats only).'),
-			_('4. After editing rules, click "Save & Apply" (or "Apply Rules Now" at the top right). The ASIC takes over rate limiting and accounting immediately with zero CPU usage.')
-		]),
-		E('div', { class: 'rq-grid' }, [
-			q.card(_('Monitored Devices'),
+				ulPresets = ulPillSpecs.map(function(m) {
+					var isCur = String(Number(draft.ul_mbps || 0)) === String(m);
+					return E('button', {
+						type: 'button',
+						class: 'rq-applim-pill' + (isCur ? ' is-active' : ''),
+						click: function() { draft.ul_mbps = String(m); ulInp.value = String(m); syncPills(ulPresets, ulPillSpecs, draft.ul_mbps); }
+					}, [m === 0 ? _('Unlimited') : (m + 'M')]);
+				});
+				dlPresets = dlPillSpecs.map(function(m) {
+					var isCur = String(Number(draft.dl_mbps || 0)) === String(m);
+					return E('button', {
+						type: 'button',
+						class: 'rq-applim-pill' + (isCur ? ' is-active' : ''),
+						click: function() { draft.dl_mbps = String(m); dlInp.value = String(m); syncPills(dlPresets, dlPillSpecs, draft.dl_mbps); }
+					}, [m === 0 ? _('Unlimited') : (m + 'M')]);
+				});
+
+				var actionSection = isBlk
+					? E('div', { class: 'rq-applim-block-note' }, [
+						E('strong', {}, [_('Silent Packet Blackhole (No Disconnect / No Reject): ')]),
+						_('Keeps the device associated on Wi-Fi/Ethernet with its DHCP lease intact and never sends TCP RST or ICMP Reject. All upload and download data packets (IPv4/IPv6, DNS, proxy/OpenClash, and existing hardware-offloaded flows) are silently dropped in both directions, and none of the 32 Host Policing vmeters are consumed. Caution: do not block your own management device.')
+					])
+					: E('div', {}, [
+						E('div', { class: 'rq-applim-rate-grid' }, [
+							E('div', { class: 'rq-cat-field' }, [
+								E('label', {}, [_('Upload Limit (Mbps) · 0 = Unlimited (Stats Only)')]),
+								ulInp,
+								E('div', { class: 'rq-applim-pills' }, ulPresets)
+							]),
+							E('div', { class: 'rq-cat-field' }, [
+								E('label', {}, [_('Download Limit (Mbps) · 0 = Unlimited (Stats Only)')]),
+								dlInp,
+								E('div', { class: 'rq-applim-pills' }, dlPresets)
+							])
+						]),
+						E('div', { class: 'rq-applim-hint', style: 'margin-top:8px' }, [
+							_('Enforced directly in the RTL9617C L3TE Host Policing ASIC at 0% CPU. Setting 0/0 monitors live speed and cumulative bytes without consuming a hardware limiter.')
+						])
+					]);
+
+				var errBox = draft.error ? E('div', { class: 'rq-cat-result is-error' }, [draft.error]) : null;
+
+				var saveBtn = E('button', {
+					type: 'button',
+					class: 'btn cbi-button ' + (isBlk ? 'cbi-button-remove' : 'cbi-button-apply'),
+					disabled: draft.saving ? 'disabled' : null,
+					click: function() {
+						if (draft.saving) return;
+						var macCheck = q.validUnicastMac(draft.mac);
+						if (macCheck !== true) {
+							draft.error = macCheck;
+							renderModalBody();
+							return;
+						}
+						var schedErr = q.validateScheduleDraft(draft);
+						if (schedErr !== true) {
+							draft.error = schedErr;
+							renderModalBody();
+							return;
+						}
+						var ulK = isBlk ? 0 : Math.max(0, Math.min(32767999, Math.round((parseFloat(draft.ul_mbps) || 0) * 1000)));
+						var dlK = isBlk ? 0 : Math.max(0, Math.min(32767999, Math.round((parseFloat(draft.dl_mbps) || 0) * 1000)));
+
+						draft.saving = true;
+						draft.error = '';
+						renderModalBody();
+
+						callHostSave(
+							draft.id,
+							draft.enabled,
+							draft.name.trim(),
+							draft.mac.trim().toLowerCase(),
+							draft.action,
+							ulK,
+							dlK,
+							draft.schedule_enabled,
+							draft.schedule_days,
+							draft.schedule_start,
+							draft.schedule_end
+						).then(function(res) {
+							draft.saving = false;
+							if (!res || !res.ok) {
+								draft.error = (res && res.error) ? _(res.error) : _('Failed to save device rule');
+								renderModalBody();
+								return;
+							}
+							ui.hideModal();
+							var msg;
+							if (res.schedule_enabled && !res.schedule_active) {
+								msg = _('Scheduled device rule saved (%s–%s); currently waiting for active time window.').format(draft.schedule_start, draft.schedule_end);
+							} else if (res.action === 'block') {
+								msg = _('Silent packet blackhole activated for %s and existing offloaded flows flushed.').format(res.mac);
+							} else {
+								msg = _('Per-device hardware rate limit applied immediately for %s.').format(res.mac);
+							}
+							ui.addNotification(null, E('p', {}, [msg]), 'info');
+							if (triggerRefresh) triggerRefresh();
+						}).catch(function(err) {
+							draft.saving = false;
+							draft.error = _('Save failed: %s').format(err && err.message ? err.message : String(err));
+							renderModalBody();
+						});
+					}
+				}, [draft.saving ? _('Applying…') : (isBlk ? _('Save & Silent Drop') : _('Save & Apply to ASIC'))]);
+
+				dom.content(modalBody, [
+					E('div', { class: 'rq-cat-field' }, [
+						E('label', {}, [_('Policy Action')]),
+						E('div', { class: 'rq-applim-action-row' }, actionBtns)
+					]),
+					E('div', { class: 'rq-cat-field' }, [
+						E('label', {}, [_('Select Online LAN Device')]),
+						devSel
+					]),
+					E('div', { class: 'rq-applim-rate-grid' }, [
+						E('div', { class: 'rq-cat-field' }, [
+							E('label', {}, [_('Device MAC Address')]),
+							macInp
+						]),
+						E('div', { class: 'rq-cat-field' }, [
+							E('label', {}, [_('Device Remark Name (Optional)')]),
+							nameInp
+						])
+					]),
+					actionSection,
+					q.renderScheduleEditor(draft, renderModalBody),
+					errBox,
+					E('div', { class: 'rq-cat-footer' }, [
+						E('span'),
+						E('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, [
+							E('button', { type: 'button', class: 'btn cbi-button', click: function() { ui.hideModal(); } }, [_('Cancel')]),
+							saveBtn
+						])
+					])
+				]);
+			}
+
+			renderModalBody();
+			var initBlk = (draft.action === 'block');
+			ui.showModal(
+				isEdit
+					? (initBlk ? _('Edit Device Silent-Blackhole Rule') : _('Edit Per-Device Rate Limit'))
+					: (initBlk ? _('Silent-Block Device (Drop All Packets)') : _('Add Per-Device Hardware Rate Limit')),
+				[modalBody]
+			);
+		}
+
+		function renderLive() {
+			var d = state.data || {};
+			var hp = d.hostpol || {};
+			var fe = d.fe_summary || {};
+			var rules = d.rules || [];
+			var qosEnabled = (d.qos_enabled !== false);
+
+			var activeLimitCnt = 0;
+			var activeBlockCnt = 0;
+			var waitingSchedCnt = 0;
+			rules.forEach(function(r) {
+				if (r.enabled) {
+					if (r.schedule_enabled && !r.schedule_active)
+						waitingSchedCnt++;
+					else if (r.action === 'block')
+						activeBlockCnt++;
+					else
+						activeLimitCnt++;
+				}
+			});
+
+			var qosPausedBanner = !qosEnabled ? E('div', { class: 'rq-cat-result is-error', style: 'margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap' }, [
+				E('div', {}, [
+					E('strong', {}, [_('Master QoS Service is Disabled: ')]),
+					_('All per-device hardware rate limits and silent-block blackholes are paused while Master Smart SQM v2 is off.')
+				]),
+				canWrite ? E('button', {
+					type: 'button',
+					class: 'btn cbi-button cbi-button-apply rq-btn-sm',
+					disabled: state.togglingGlobal ? 'disabled' : null,
+					click: function() {
+						state.togglingGlobal = true;
+						renderLive();
+						callSetQosEnabled(true).then(function() {
+							state.togglingGlobal = false;
+							if (triggerRefresh) triggerRefresh();
+						}).catch(function(err) {
+							state.togglingGlobal = false;
+							ui.addNotification(null, E('p', {}, [err.message || String(err)]), 'error');
+							renderLive();
+						});
+					}
+				}, [_('Enable Master QoS')]) : null
+			]) : null;
+
+			/* KPI Row */
+			var k1 = q.card(_('Active Device Limits & Blacklist'),
 				hp.available ? q.badge(_('Hardware Engine Ready'), 'good') : q.badge(_('Driver Not Ready'), 'danger'),
 				[
 					E('div', { class: 'rq-kpi' }, [
-						_('%d / %d devices').format(hp.entries_used || 0, hp.entries_max || 32)
+						_('%d limited · %d blocked (%d total)').format(activeLimitCnt, activeBlockCnt, rules.length)
 					]),
-					q.meterBar(hp.entries_used || 0, hp.entries_max || 32),
 					E('p', { class: 'rq-note' }, [
-						_('Supports up to 32 LAN devices with independent rate limits or traffic counters (each device gets dedicated hardware upload and download accounting channels).')
+						_('HostPol active: %d / %d devices').format(hp.entries_used || 0, hp.entries_max || 32)
+						+ (d.router_time && d.router_time.text ? (' · ' + _('Router time: %s').format(d.router_time.text)) : '')
+						+ (waitingSchedCnt > 0 ? (' · ' + _('%d waiting schedule').format(waitingSchedCnt)) : '')
 					])
-				]),
-			q.card(_('Hardware Rate Limiters Used'),
+				]);
+
+			var k2 = q.card(_('Hardware Rate Limiters Used'),
 				q.badge(_('32 total (UL + DL)'), (hp.vmeters_used || 0) >= 28 ? 'warn' : 'good'),
 				[
 					E('div', { class: 'rq-kpi' }, [
@@ -151,156 +444,335 @@ function renderLiveHosts(container, data, prevData, hints) {
 					]),
 					q.meterBar(hp.vmeters_used || 0, hp.vmeters_max || 32),
 					E('p', { class: 'rq-note' }, [
-						_('Each non-zero upload or download limit consumes 1 hardware limiter; setting 0 (stats only, unlimited) does not consume a hardware limiter.')
+						_('Each non-zero upload or download limit consumes 1 hardware limiter; 0 (stats only), silent-block rules, and sleeping schedules consume 0 hardware limiters.')
 					])
+				]);
+
+			var clearAllBtn = (canWrite && (rules.length > 0 || (hp.items || []).length > 0)) ? E('button', {
+				type: 'button',
+				class: 'btn cbi-button rq-btn-sm',
+				click: function() {
+					callHostClearCounters('').then(function(res) {
+						if (res && res.ok === false) {
+							ui.addNotification(null, E('p', {}, [_('Clear failed: %s').format(res.error || '')]), 'error');
+							return;
+						}
+						ui.addNotification(null, E('p', {}, [_('Cleared cumulative traffic and silent-drop counters for all devices.')]), 'info');
+						if (triggerRefresh) triggerRefresh();
+					}).catch(function(err) {
+						ui.addNotification(null, E('p', {}, [_('Clear failed: %s').format(err.message || String(err))]), 'error');
+					});
+				}
+			}, [_('Clear Counters')]) : null;
+
+			var k3 = q.card(_('Silent Drops & Hardware Flows'), clearAllBtn || q.badge(_('ASIC Line-Rate Forwarding'), (fe.pol_host || 0) > 0 ? 'good' : ''), [
+				E('div', { class: 'rq-kpi' }, [
+					_('%d pkts dropped (%s)').format(Number(d.blocked_pkts_total || 0), q.formatBytes(d.blocked_bytes_total || 0))
 				]),
-			q.card(_('Matched Hardware-Offloaded Flows'),
-				q.badge(_('ASIC Line-Rate Forwarding'), (fe.pol_host || 0) > 0 ? 'good' : ''),
-				q.activeFlowSummary(
-					fe.pol_host || 0,
-					fe.total || 0,
-					_('Currently %d active hardware-offloaded flows (changing dynamically as connections open/age), of which %d are bound to per-device rate limiting/accounting channels (IPv4 & IPv6 bidirectional).').format(
-						fe.total || 0,
-						fe.pol_host || 0
+				E('p', { class: 'rq-note' }, [
+					_('Active hardware-offloaded flows: %d total · %d bound to per-device policing/accounting (IPv4 & IPv6 bidirectional).').format(
+						fe.total || 0, fe.pol_host || 0
 					)
-				))
-		]),
-		q.card(_('Active Device Rate Limits & Live Traffic'), clearAllBtn, [
-			E('div', { class: 'rq-table-wrap' }, [
-				E('table', { class: 'rq-table' }, [
-					E('thead', {}, [
-						E('tr', {}, [
-							E('th', {}, [_('#')]),
-							E('th', {}, [_('Device Name / IP')]),
-							E('th', {}, [_('MAC Address')]),
-							E('th', {}, [_('Upload Limit')]),
-							E('th', {}, [_('Download Limit')]),
-							E('th', {}, [_('Hardware Channels')]),
-							E('th', {}, [_('Live Upload Speed')]),
-							E('th', {}, [_('Live Download Speed')]),
-							E('th', {}, [_('Total Upload / Download')]),
-							E('th', {}, [_('Action')])
+				])
+			]);
+
+			/* Quick Presets + Add / Block Card */
+			var presetBtns = HOST_QUICK_PRESETS.map(function(p) {
+				return E('button', {
+					type: 'button',
+					class: 'btn cbi-button rq-btn-sm',
+					click: function() { openHostModal(p, false); }
+				}, [p.icon + ' ' + _(p.btnLabel)]);
+			});
+
+			var headerActs = canWrite ? E('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, [
+				E('button', {
+					type: 'button',
+					class: 'btn cbi-button cbi-button-remove rq-btn-sm',
+					click: function() { openHostModal({ action: 'block' }, false); }
+				}, ['🚫 ' + _('+ Block Device (Silent Drop)')]),
+				E('button', {
+					type: 'button',
+					class: 'btn cbi-button cbi-button-apply rq-btn-sm',
+					click: function() { openHostModal({ action: 'limit', ingress_kbps: 20000, egress_kbps: 50000 }, false); }
+				}, [_('+ Add Device Rate Limit')])
+			]) : null;
+
+			var presetCard = canWrite ? q.card(_('Quick Per-Device Rate-Limit & Silent-Blackhole Presets'), headerActs, [
+				E('div', { class: 'rq-applim-presets' }, presetBtns),
+				E('p', { class: 'rq-note', style: 'margin:8px 0 0' }, [
+					_('Pick a preset or click "+ Block Device (Silent Drop)" to silently drop all packets for a LAN MAC (with optional weekly/overnight schedule) without kicking it off Wi-Fi or sending TCP RST/ICMP Reject.')
+				])
+			]) : null;
+
+			/* Rules Table */
+			var rows = rules.map(function(r) {
+				var mac = String(r.mac || '').toLowerCase();
+				var isBlk = (r.action === 'block');
+				var isWaitingSched = !!(r.enabled && r.schedule_enabled && !r.schedule_active);
+				var hint = hints[mac];
+				var label = r.name || (hint && hint.name) || _('Unnamed Device');
+				var ipText = (hint && hint.ips && hint.ips.length) ? hint.ips[0] : '';
+				var rt = state.rates[mac] || {};
+				var ulText = fmtKbpsCompact(r.ingress_kbps);
+				var dlText = fmtKbpsCompact(r.egress_kbps);
+
+				var toggleCb = E('input', {
+					type: 'checkbox',
+					checked: r.enabled ? 'checked' : null,
+					disabled: !canWrite ? 'disabled' : null,
+					change: function(ev) {
+						var want = !!ev.target.checked;
+						toggleCb.disabled = true;
+						callHostToggle(r.id, want).then(function(res) {
+							toggleCb.disabled = false;
+							if (!res || !res.ok) {
+								ev.target.checked = !want;
+								ui.addNotification(null, E('p', {}, [_('Toggle failed: %s').format((res && res.error) || '')]), 'error');
+								return;
+							}
+							if (triggerRefresh) triggerRefresh();
+						}).catch(function(err) {
+							toggleCb.disabled = false;
+							ev.target.checked = !want;
+							ui.addNotification(null, E('p', {}, [err.message || String(err)]), 'error');
+						});
+					}
+				});
+
+				var engineEl;
+				if (!r.enabled) {
+					engineEl = E('span', { class: 'rq-note', style: 'margin:0' }, [_('Disabled')]);
+				} else if (isWaitingSched) {
+					engineEl = E('div', { class: 'rq-mono' }, [
+						E('span', { class: 'rq-sched-tag is-waiting' }, ['💤 ' + _('Waiting Schedule')]),
+						E('div', { class: 'rq-note', style: 'margin:2px 0 0;font-size:11px' }, [_('0 limiters used')])
+					]);
+				} else if (isBlk) {
+					engineEl = E('div', { class: 'rq-mono' }, [
+						E('span', { class: 'rq-block-tag' }, ['🚫 ' + _('Silent Drop')]),
+						E('div', { class: 'rq-note', style: 'margin:2px 0 0;font-size:11px' }, [
+							d.mac_block_supported ? _('Pre + Bridge + DPI') : _('Pre + Bridge')
+						])
+					]);
+				} else if (r.hw_active) {
+					var inMode = r.ingress_vm >= 0 ? _('Policer %d').format(r.ingress_vm) : _('Stats only');
+					var outMode = r.egress_vm >= 0 ? _('Policer %d').format(r.egress_vm) : _('Stats only');
+					engineEl = E('div', { class: 'rq-mono' }, [
+						E('strong', {}, ['HostPol #' + r.idx]),
+						E('div', { class: 'rq-note', style: 'margin:2px 0 0;font-size:11px' }, [
+							_('UL #%d (%s) / DL #%d (%s)').format(r.ingress_pol1, inMode, r.egress_pol1, outMode)
+						])
+					]);
+				} else {
+					engineEl = E('span', { class: 'rq-note', style: 'margin:0' }, [qosEnabled ? _('Waiting Apply') : _('Paused')]);
+				}
+
+				var trafficCell;
+				if (isBlk) {
+					var bPkts = Number(r.blocked_pkts || 0);
+					var bBytes = Number(r.blocked_bytes || 0);
+					trafficCell = E('td', { class: 'rq-mono' }, [
+						bPkts > 0
+							? E('div', {}, [
+								E('div', { class: 'rq-applim-drop' }, [_('Silent dropped: %d pkts (%s)').format(bPkts, q.formatBytes(bBytes))]),
+								E('div', { class: 'rq-note', style: 'margin:2px 0 0;font-size:11px' }, [
+									'↑' + (r.blocked_rx_pkts || 0) + ' / ↓' + ((r.blocked_tx_pkts || 0) + (r.blocked_dpi_pkts || 0))
+								])
+							])
+							: E('span', { class: 'rq-note', style: 'margin:0' }, [_('0 pkts dropped')])
+					]);
+				} else {
+					trafficCell = E('td', { class: 'rq-mono' }, [
+						'↑ ' + q.formatBytes(r.rx_bytes || 0) + ' / ↓ ' + q.formatBytes(r.tx_bytes || 0)
+					]);
+				}
+
+				return E('tr', { style: (r.enabled && !isWaitingSched) ? '' : 'opacity:0.65' }, [
+					E('td', { style: 'text-align:center' }, [toggleCb]),
+					E('td', { class: 'rq-wrap' }, [
+						E('div', { style: 'display:flex;align-items:center;gap:6px;flex-wrap:wrap' }, [
+							E('strong', {}, [label]),
+							isBlk ? E('span', { class: 'rq-block-tag' }, ['🚫 ' + _('Silent Drop')]) : null,
+							q.scheduleBadge(r)
+						]),
+						E('div', { class: 'rq-note rq-mono', style: 'margin:3px 0 0' }, [
+							mac + (ipText ? (' · ' + ipText) : '')
 						])
 					]),
-					E('tbody', {}, rows)
-				])
-			])
-		])
-	]);
-}
-
-return view.extend({
-	load: function() {
-		return Promise.all([
-			uci.load('rtl9617c_qos_v2'),
-			q.callHostHints()
-		]);
-	},
-
-	render: function(loaded) {
-		var hints = q.normalizeHints(loaded ? loaded[1] : {});
-		var liveMount = E('div');
-
-		var m = new form.Map('rtl9617c_qos_v2', null, null);
-
-		var sg = m.section(form.NamedSection, 'global', 'global', _('Master Service Switch'));
-		sg.anonymous = true;
-		sg.addremove = false;
-
-		var en = sg.option(form.Flag, 'enabled', _('Enable Hardware QoS & Rate Limiting Service'),
-			_('Global master switch: disabling pauses and removes all per-device rate limits, app priority rules, and port shaping rules from hardware.'));
-		en.rmempty = false;
-		en.default = '1';
-
-		var s = m.section(form.GridSection, 'host', _('Per-Device Rate Limiting Rules (Add, Edit, Delete)'),
-			_('Add LAN devices to configure independent max upload and download speeds (in kbps; 100000 = 100 Mbps). Set 0 for unlimited speed with hardware traffic statistics only.'));
-		s.addremove = true;
-		s.anonymous = true;
-		s.sortable = true;
-		s.nodescriptions = true;
-
-		var o;
-
-		o = s.option(form.Flag, 'enabled', _('Enable'));
-		o.default = '1';
-		o.rmempty = false;
-		o.editable = true;
-
-		o = s.option(form.Value, 'name', _('Device Remark Name'));
-		o.placeholder = _('e.g., Living Room TV / Study PC');
-		o.rmempty = true;
-
-		o = s.option(form.Value, 'mac', _('Device MAC Address'));
-		o.rmempty = false;
-		o.placeholder = 'aa:bb:cc:dd:ee:ff';
-		Object.keys(hints).sort().forEach(function(mac) {
-			o.value(mac, hints[mac].label);
-		});
-		o.validate = function(section_id, val) {
-			var res = q.validUnicastMac(val);
-			if (res !== true)
-				return res;
-			var norm = String(val).trim().toLowerCase();
-			var dup = false;
-			uci.sections('rtl9617c_qos_v2', 'host', function(sec) {
-				if (sec['.name'] !== section_id && sec.mac &&
-				    String(sec.mac).trim().toLowerCase() === norm)
-					dup = true;
+					E('td', {}, [engineEl]),
+					E('td', { class: 'rq-mono' }, [
+						isBlk
+							? E('span', { class: 'rq-block-tag' }, [_('Drop All')])
+							: (ulText ? E('span', { class: 'rq-limit-tag' }, ['↑ ' + ulText]) : E('span', { class: 'rq-note', style: 'margin:0' }, [_('Unlimited')]))
+					]),
+					E('td', { class: 'rq-mono' }, [
+						isBlk
+							? E('span', { class: 'rq-block-tag' }, [_('Drop All')])
+							: (dlText ? E('span', { class: 'rq-limit-tag' }, ['↓ ' + dlText]) : E('span', { class: 'rq-note', style: 'margin:0' }, [_('Unlimited')]))
+					]),
+					E('td', { class: 'rq-mono' }, [
+						isBlk
+							? E('span', { class: 'rq-note', style: 'margin:0' }, ['—'])
+							: E('div', {}, [
+								E('div', { style: (rt.in_bps || 0) > 0 ? 'color:var(--rq-accent);font-weight:600' : 'color:var(--rq-muted)' }, ['↑ ' + q.formatBps(rt.in_bps || 0)]),
+								E('div', { style: (rt.out_bps || 0) > 0 ? 'color:var(--rq-good);font-weight:600' : 'color:var(--rq-muted)' }, ['↓ ' + q.formatBps(rt.out_bps || 0)])
+							])
+					]),
+					trafficCell,
+					canWrite ? E('td', {}, [
+						E('div', { style: 'display:flex;gap:6px;flex-wrap:wrap' }, [
+							E('button', {
+								type: 'button',
+								class: 'btn cbi-button rq-btn-sm',
+								click: function() { openHostModal(r, true); }
+							}, [_('Edit')]),
+							E('button', {
+								type: 'button',
+								class: 'btn cbi-button rq-btn-sm',
+								click: function() {
+									callHostClearCounters(mac).then(function() {
+										ui.addNotification(null, E('p', {}, [_('Cleared counters for device %s.').format(mac)]), 'info');
+										if (triggerRefresh) triggerRefresh();
+									}).catch(function(err) {
+										ui.addNotification(null, E('p', {}, [_('Clear failed: %s').format(err.message || String(err))]), 'error');
+									});
+								}
+							}, [_('Clear')]),
+							E('button', {
+								type: 'button',
+								class: 'btn cbi-button cbi-button-remove rq-btn-sm',
+								click: function() {
+									var msg = isBlk
+										? _('Remove silent-block rule for "%s" (%s) and restore network access?').format(label, mac)
+										: _('Delete rate limit for "%s" (%s)?').format(label, mac);
+									if (!window.confirm(msg))
+										return;
+									callHostDelete(r.id).then(function(res) {
+										if (!res || !res.ok) {
+											ui.addNotification(null, E('p', {}, [_('Delete failed: %s').format((res && res.error) || '')]), 'error');
+											return;
+										}
+										ui.addNotification(null, E('p', {}, [
+											isBlk
+												? _('Removed silent-block rule for %s and restored access.').format(mac)
+												: _('Removed rate limit for %s from ASIC.').format(mac)
+										]), 'info');
+										if (triggerRefresh) triggerRefresh();
+									}).catch(function(err) {
+										ui.addNotification(null, E('p', {}, [err.message || String(err)]), 'error');
+									});
+								}
+							}, [_('Delete')])
+						])
+					]) : null
+				]);
 			});
-			if (dup)
-				return _('This MAC address already exists in the list; please do not add duplicates');
-			return true;
-		};
 
-		o = s.option(form.Value, 'ingress_kbps', _('Upload Limit (kbps)'));
-		o.datatype = 'range(0,32767999)';
-		o.default = '0';
-		o.rmempty = false;
-		o.placeholder = _('0 = Unlimited (stats only)');
-		o.value('0', _('0 (Unlimited, upload stats only)'));
-		o.value('10000', _('10000 (~10 Mbps)'));
-		o.value('30000', _('30000 (~30 Mbps)'));
-		o.value('50000', _('50000 (~50 Mbps)'));
-		o.value('100000', _('100000 (~100 Mbps)'));
-		o.value('300000', _('300000 (~300 Mbps)'));
-		o.value('500000', _('500000 (~500 Mbps)'));
-		o.value('1000000', _('1000000 (~1000 Mbps)'));
+			if (!rows.length) {
+				rows.push(E('tr', {}, [
+					E('td', { colspan: canWrite ? 8 : 7, class: 'rq-note' }, [
+						_('No per-device rate-limit or silent-block rules configured yet. Click "+ Block Device (Silent Drop)" to blackhole a LAN device, or "+ Add Device Rate Limit" for ASIC bandwidth capping.')
+					])
+				]));
+			}
 
-		o = s.option(form.Value, 'egress_kbps', _('Download Limit (kbps)'));
-		o.datatype = 'range(0,32767999)';
-		o.default = '0';
-		o.rmempty = false;
-		o.placeholder = _('0 = Unlimited (stats only)');
-		o.value('0', _('0 (Unlimited, download stats only)'));
-		o.value('20000', _('20000 (~20 Mbps)'));
-		o.value('50000', _('50000 (~50 Mbps)'));
-		o.value('100000', _('100000 (~100 Mbps)'));
-		o.value('200000', _('200000 (~200 Mbps)'));
-		o.value('500000', _('500000 (~500 Mbps)'));
-		o.value('1000000', _('1000000 (~1000 Mbps)'));
+			var masterToggleBtn = canWrite ? E('button', {
+				type: 'button',
+				class: 'btn cbi-button rq-btn-sm',
+				disabled: state.togglingGlobal ? 'disabled' : null,
+				click: function() {
+					var want = !qosEnabled;
+					if (!want && !window.confirm(_('Disable Master Smart SQM v2 service? All hardware rate limits and silent-block rules will pause.')))
+						return;
+					state.togglingGlobal = true;
+					renderLive();
+					callSetQosEnabled(want).then(function() {
+						state.togglingGlobal = false;
+						if (triggerRefresh) triggerRefresh();
+					}).catch(function(err) {
+						state.togglingGlobal = false;
+						ui.addNotification(null, E('p', {}, [err.message || String(err)]), 'error');
+						renderLive();
+					});
+				}
+			}, [qosEnabled ? _('Master QoS: On') : _('Master QoS: Off')]) : null;
+
+			var tableCard = q.card(_('Per-Device Rate-Limit & Silent-Blackhole Rules'),
+				E('div', { style: 'display:flex;align-items:center;gap:8px;flex-wrap:wrap' }, [
+					q.badge(_('%d rules').format(rules.length), (activeLimitCnt > 0 || activeBlockCnt > 0) ? 'good' : ''),
+					masterToggleBtn
+				]),
+				[
+					E('div', { class: 'rq-table-wrap' }, [
+						E('table', { class: 'rq-table' }, [
+							E('thead', {}, [
+								E('tr', {}, [
+									E('th', { style: 'width:48px;text-align:center' }, [_('On')]),
+									E('th', {}, [_('Device Name / MAC / Schedule')]),
+									E('th', {}, [_('Engine / Mode')]),
+									E('th', {}, [_('Upload Policy')]),
+									E('th', {}, [_('Download Policy')]),
+									E('th', {}, [_('Live Speed')]),
+									E('th', {}, [_('Total Traffic & Drops')]),
+									canWrite ? E('th', {}, [_('Action')]) : null
+								])
+							]),
+							E('tbody', {}, rows)
+						])
+					])
+				]);
+
+			dom.content(liveMount, [
+				qosPausedBanner,
+				q.guideCard(_('How to Use (Per-Device Rate Limiting, Silent Blacklist & Schedules)'), [
+					_('1. Hardware Rate Limit / Monitor: Click "+ Add Device Rate Limit" to cap a LAN MAC\'s upload/download speed in the RTL9617C ASIC at 0% CPU (set 0/0 for unlimited traffic monitoring only).'),
+					_('2. Silent Packet Blackhole: Click "+ Block Device (Silent Drop)" to keep the device connected to Wi-Fi/LAN (ARP/DHCP/ND intact, zero TCP RST or ICMP Reject) while silently dropping 100% of its bidirectional traffic (including OpenClash proxy and active offloaded flows).'),
+					_('3. Scheduled Windows: Both rate limits and silent-block rules support weekly schedules (including overnight ranges like 22:00–07:00). Outside the scheduled window, access/speed is restored automatically.')
+				]),
+				E('div', { class: 'rq-grid' }, [k1, k2, k3]),
+				presetCard,
+				tableCard
+			]);
+		}
+
+		renderLive();
 
 		var applimitLink = E('a', {
 			href: L.url('admin/network/rtl9617c_qos_v2/applimit'),
 			class: 'btn cbi-button rq-btn-sm',
-			style: 'display:none'
+			style: (initData && initData.dpi_available) ? '' : 'display:none'
 		}, [_('App & Domain Limits ↗')]);
 
-		return m.render().then(function(formNode) {
-			return q.setupLivePage(
-				_('Per-Device Upload / Download Rate Limiting & Traffic Stats'),
-				_('Configure independent upload/download rate limits and live traffic statistics by MAC address for LAN phones, PCs, NAS, or TVs. All policing and accounting runs directly in the RTL9617C ASIC with zero CPU usage.'),
-				liveMount,
-				function(next, prev) {
-					applimitLink.style.display = (next && next.dpi && next.dpi.available) ? '' : 'none';
-					renderLiveHosts(liveMount, next, prev, hints);
-				},
-				formNode,
-				{
-					extraControls: [
-						function() { return applimitLink; }
-					]
+		var pageEl = q.setupLivePage(
+			_('Per-Device Rate Limiting & Silent Blacklist'),
+			_('Configure per-MAC ASIC upload/download rate limits or silent packet-drop blackholes (keeps Wi-Fi/LAN link alive, drops all data packets) with optional weekly & overnight schedules.'),
+			liveMount,
+			function(next) {
+				if (next && next.ok) {
+					applimitLink.style.display = next.dpi_available ? '' : 'none';
+					state.rates = computeRates(next, state.data);
+					state.prevData = state.data;
+					state.data = next;
+					renderLive();
 				}
-			);
-		});
+			},
+			null,
+			{
+				interval: 4,
+				fetcher: function() { return callHostStatus(); },
+				extraControls: [
+					function(refresh) {
+						triggerRefresh = refresh;
+						return applimitLink;
+					}
+				]
+			}
+		);
+		var cssLink = document.getElementById('rtl9617c-qos-v2-css');
+		var wantHref = L.resource('rtl9617c-qos-v2/common.css') + '?v=20261218a';
+		if (cssLink && cssLink.getAttribute('href') !== wantHref)
+			cssLink.setAttribute('href', wantHref);
+		return pageEl;
 	}
 });

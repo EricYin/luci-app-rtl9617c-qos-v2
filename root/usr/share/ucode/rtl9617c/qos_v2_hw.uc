@@ -6,6 +6,7 @@ import { lsdir, readfile, readlink, stat } from 'fs';
 export const HOSTPOL_MAX_ENTRIES = 32;
 export const HOSTPOL_MAX_VMETERS = 32;
 export const HOSTPOL_RATE_MAX_KBPS = 32767999;
+export const HOST_BLOCK_MAX_ENTRIES = 64;
 
 export const TBF_MIN_BURST = 16384;
 export const TBF_MAX_BURST = 1048320;
@@ -33,7 +34,7 @@ export const DOS_DEFAULT_PORT_MASK = '0x00000000000000ff';
 export const NFT_INCLUDE_PATH = '/etc/nftables.d/90-rtl9617c-qos-v2.nft';
 export const APP_CATALOG_PATH = '/usr/share/rtl9617c-qos-v2/app_signatures.json';
 export const APP_CATALOG_CUSTOM_PATH = '/etc/rtl9617c-qos-v2/app_signatures.json';
-export const APP_CATALOG_MAX_APPS = 2000;
+export const APP_CATALOG_MAX_APPS = 16384;
 
 export const DEFAULT_APP_CATEGORIES = [
 	{ id: 'mobile_game', name: 'Mobile Games', default_cos: 6, desc: 'Honor of Kings, Peacekeeper Elite, Genshin Impact, TFT Mobile, etc.', count: 0 },
@@ -581,18 +582,253 @@ export function parse_dos(text) {
 	return out;
 };
 
+/* --- Unified Weekly / Time-Window Schedule Engine (Shared by App Limit & Host Rules) --- */
+const SCHED_DAY_MAP = {
+	'1': 1, 'mon': 1, 'monday': 1,
+	'2': 2, 'tue': 2, 'tuesday': 2,
+	'3': 3, 'wed': 3, 'wednesday': 3,
+	'4': 4, 'thu': 4, 'thursday': 4,
+	'5': 5, 'fri': 5, 'friday': 5,
+	'6': 6, 'sat': 6, 'saturday': 6,
+	'7': 7, '0': 7, 'sun': 7, 'sunday': 7
+};
+
+export function parse_schedule_time(raw) {
+	if (raw == null)
+		return null;
+	let s = trim('' + raw);
+	let m = match(s, /^([0-9]{1,2}):([0-9]{2})$/);
+	if (m == null)
+		return null;
+	let h = +m[1];
+	let mn = +m[2];
+	if (h < 0 || h > 23 || mn < 0 || mn > 59)
+		return null;
+	return {
+		text: sprintf('%02d:%02d', h, mn),
+		minutes: h * 60 + mn
+	};
+};
+
+export function parse_schedule_days(raw) {
+	let seen = {};
+	let days = [];
+	let mask = 0;
+	let toks = (type(raw) == 'array')
+		? raw
+		: split(trim('' + (raw ?? '')), /[[:space:],;]+/);
+	for (let t in toks) {
+		let k = lc(trim('' + (t ?? '')));
+		if (k == '')
+			continue;
+		if (exists(SCHED_DAY_MAP, k)) {
+			let d = SCHED_DAY_MAP[k];
+			if (!exists(seen, '' + d)) {
+				seen['' + d] = true;
+				push(days, d);
+				mask |= (1 << d);
+			}
+		}
+	}
+	sort(days, (a, b) => a - b);
+	return {
+		days,
+		mask,
+		text: join(',', map(days, (d) => '' + d))
+	};
+};
+
+export function normalize_schedule(sec) {
+	sec = sec || {};
+	let enabled = is_truthy(sec.schedule_enabled ?? '0');
+	let raw_days = sec.schedule_days;
+	let parsed_days = (raw_days != null && trim('' + raw_days) != '')
+		? parse_schedule_days(raw_days)
+		: parse_schedule_days('1,2,3,4,5,6,7');
+	let st = parse_schedule_time(sec.schedule_start ?? '22:00');
+	let en = parse_schedule_time(sec.schedule_end ?? '07:00');
+	let valid = !enabled || (length(parsed_days.days) > 0 && st != null && en != null);
+	let start_t = st || { text: '22:00', minutes: 22 * 60 };
+	let end_t = en || { text: '07:00', minutes: 7 * 60 };
+	return {
+		enabled,
+		days: parsed_days.days,
+		days_mask: parsed_days.mask,
+		days_text: parsed_days.text || '1,2,3,4,5,6,7',
+		start: start_t.text,
+		end: end_t.text,
+		start_min: start_t.minutes,
+		end_min: end_t.minutes,
+		overnight: start_t.minutes > end_t.minutes,
+		all_day: start_t.minutes == end_t.minutes,
+		valid
+	};
+};
+
+export function validate_schedule_input(args) {
+	args = args || {};
+	let enabled = is_truthy(args.schedule_enabled ?? '0');
+	if (!enabled) {
+		return {
+			ok: true,
+			schedule: {
+				enabled: false,
+				days: [1, 2, 3, 4, 5, 6, 7],
+				days_mask: 0xfe,
+				days_text: '1,2,3,4,5,6,7',
+				start: '22:00',
+				end: '07:00',
+				start_min: 22 * 60,
+				end_min: 7 * 60,
+				overnight: true,
+				all_day: false,
+				valid: true
+			}
+		};
+	}
+	let d = parse_schedule_days(args.schedule_days ?? '');
+	if (length(d.days) == 0)
+		return { ok: false, error: 'Please select at least one day of the week for the schedule' };
+	let st = parse_schedule_time(args.schedule_start);
+	let en = parse_schedule_time(args.schedule_end);
+	if (st == null || en == null)
+		return { ok: false, error: 'Schedule start and end times must be in HH:MM format (00:00-23:59)' };
+	return {
+		ok: true,
+		schedule: {
+			enabled: true,
+			days: d.days,
+			days_mask: d.mask,
+			days_text: d.text,
+			start: st.text,
+			end: en.text,
+			start_min: st.minutes,
+			end_min: en.minutes,
+			overnight: st.minutes > en.minutes,
+			all_day: st.minutes == en.minutes,
+			valid: true
+		}
+	};
+};
+
+export function is_schedule_active(sched, now_tm) {
+	if (!sched || !sched.enabled)
+		return true;
+	if (!sched.valid || !sched.days_mask)
+		return false;
+	let tm = now_tm || localtime();
+	if (!tm)
+		return true;
+	let today = (tm.iso_wday != null) ? tm.iso_wday : ((tm.wday == 0) ? 7 : tm.wday);
+	let yesterday = (today == 1) ? 7 : (today - 1);
+	let now_min = ((tm.hour || 0) * 60) + (tm.min || 0);
+	if (sched.start_min == sched.end_min)
+		return !!(sched.days_mask & (1 << today));
+	if (sched.start_min < sched.end_min)
+		return !!(sched.days_mask & (1 << today)) && now_min >= sched.start_min && now_min < sched.end_min;
+	/* Overnight cross-midnight window (e.g. 22:00 -> 07:00):
+	 *   >= start_min checks today's day mask; < end_min checks yesterday's day mask. */
+	if (now_min >= sched.start_min)
+		return !!(sched.days_mask & (1 << today));
+	if (now_min < sched.end_min)
+		return !!(sched.days_mask & (1 << yesterday));
+	return false;
+};
+
+export function has_any_scheduled_rules(app_limits, hosts) {
+	for (let s in (app_limits || [])) {
+		if (is_truthy(s.enabled ?? '1') && is_truthy(s.schedule_enabled ?? '0'))
+			return true;
+	}
+	for (let s in (hosts || [])) {
+		if (is_truthy(s.enabled ?? '1') && is_truthy(s.schedule_enabled ?? '0'))
+			return true;
+	}
+	return false;
+};
+
+export function compute_schedule_fingerprint(enabled, app_limits, hosts, now_tm) {
+	if (!enabled)
+		return { app_sig: 'off', host_sig: 'off' };
+	let tm = now_tm || localtime();
+	let ap = [];
+	for (let i = 0; i < length(app_limits || []); i++) {
+		let s = app_limits[i];
+		if (!is_truthy(s.enabled ?? '1'))
+			continue;
+		let sc = normalize_schedule(s);
+		if (!sc.enabled)
+			continue;
+		let act = is_schedule_active(sc, tm) ? '1' : '0';
+		push(ap, `${s['.name'] || i}:${act}`);
+	}
+	let hp = [];
+	for (let i = 0; i < length(hosts || []); i++) {
+		let s = hosts[i];
+		if (!is_truthy(s.enabled ?? '1'))
+			continue;
+		let sc = normalize_schedule(s);
+		if (!sc.enabled)
+			continue;
+		let act = is_schedule_active(sc, tm) ? '1' : '0';
+		push(hp, `${s['.name'] || i}:${trim('' + (s.action ?? 'limit'))}:${act}`);
+	}
+	return {
+		app_sig: join('|', ap),
+		host_sig: join('|', hp)
+	};
+};
+
+export function normalize_host_rule(sec, now_tm) {
+	sec = sec || {};
+	let id = trim('' + (sec['.name'] ?? sec.id ?? ''));
+	let enabled = is_truthy(sec.enabled ?? '1');
+	let mac = normalize_mac(sec.mac) || '';
+	let name = trim(replace('' + (sec.name ?? ''), /[[:cntrl:]]+/g, ' '));
+	let action = trim('' + (sec.action ?? 'limit')) == 'block' ? 'block' : 'limit';
+	let ingress_kbps = action == 'block' ? 0 : (parse_uint(sec.ingress_kbps ?? '0', 0, HOSTPOL_RATE_MAX_KBPS) ?? 0);
+	let egress_kbps = action == 'block' ? 0 : (parse_uint(sec.egress_kbps ?? '0', 0, HOSTPOL_RATE_MAX_KBPS) ?? 0);
+	let schedule = normalize_schedule(sec);
+	let schedule_active = is_schedule_active(schedule, now_tm);
+	let effective_active = enabled && schedule_active;
+	return {
+		id,
+		enabled,
+		name,
+		mac,
+		action,
+		ingress_kbps,
+		egress_kbps,
+		schedule,
+		schedule_enabled: schedule.enabled,
+		schedule_days: schedule.days_text,
+		schedule_start: schedule.start,
+		schedule_end: schedule.end,
+		schedule_active,
+		effective_active
+	};
+};
+
 /**
- * Validate and normalize enabled UCI 'host' entries.
+ * Validate and normalize active rate-limit UCI 'host' entries for L3TE Host Policing.
+ * Skips disabled entries, silent-block entries (action='block'), and scheduled entries
+ * currently outside their active time window.
  * Enforces hardware caps (32 MAC slots, 32 directional vmeters) and unique MACs.
  */
-export function build_host_desired(sections) {
+export function build_host_desired(sections, now_tm) {
 	let desired = {};
 	let ordered = [];
 	let warnings = [];
 	let vmeters = 0;
 
-	for (let sec in sections) {
+	for (let sec in (sections || [])) {
 		if (!is_truthy(sec.enabled ?? '1'))
+			continue;
+		let action = trim('' + (sec.action ?? 'limit')) == 'block' ? 'block' : 'limit';
+		if (action == 'block')
+			continue;
+		let sched = normalize_schedule(sec);
+		if (!is_schedule_active(sched, now_tm))
 			continue;
 		let mac = normalize_mac(sec.mac);
 		if (mac == null) {
@@ -630,6 +866,146 @@ export function build_host_desired(sections) {
 	}
 
 	return { desired, ordered, warnings, vmeters_used: vmeters };
+};
+
+/**
+ * Compile active per-device silent-blackhole (action='block') rules into:
+ *   1. inet fw4 prerouting -160 chain (drops all upload packets before OpenClash/routing/offload,
+ *      exempting DHCPv4/v6 & ICMPv6 ND so Wi-Fi/LAN link stays connected with zero RST/reject),
+ *   2. bridge postrouting chain (drops all return/download frames by ether daddr regardless of IP
+ *      rotation, exempting ARP/DHCP/RA-ND),
+ *   3. MAC list for instant /proc/rtl9617c_dpi/blocked_macs kernel flow teardown & offload block.
+ */
+export function build_host_block_plan(enabled, sections, now_tm) {
+	let macs = [];
+	let by_mac = {};
+	let warnings = [];
+
+	if (enabled) {
+		for (let sec in (sections || [])) {
+			if (!is_truthy(sec.enabled ?? '1'))
+				continue;
+			if (trim('' + (sec.action ?? 'limit')) != 'block')
+				continue;
+			let sched = normalize_schedule(sec);
+			if (!is_schedule_active(sched, now_tm))
+				continue;
+			let mac = normalize_mac(sec.mac);
+			if (mac == null) {
+				push(warnings, `Blocked host rule '${sec['.name'] || '?'}' skipped: invalid unicast MAC '${sec.mac || ''}'`);
+				continue;
+			}
+			if (exists(by_mac, mac))
+				continue;
+			if (length(macs) >= HOST_BLOCK_MAX_ENTRIES) {
+				push(warnings, `Blocked host limit (${HOST_BLOCK_MAX_ENTRIES}) exceeded; '${mac}' skipped`);
+				continue;
+			}
+			by_mac[mac] = { id: sec['.name'] || mac, mac, name: trim('' + (sec.name ?? '')) };
+			push(macs, mac);
+		}
+	}
+
+	if (length(macs) == 0) {
+		return {
+			macs,
+			by_mac,
+			count: 0,
+			warnings,
+			inet_chain: '',
+			bridge_table: ''
+		};
+	}
+
+	let mac_expr = length(macs) == 1 ? macs[0] : ('{ ' + join(', ', macs) + ' }');
+	let inet_lines = [
+		'\tchain rtl9617c_qos_v2_host_block {',
+		'\t\ttype filter hook prerouting priority -160; policy accept;',
+		`\t\tether saddr ${mac_expr} udp sport 68 udp dport 67 return`,
+		`\t\tether saddr ${mac_expr} udp sport 546 udp dport 547 return`,
+		`\t\tether saddr ${mac_expr} icmpv6 type { nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert } return`
+	];
+	let br_lines = [
+		'table bridge rtl9617c_qos_v2_br {',
+		'\tchain host_block_egress {',
+		'\t\ttype filter hook postrouting priority 0; policy accept;',
+		'\t\tether type arp return',
+		`\t\tether daddr ${mac_expr} ether type ip udp sport 67 udp dport 68 return`,
+		`\t\tether daddr ${mac_expr} ether type ip6 udp sport 547 udp dport 546 return`,
+		`\t\tether daddr ${mac_expr} ether type ip6 icmpv6 type { nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } return`
+	];
+	for (let m in macs) {
+		push(inet_lines, `\t\tether saddr ${m} counter drop comment "rtl9617c-qos-v2:__host_blk_rx_${m}"`);
+		push(br_lines, `\t\tether daddr ${m} counter drop comment "rtl9617c-qos-v2:__host_blk_tx_${m}"`);
+	}
+	push(inet_lines, '\t}');
+	push(br_lines, '\t}');
+	push(br_lines, '}');
+
+	return {
+		macs,
+		by_mac,
+		count: length(macs),
+		warnings,
+		inet_chain: join('\n', inet_lines) + '\n',
+		bridge_table: join('\n', br_lines) + '\n'
+	};
+};
+
+export function parse_host_block_counters(inet_txt, bridge_txt, dpi_bmac_txt) {
+	let by_mac = {};
+	let ensure = (m) => {
+		if (!exists(by_mac, m)) {
+			by_mac[m] = {
+				mac: m,
+				rx_pkts: 0, rx_bytes: 0,
+				tx_pkts: 0, tx_bytes: 0,
+				dpi_pkts: 0, dpi_bytes: 0,
+				total_pkts: 0, total_bytes: 0
+			};
+		}
+		return by_mac[m];
+	};
+
+	for (let line in split(inet_txt || '', '\n')) {
+		let m = match(line, /counter packets ([0-9]+) bytes ([0-9]+).*comment "rtl9617c-qos-v2:__host_blk_rx_([0-9a-fA-F:]{17})"/);
+		if (m != null) {
+			let rec = ensure(lc(m[3]));
+			rec.rx_pkts += +m[1];
+			rec.rx_bytes += +m[2];
+		}
+	}
+	for (let line in split(bridge_txt || '', '\n')) {
+		let m = match(line, /counter packets ([0-9]+) bytes ([0-9]+).*comment "rtl9617c-qos-v2:__host_blk_tx_([0-9a-fA-F:]{17})"/);
+		if (m != null) {
+			let rec = ensure(lc(m[3]));
+			rec.tx_pkts += +m[1];
+			rec.tx_bytes += +m[2];
+		}
+	}
+	for (let line in split(dpi_bmac_txt || '', '\n')) {
+		let s = trim(line);
+		if (s == '') continue;
+		let f = split(s, '\t');
+		if (length(f) >= 3) {
+			let mac = normalize_mac(f[0]);
+			if (mac != null) {
+				let rec = ensure(mac);
+				rec.dpi_pkts += +(f[1] || 0);
+				rec.dpi_bytes += +(f[2] || 0);
+			}
+		}
+	}
+
+	let total_pkts = 0, total_bytes = 0;
+	for (let k in keys(by_mac)) {
+		let r = by_mac[k];
+		r.total_pkts = r.rx_pkts + r.tx_pkts + r.dpi_pkts;
+		r.total_bytes = r.rx_bytes + r.tx_bytes + r.dpi_bytes;
+		total_pkts += r.total_pkts;
+		total_bytes += r.total_bytes;
+	}
+	return { by_mac, total_pkts, total_bytes };
 };
 
 /**
@@ -1178,8 +1554,8 @@ export function parse_batch_import(payload, opts, existing_catalog) {
 	let raw = '' + (payload ?? '');
 	if (trim(raw) == '')
 		return { ok: false, error: 'Import payload is empty' };
-	if (length(raw) > 524288)
-		return { ok: false, error: 'Import payload is too large (512 KB limit per import)' };
+	if (length(raw) > 4194304)
+		return { ok: false, error: 'Import payload is too large (4 MB limit per import)' };
 
 	let mode = (opts.mode == 'replace') ? 'replace' : 'merge';
 	let fmt = opts.format || 'auto';

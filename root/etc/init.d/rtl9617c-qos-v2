@@ -10,6 +10,7 @@ AUTORATE_BIN=/usr/libexec/rtl9617c-qos-v2-autorate
 AUDIT_LOG_BIN=/usr/libexec/rtl9617c-audit-logger
 SYSLOG_INIT=/etc/init.d/rtl9617c-audit-syslog
 NAS_INIT=/etc/init.d/rtl9617c-audit-nas
+SCHED_INIT=/etc/init.d/rtl9617c-qos-v2-sched
 
 start_service() {
 	[ -x "$APPLY_BIN" ] || chmod 0755 "$APPLY_BIN" 2>/dev/null
@@ -43,12 +44,14 @@ start_service() {
 		procd_close_instance
 	fi
 
-	# Exporters have their own procd services so endpoint edits never re-apply QoS.
+	# Exporters and schedule watcher have their own procd services so edits never re-apply full QoS.
 	[ ! -x "$SYSLOG_INIT" ] || "$SYSLOG_INIT" reload
 	[ ! -x "$NAS_INIT" ] || "$NAS_INIT" reload
+	[ ! -x "$SCHED_INIT" ] || "$SCHED_INIT" reload
 }
 
 stop_service() {
+	[ ! -x "$SCHED_INIT" ] || "$SCHED_INIT" stop
 	[ ! -x "$NAS_INIT" ] || "$NAS_INIT" stop
 	[ ! -x "$SYSLOG_INIT" ] || "$SYSLOG_INIT" stop
 	[ -x "$APPLY_BIN" ] || chmod 0755 "$APPLY_BIN" 2>/dev/null

@@ -1301,5 +1301,229 @@ assert_true('qos_dm_nftset_full', q.parse_dnsmasq_nftset_support('Dnsmasq versio
 assert_true('qos_dm_nftset_basic', !q.parse_dnsmasq_nftset_support('Dnsmasq version 2.91\nCompile time options: IPv6 GNU-getopt UBus DHCP no-ipset no-nftset no-auth\n'));
 assert_true('qos_dm_nftset_empty', !q.parse_dnsmasq_nftset_support(''));
 
+/* 22. Expanded DPI slot capacities (24K domains / 16K apps / 2K sigs) & legacy kmod cap fallback */
+assert_eq('dpi_cap_dom_const', q.DPI_MAX_DOM_RULES, 24576);
+assert_eq('dpi_cap_sig_const', q.DPI_MAX_SIG_RULES, 2048);
+assert_eq('dpi_cap_apps_const', q.DPI_MAX_APPS, 16384);
+assert_eq('app_cat_max_apps_const', q.APP_CATALOG_MAX_APPS, 16384);
+
+let dpi_st_caps = q.parse_dpi_status(join('\n', [
+	'enabled=1',
+	'dom_rules=13327',
+	'dom_cap=24576',
+	'sig_rules=25',
+	'sig_cap=2048',
+	'apps_count=8434',
+	'apps_cap=16384'
+]));
+assert_eq('dpi_status_dom_cap', dpi_st_caps.dom_cap, 24576);
+assert_eq('dpi_status_sig_cap', dpi_st_caps.sig_cap, 2048);
+assert_eq('dpi_status_apps_cap', dpi_st_caps.apps_cap, 16384);
+
+let big_apps = [];
+let big_by_id = {};
+let big_by_cat = { custom: [] };
+for (let bi = 0; bi < 1200; bi++) {
+	let aid = 'big_' + bi;
+	let a = {
+		id: aid,
+		name: 'BigApp' + bi,
+		cat: 'custom',
+		domains: [
+			`a${bi}.d1.example.org`,
+			`a${bi}.d2.example.org`,
+			`a${bi}.d3.example.org`,
+			`a${bi}.d4.example.org`
+		]
+	};
+	push(big_apps, a);
+	big_by_id[aid] = a;
+	push(big_by_cat.custom, a);
+}
+let big_cat = {
+	categories: [{ id: 'custom', name: 'Custom', default_cos: 5, count: length(big_apps) }],
+	apps: big_apps,
+	by_id: big_by_id,
+	by_cat: big_by_cat
+};
+let big_expanded = q.build_dpi_rules_payload(true, [], big_cat, '', [], true, { enabled: '1' }, []);
+assert_eq('dpi_big_expanded_doms', big_expanded.dom_count, 4800);
+assert_eq('dpi_big_expanded_cap', big_expanded.dom_cap, 24576);
+
+let big_legacy = q.build_dpi_rules_payload(true, [], big_cat, '', [], true, { enabled: '1' }, [], { dom_cap: 4000, sig_cap: 500 });
+assert_eq('dpi_big_legacy_doms', big_legacy.dom_count, 4000);
+assert_eq('dpi_big_legacy_cap', big_legacy.dom_cap, 4000);
+
+/* 23. Weekly/overnight schedules, scheduled app limits/blocks, and per-device silent blackhole */
+let st_ok = q.parse_schedule_time('7:05');
+assert_eq('sched_time_norm', st_ok.text, '07:05');
+assert_eq('sched_time_mins', st_ok.minutes, 425);
+assert_eq('sched_time_bad_hr', q.parse_schedule_time('24:00'), null);
+assert_eq('sched_time_bad_min', q.parse_schedule_time('12:60'), null);
+assert_eq('sched_time_bad_fmt', q.parse_schedule_time('noon'), null);
+
+let sd_mix = q.parse_schedule_days('sun, 1, wed, 1, 5, 0');
+assert_eq('sched_days_text', sd_mix.text, '1,3,5,7');
+assert_eq('sched_days_len', length(sd_mix.days), 4);
+
+let sv_off = q.validate_schedule_input({ schedule_enabled: '0', schedule_days: '', schedule_start: 'bad' });
+assert_eq('sched_val_off_ok', sv_off.ok, true);
+assert_eq('sched_val_off_en', sv_off.schedule.enabled, false);
+
+let sv_nodays = q.validate_schedule_input({ schedule_enabled: '1', schedule_days: '', schedule_start: '22:00', schedule_end: '07:00' });
+assert_eq('sched_val_nodays_fail', sv_nodays.ok, false);
+
+let sv_badtm = q.validate_schedule_input({ schedule_enabled: '1', schedule_days: '1,2,3', schedule_start: '25:00', schedule_end: '07:00' });
+assert_eq('sched_val_badtm_fail', sv_badtm.ok, false);
+
+let sv_ov = q.validate_schedule_input({ schedule_enabled: '1', schedule_days: '1,2,3,4,5', schedule_start: '22:00', schedule_end: '07:00' });
+assert_eq('sched_val_ov_ok', sv_ov.ok, true);
+assert_eq('sched_val_ov_flag', sv_ov.schedule.overnight, true);
+assert_eq('sched_val_ov_allday', sv_ov.schedule.all_day, false);
+
+/* Same-day schedule: Mon-Fri 08:00-18:00 */
+let sc_day = q.normalize_schedule({ schedule_enabled: '1', schedule_days: '1,2,3,4,5', schedule_start: '08:00', schedule_end: '18:00' });
+assert_eq('sched_day_mon_0800', q.is_schedule_active(sc_day, { wday: 1, hour: 8, min: 0 }), true);
+assert_eq('sched_day_mon_1759', q.is_schedule_active(sc_day, { wday: 1, hour: 17, min: 59 }), true);
+assert_eq('sched_day_mon_1800', q.is_schedule_active(sc_day, { wday: 1, hour: 18, min: 0 }), false);
+assert_eq('sched_day_sat_1000', q.is_schedule_active(sc_day, { wday: 6, hour: 10, min: 0 }), false);
+
+/* Full-day 24h schedule (start == end) on weekends (Sat/Sun = 6,7 -> wday 6, 0) */
+let sc_24h = q.normalize_schedule({ schedule_enabled: '1', schedule_days: '6,7', schedule_start: '00:00', schedule_end: '00:00' });
+assert_eq('sched_24h_allday', sc_24h.all_day, true);
+assert_eq('sched_24h_sun', q.is_schedule_active(sc_24h, { wday: 0, hour: 15, min: 30 }), true);
+assert_eq('sched_24h_mon', q.is_schedule_active(sc_24h, { wday: 1, hour: 15, min: 30 }), false);
+
+/* Overnight cross-midnight schedule: Mon-Fri 22:00-07:00
+ *   - Fri 22:30 -> active (Fri is selected)
+ *   - Sat 01:30 -> active (spillover from Fri night!)
+ *   - Sat 07:00 -> inactive (boundary exclusive)
+ *   - Sat 22:30 -> inactive (Sat is not selected)
+ *   - Sun 01:30 -> inactive (Sat was not selected)
+ *   - Mon 01:30 -> inactive (Sun was not selected)
+ *   - Mon 22:00 -> active (Mon is selected) */
+let sc_ov = sv_ov.schedule;
+assert_eq('sched_ov_fri_2230', q.is_schedule_active(sc_ov, { wday: 5, hour: 22, min: 30 }), true);
+assert_eq('sched_ov_sat_0130', q.is_schedule_active(sc_ov, { wday: 6, hour: 1, min: 30 }), true);
+assert_eq('sched_ov_sat_0700', q.is_schedule_active(sc_ov, { wday: 6, hour: 7, min: 0 }), false);
+assert_eq('sched_ov_sat_2230', q.is_schedule_active(sc_ov, { wday: 6, hour: 22, min: 30 }), false);
+assert_eq('sched_ov_sun_0130', q.is_schedule_active(sc_ov, { wday: 0, hour: 1, min: 30 }), false);
+assert_eq('sched_ov_mon_0130', q.is_schedule_active(sc_ov, { wday: 1, hour: 1, min: 30 }), false);
+assert_eq('sched_ov_mon_2200', q.is_schedule_active(sc_ov, { wday: 1, hour: 22, min: 0 }), true);
+
+/* Scheduled app_limit rules: sleeping rule uses 0 POL2 slots and emits no bdom/dom */
+let sched_app_rules = [
+	{
+		'.name': 'night_limit', enabled: '1', action: 'limit', match_type: 'domain',
+		domains: 'nightcap.example.com', ul_kbps: '5000', dl_kbps: '10000',
+		schedule_enabled: '1', schedule_days: '1,2,3,4,5', schedule_start: '22:00', schedule_end: '07:00'
+	},
+	{
+		'.name': 'night_block', enabled: '1', action: 'block', match_type: 'domain',
+		domains: 'nightblk.example.com',
+		schedule_enabled: '1', schedule_days: '1,2,3,4,5', schedule_start: '22:00', schedule_end: '07:00'
+	}
+];
+let tm_day_wed = { wday: 3, hour: 14, min: 0 };
+let tm_night_wed = { wday: 3, hour: 23, min: 0 };
+let dpi_sched_sleep = q.build_dpi_rules_payload(true, [], cat_sample, '', [], true, { enabled: '1' }, sched_app_rules, { now_tm: tm_day_wed });
+assert_eq('app_sched_sleep_slots', dpi_sched_sleep.audit_plan.custom_slots_used, 0);
+assert_eq('app_sched_sleep_has_blk', dpi_sched_sleep.audit_plan.has_blocks, false);
+assert_true('app_sched_sleep_no_lim', index(dpi_sched_sleep.payload, 'nightcap.example.com') < 0);
+assert_true('app_sched_sleep_no_blk', index(dpi_sched_sleep.payload, 'nightblk.example.com') < 0);
+
+let dpi_sched_wake = q.build_dpi_rules_payload(true, [], cat_sample, '', [], true, { enabled: '1' }, sched_app_rules, { now_tm: tm_night_wed });
+assert_eq('app_sched_wake_slots', dpi_sched_wake.audit_plan.custom_slots_used, 1);
+assert_eq('app_sched_wake_has_blk', dpi_sched_wake.audit_plan.has_blocks, true);
+assert_true('app_sched_wake_has_lim', index(dpi_sched_wake.payload, 'nightcap.example.com') >= 0);
+assert_true('app_sched_wake_has_blk_dom', index(dpi_sched_wake.payload, 'bdom blk_night_block') >= 0);
+
+/* Per-device rules: limit vs silent block + schedules */
+let host_mix = [
+	{
+		'.name': 'h_cap_day', enabled: '1', name: 'Study PC', mac: 'AA:BB:CC:DD:EE:01',
+		action: 'limit', ingress_kbps: '20000', egress_kbps: '50000',
+		schedule_enabled: '1', schedule_days: '1,2,3,4,5', schedule_start: '08:00', schedule_end: '18:00'
+	},
+	{
+		'.name': 'h_blk_night', enabled: '1', name: 'Kid iPad', mac: '02:96:17:c0:ff:01',
+		action: 'block', ingress_kbps: '99999', egress_kbps: '99999',
+		schedule_enabled: '1', schedule_days: '1,2,3,4,5', schedule_start: '22:00', schedule_end: '07:00'
+	},
+	{
+		'.name': 'h_blk_247', enabled: '1', name: 'IoT Cam', mac: '02:96:17:c0:ff:02',
+		action: 'block', schedule_enabled: '0'
+	},
+	{
+		'.name': 'h_blk_off', enabled: '0', name: 'Disabled', mac: '02:96:17:c0:ff:03',
+		action: 'block', schedule_enabled: '0'
+	}
+];
+
+let norm_blk = q.normalize_host_rule(host_mix[1], tm_day_wed);
+assert_eq('host_norm_action', norm_blk.action, 'block');
+assert_eq('host_norm_zero_rates', norm_blk.ingress_kbps + norm_blk.egress_kbps, 0);
+assert_eq('host_norm_sleep', norm_blk.schedule_active, false);
+assert_eq('host_norm_eff_sleep', norm_blk.effective_active, false);
+
+/* Daytime: h_cap_day active in HostPol, only h_blk_247 active in silent blackhole */
+let hd_day = q.build_host_desired(host_mix, tm_day_wed);
+assert_eq('host_des_day_len', length(hd_day.ordered), 1);
+assert_eq('host_des_day_mac', hd_day.ordered[0].mac, 'aa:bb:cc:dd:ee:01');
+assert_eq('host_des_day_vm', hd_day.vmeters_used, 2);
+
+let hb_day = q.build_host_block_plan(true, host_mix, tm_day_wed);
+assert_eq('host_blk_day_cnt', hb_day.count, 1);
+assert_eq('host_blk_day_mac0', hb_day.macs[0], '02:96:17:c0:ff:02');
+assert_true('host_blk_inet_prio', index(hb_day.inet_chain, 'hook prerouting priority -160; policy accept;') >= 0);
+assert_true('host_blk_inet_dhcp', index(hb_day.inet_chain, 'udp sport 68 udp dport 67 return') >= 0);
+assert_true('host_blk_inet_nd', index(hb_day.inet_chain, 'nd-neighbor-solicit') >= 0);
+assert_true('host_blk_inet_drop', index(hb_day.inet_chain, 'ether saddr 02:96:17:c0:ff:02 counter drop comment "rtl9617c-qos-v2:__host_blk_rx_02:96:17:c0:ff:02"') >= 0);
+assert_true('host_blk_br_arp', index(hb_day.bridge_table, 'ether type arp return') >= 0);
+assert_true('host_blk_br_dhcp', index(hb_day.bridge_table, 'ether type ip udp sport 67 udp dport 68 return') >= 0);
+assert_true('host_blk_br_drop', index(hb_day.bridge_table, 'ether daddr 02:96:17:c0:ff:02 counter drop comment "rtl9617c-qos-v2:__host_blk_tx_02:96:17:c0:ff:02"') >= 0);
+assert_true('host_blk_no_reject', index(hb_day.inet_chain + hb_day.bridge_table, 'reject') < 0);
+
+/* Nighttime: h_cap_day sleeps (0 HostPol vmeters), BOTH h_blk_night and h_blk_247 active */
+let hd_night = q.build_host_desired(host_mix, tm_night_wed);
+assert_eq('host_des_night_len', length(hd_night.ordered), 0);
+assert_eq('host_des_night_vm', hd_night.vmeters_used, 0);
+
+let hb_night = q.build_host_block_plan(true, host_mix, tm_night_wed);
+assert_eq('host_blk_night_cnt', hb_night.count, 2);
+assert_true('host_blk_night_set', index(hb_night.inet_chain, '{ 02:96:17:c0:ff:01, 02:96:17:c0:ff:02 }') >= 0);
+
+/* Master QoS disabled -> 0 blocked hosts */
+let hb_off = q.build_host_block_plan(false, host_mix, tm_night_wed);
+assert_eq('host_blk_master_off', hb_off.count, 0);
+assert_eq('host_blk_master_off_inet', hb_off.inet_chain, '');
+assert_eq('host_blk_master_off_br', hb_off.bridge_table, '');
+
+/* Host silent-drop counter aggregation across inet prerouting + bridge postrouting + DPI */
+let hbc = q.parse_host_block_counters(
+	'\t\tether saddr 02:96:17:c0:ff:01 counter packets 120 bytes 15000 drop comment "rtl9617c-qos-v2:__host_blk_rx_02:96:17:c0:ff:01"\n',
+	'\t\tether daddr 02:96:17:c0:ff:01 counter packets 45 bytes 32000 drop comment "rtl9617c-qos-v2:__host_blk_tx_02:96:17:c0:ff:01"\n',
+	'02:96:17:c0:ff:01\t8\t9600\n'
+);
+assert_eq('hbc_rx_pkts', hbc.by_mac['02:96:17:c0:ff:01'].rx_pkts, 120);
+assert_eq('hbc_tx_pkts', hbc.by_mac['02:96:17:c0:ff:01'].tx_pkts, 45);
+assert_eq('hbc_dpi_pkts', hbc.by_mac['02:96:17:c0:ff:01'].dpi_pkts, 8);
+assert_eq('hbc_total_pkts', hbc.total_pkts, 173);
+assert_eq('hbc_total_bytes', hbc.total_bytes, 56600);
+
+/* Schedule presence and fingerprint transitions */
+assert_eq('sched_has_any_true', q.has_any_scheduled_rules(sched_app_rules, []), true);
+assert_eq('sched_has_any_host', q.has_any_scheduled_rules([], host_mix), true);
+assert_eq('sched_has_any_false', q.has_any_scheduled_rules([], [host_mix[2], host_mix[3]]), false);
+let fp_day = q.compute_schedule_fingerprint(true, sched_app_rules, host_mix, tm_day_wed);
+let fp_night = q.compute_schedule_fingerprint(true, sched_app_rules, host_mix, tm_night_wed);
+assert_true('sched_fp_app_changes', fp_day.app_sig != fp_night.app_sig);
+assert_true('sched_fp_host_changes', fp_day.host_sig != fp_night.host_sig);
+
+/* DPI status mac_block_supported & blocked_mac_rules parsing */
+let dpi_st_mb = q.parse_dpi_status('enabled=1\nmac_block_supported=1\nblocked_mac_rules=3\n');
+assert_eq('dpi_status_mac_blk_sup', dpi_st_mb.mac_block_supported, 1);
+assert_eq('dpi_status_blk_mac_cnt', dpi_st_mb.blocked_mac_rules, 3);
+
 print(`test_qos_v2: ${passed} passed, ${failed} failed\n`);
 exit(failed > 0 ? 1 : 0);

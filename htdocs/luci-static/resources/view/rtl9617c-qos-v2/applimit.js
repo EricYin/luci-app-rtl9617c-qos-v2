@@ -13,8 +13,8 @@ function alDecl(method, params) {
 }
 var callApplimitStatus = (qos && typeof qos.callApplimitStatus === 'function')
 	? qos.callApplimitStatus : alDecl('applimit_status');
-/* Always declare with full params including action/proto/ports so a stale cached common.js never strips them. */
-var callApplimitSave = alDecl('applimit_save', ['id', 'enabled', 'name', 'match_type', 'app_ids', 'domains', 'category', 'dynamic_type', 'ul_kbps', 'dl_kbps', 'action', 'proto', 'ports']);
+/* Always declare with full params including action/proto/ports/schedule so a stale cached common.js never strips them. */
+var callApplimitSave = alDecl('applimit_save', ['id', 'enabled', 'name', 'match_type', 'app_ids', 'domains', 'category', 'dynamic_type', 'ul_kbps', 'dl_kbps', 'action', 'proto', 'ports', 'schedule_enabled', 'schedule_days', 'schedule_start', 'schedule_end']);
 var callApplimitToggle = (qos && typeof qos.callApplimitToggle === 'function')
 	? qos.callApplimitToggle : alDecl('applimit_toggle', ['id', 'enabled']);
 var callApplimitDelete = (qos && typeof qos.callApplimitDelete === 'function')
@@ -237,7 +237,7 @@ return view.extend({
 	load: function() {
 		return Promise.all([
 			callApplimitStatus().catch(function() { return null; }),
-			qos.callAppCatalog().catch(function() { return { categories: [], apps: [] }; })
+			qos.fetchAppCatalog().catch(function() { return { categories: [], apps: [] }; })
 		]);
 	},
 
@@ -277,6 +277,10 @@ return view.extend({
 				ports: String((initial && initial.ports) || ''),
 				ul_mbps: (initial && Number(initial.ul_kbps || 0) > 0) ? String(Number((Number(initial.ul_kbps) / 1000).toFixed(3))) : '0',
 				dl_mbps: (initial && Number(initial.dl_kbps || 0) > 0) ? String(Number((Number(initial.dl_kbps) / 1000).toFixed(3))) : '0',
+				schedule_enabled: !!(initial && initial.schedule_enabled),
+				schedule_days: String((initial && initial.schedule_days) || '1,2,3,4,5,6,7'),
+				schedule_start: String((initial && initial.schedule_start) || '22:00'),
+				schedule_end: String((initial && initial.schedule_end) || '07:00'),
 				appQuery: '',
 				appCat: '',
 				saving: false,
@@ -650,6 +654,13 @@ return view.extend({
 							}
 						}
 
+						var schedErr = qos.validateScheduleDraft(draft);
+						if (schedErr !== true) {
+							draft.error = schedErr;
+							renderModalBody();
+							return;
+						}
+
 						draft.saving = true;
 						draft.error = '';
 						renderModalBody();
@@ -667,7 +678,11 @@ return view.extend({
 							dlK,
 							draft.action,
 							draft.proto,
-							draft.ports
+							draft.ports,
+							draft.schedule_enabled,
+							draft.schedule_days,
+							draft.schedule_start,
+							draft.schedule_end
 						).then(function(res) {
 							draft.saving = false;
 							if (!res || !res.ok) {
@@ -676,13 +691,17 @@ return view.extend({
 								return;
 							}
 							ui.hideModal();
-							ui.addNotification(null, E('p', {}, [
-								res.action === 'block'
-									? _('App/domain block rule activated in kernel DPI and existing sessions flushed.')
-									: (res.fast_path
-										? _('Hardware rate limit updated live in ASIC (<5 ms, zero disconnection).')
-										: _('App/domain hardware rate-limit rule saved and synced to kernel DPI + L3TE POL2 ASIC.'))
-							]), 'info');
+							var okMsg;
+							if (res.schedule_enabled && !res.schedule_active) {
+								okMsg = _('Scheduled rule saved (%s–%s); currently waiting for active time window.').format(draft.schedule_start, draft.schedule_end);
+							} else if (res.action === 'block') {
+								okMsg = _('App/domain block rule activated in kernel DPI and existing sessions flushed.');
+							} else if (res.fast_path) {
+								okMsg = _('Hardware rate limit updated live in ASIC (<5 ms, zero disconnection).');
+							} else {
+								okMsg = _('App/domain hardware rate-limit rule saved and synced to kernel DPI + L3TE POL2 ASIC.');
+							}
+							ui.addNotification(null, E('p', {}, [okMsg]), 'info');
 							if (triggerRefresh) triggerRefresh();
 						}).catch(function(err) {
 							draft.saving = false;
@@ -727,6 +746,7 @@ return view.extend({
 					E('div', { class: 'rq-cat-tabs' }, modeBtns),
 					targetSection,
 					actionSection,
+					qos.renderScheduleEditor(draft, renderModalBody),
 					errBox,
 					E('div', { class: 'rq-cat-footer' }, [
 						E('span'),
@@ -756,12 +776,15 @@ return view.extend({
 			var rules = d.rules || [];
 			var activeLimitedCnt = 0;
 			var activeBlockedCnt = 0;
+			var waitingSchedCnt = 0;
 			var totalHwDrops = 0;
 			var totalBlockedPkts = Number(d.blocked_pkts_total || dpi.blocked_pkts || 0);
 			var totalBlockedBytes = Number(d.blocked_bytes_total || dpi.blocked_bytes || 0);
 			rules.forEach(function(r) {
 				if (r.enabled) {
-					if (r.action === 'block')
+					if (r.schedule_enabled && !r.schedule_active)
+						waitingSchedCnt++;
+					else if (r.action === 'block')
 						activeBlockedCnt++;
 					else if (r.ul_kbps > 0 || r.dl_kbps > 0)
 						activeLimitedCnt++;
@@ -801,7 +824,8 @@ return view.extend({
 						dpi.sig_rules || 0,
 						dpi.blocked_sig_rules || 0,
 						dpi.audit_quic ? _('On') : _('Off')
-					)
+					) + (d.router_time && d.router_time.text ? (' · ' + _('Router time: %s').format(d.router_time.text)) : '')
+					  + (waitingSchedCnt > 0 ? (' · ' + _('%d waiting schedule').format(waitingSchedCnt)) : '')
 				])
 			]);
 
@@ -937,8 +961,16 @@ return view.extend({
 					}
 				});
 
+				var isWaitingSched = !!(r.enabled && r.schedule_enabled && !r.schedule_active);
 				var hwSlotEl;
-				if (isBlk) {
+				if (isWaitingSched) {
+					hwSlotEl = E('div', { class: 'rq-mono' }, [
+						E('span', { class: 'rq-sched-tag is-waiting' }, ['💤 ' + _('Waiting Schedule')]),
+						E('div', { class: 'rq-note', style: 'margin:2px 0 0;font-size:11px' }, [
+							_('No POL2 slot used')
+						])
+					]);
+				} else if (isBlk) {
 					hwSlotEl = r.enabled
 						? E('div', { class: 'rq-mono' }, [
 							E('span', { class: 'rq-block-tag' }, ['🚫 ' + _('DPI Block')]),
@@ -980,13 +1012,14 @@ return view.extend({
 					]);
 				}
 
-				return E('tr', { style: r.enabled ? '' : 'opacity:0.58' }, [
+				return E('tr', { style: (r.enabled && !isWaitingSched) ? '' : 'opacity:0.65' }, [
 					E('td', { style: 'text-align:center' }, [toggleCb]),
 					E('td', { class: 'rq-wrap' }, [
 						E('div', { style: 'display:flex;align-items:center;gap:6px;flex-wrap:wrap' }, [
 							E('strong', {}, [r.name || r.id]),
 							isBlk ? E('span', { class: 'rq-block-tag' }, ['🚫 ' + _('Blocked')]) : null,
-							E('span', { class: 'rq-dev-src' + (r.match_type === 'domain' ? ' is-dhcp' : ((r.match_type === 'apps' || r.match_type === 'proto_port') ? ' is-alias' : '')) }, [matchTypeLabel(r.match_type)])
+							E('span', { class: 'rq-dev-src' + (r.match_type === 'domain' ? ' is-dhcp' : ((r.match_type === 'apps' || r.match_type === 'proto_port') ? ' is-alias' : '')) }, [matchTypeLabel(r.match_type)]),
+							qos.scheduleBadge(r)
 						]),
 						E('div', { class: 'rq-cat-chips', style: 'margin-top:4px' }, chips)
 					]),
@@ -1085,7 +1118,8 @@ return view.extend({
 				qos.guideCard(_('How to Use (App & Domain Rate Limiting & Blacklist)'), [
 					_('1. Hardware Rate Limit: Click a Quick Preset or "+ Add App / Domain Limit" to cap upload/download speed of any domain, single app, or multi-app combo directly in L3TE POL2 ASIC at 0% CPU.'),
 					_('2. App / Domain Blacklist (Block): Click "+ Block App / Domain" (or switch Policy Action to Blacklist in the editor) to immediately block any app, custom domain, entire app category, or BT/P2P at the first packet via kernel DPI (DoH-proof, supports TLS & QUIC v1/v2 SNI, zero POL2 slots consumed).'),
-					_('3. Instant Effect & Reversibility: Enabling a block rule immediately flushes matching offloaded sessions to cut off active connections; toggling it off or deleting it restores access within seconds.')
+					_('3. Instant Effect & Reversibility: Enabling a block rule immediately flushes matching offloaded sessions to cut off active connections; toggling it off or deleting it restores access within seconds.'),
+					_('4. Scheduled Windows: Both rate limits and block rules support weekly time schedules (including overnight ranges like 22:00–07:00). Outside the scheduled window, rules pause automatically and free their POL2 slot.')
 				]),
 				E('div', { class: 'rq-grid' }, [k1, k2, k3]),
 				presetCard,
@@ -1124,7 +1158,7 @@ return view.extend({
 		);
 		/* Ensure latest common.css cache-buster even if browser held an older common.js */
 		var cssLink = document.getElementById('rtl9617c-qos-v2-css');
-		var wantHref = L.resource('rtl9617c-qos-v2/common.css') + '?v=20261208a';
+		var wantHref = L.resource('rtl9617c-qos-v2/common.css') + '?v=20261218a';
 		if (cssLink && cssLink.getAttribute('href') !== wantHref)
 			cssLink.setAttribute('href', wantHref);
 		return pageEl;

@@ -55,9 +55,9 @@ function getSampleDomainsImport() {
 	].join('\n');
 }
 
-/* Chunked loader so even 1000+ custom apps never exceed the 64 KB ubus message limit. */
+/* Chunked loader so even 16K+ custom apps never exceed the 1 MiB ubus message limit. */
 function fetchFullCatalogPaged() {
-	var pageSize = 120;
+	var pageSize = 600;
 	var acc = { version: '', source: '', custom: false, categories: [], apps: [] };
 
 	function nextChunk(offset) {
@@ -352,10 +352,16 @@ function openCatalogManager(initialTab, onDirtyClose) {
 				class: 'btn cbi-button rq-btn-sm',
 				style: 'margin:8px auto;display:flex',
 				click: function() {
-					state.limit = filtered.length;
+					state.limit = (filtered.length - visible.length > 300)
+						? (state.limit + 200)
+						: filtered.length;
 					renderList();
 				}
-			}, [_('Show all %d (showing %d)').format(filtered.length, visible.length)]) : null;
+			}, [
+				(filtered.length - visible.length > 300)
+					? _('Load more (%d / %d)').format(visible.length, filtered.length)
+					: _('Show all %d (showing %d)').format(filtered.length, visible.length)
+			]) : null;
 
 			var colTitle = (qLower || state.filterCat)
 				? _('App / Category (%d)').format(filtered.length)
@@ -628,8 +634,8 @@ function openCatalogManager(initialTab, onDirtyClose) {
 			change: function(ev) {
 				var file = ev.target.files && ev.target.files[0];
 				if (!file) return;
-				if (file.size > 524288) {
-					state.importResult = { ok: false, error: _('File exceeds 512 KB limit.') };
+				if (file.size > 4194304) {
+					state.importResult = { ok: false, error: _('File exceeds 4 MB limit.') };
 					renderModal();
 					return;
 				}
@@ -1913,7 +1919,7 @@ function renderActiveRulesTable(data, catIndex, oafMeta, hints) {
 
 return view.extend({
 	load: function() {
-		var loadCatalogSafe = qos.callAppCatalog().then(function(res) {
+		var loadCatalogSafe = qos.fetchAppCatalog().then(function(res) {
 			if (res && Array.isArray(res.apps) && res.apps.length)
 				return res;
 			throw new Error('fallback');

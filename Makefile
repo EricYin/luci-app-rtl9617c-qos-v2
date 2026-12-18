@@ -3,7 +3,7 @@ include $(INCLUDE_DIR)/kernel.mk
 
 PKG_NAME:=luci-app-rtl9617c-qos-v2
 PKG_VERSION:=2.0.0
-PKG_RELEASE:=24
+PKG_RELEASE:=26
 PKG_LICENSE:=GPL-2.0-or-later
 PKG_BUILD_DEPENDS:=luci-base/host
 PKG_CONFIG_DEPENDS:=CONFIG_PACKAGE_luci-app-rtl9617c-qos-v2_WITH_DPI CONFIG_PACKAGE_kmod-rtl9617c-dpi
@@ -104,6 +104,7 @@ define Package/luci-app-rtl9617c-qos-v2/install
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/root/usr/bin/rtl9617c-qos-probe $(1)/usr/bin/rtl9617c-qos-probe
 	$(INSTALL_DIR) $(1)/usr/libexec
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/root/usr/libexec/rtl9617c-qos-v2-apply $(1)/usr/libexec/rtl9617c-qos-v2-apply
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/root/usr/libexec/rtl9617c-qos-v2-scheduler $(1)/usr/libexec/rtl9617c-qos-v2-scheduler
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/root/usr/libexec/rtl9617c-qos-v2-autorate $(1)/usr/libexec/rtl9617c-qos-v2-autorate
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/root/usr/libexec/rtl9617c-qos-v2-fw4-include $(1)/usr/libexec/rtl9617c-qos-v2-fw4-include
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/root/usr/libexec/rtl9617c-audit-logger $(1)/usr/libexec/rtl9617c-audit-logger
@@ -114,6 +115,7 @@ define Package/luci-app-rtl9617c-qos-v2/install
 	chmod 0600 $(1)/etc/config/rtl9617c_audit_nas
 	chmod 0755 $(1)/usr/share/rpcd/ucode/luci.rtl9617c-qos-v2 \
 		   $(1)/etc/init.d/rtl9617c-qos-v2 \
+		   $(1)/etc/init.d/rtl9617c-qos-v2-sched \
 		   $(1)/etc/hotplug.d/iface/90-rtl9617c-qos-v2 \
 		   $(1)/etc/hotplug.d/firewall/90-rtl9617c-qos-v2
 endef
@@ -133,6 +135,7 @@ if [ -z "$${IPKG_INSTROOT}" ]; then
 	for f in /usr/bin/rtl9617c-qos-probe \
 		 /usr/share/rpcd/ucode/luci.rtl9617c-qos-v2 \
 		 /usr/libexec/rtl9617c-qos-v2-apply \
+		 /usr/libexec/rtl9617c-qos-v2-scheduler \
 		 /usr/libexec/rtl9617c-qos-v2-autorate \
 		 /usr/libexec/rtl9617c-qos-v2-fw4-include \
 		 /usr/libexec/rtl9617c-audit-logger \
@@ -141,6 +144,7 @@ if [ -z "$${IPKG_INSTROOT}" ]; then
 		 /usr/libexec/rtl9617c-audit-nas \
 		 /etc/init.d/rtl9617c-audit-nas \
 		 /etc/init.d/rtl9617c-qos-v2 \
+		 /etc/init.d/rtl9617c-qos-v2-sched \
 		 /etc/hotplug.d/iface/90-rtl9617c-qos-v2 \
 		 /etc/hotplug.d/firewall/90-rtl9617c-qos-v2; do
 		[ -f "$$f" ] && chmod 0755 "$$f"

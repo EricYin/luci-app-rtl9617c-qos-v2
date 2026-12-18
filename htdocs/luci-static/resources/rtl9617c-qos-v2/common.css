@@ -926,3 +926,108 @@ html[data-vt-look-theme] .rtlqos .rq-audit-tab.is-active {
 	color: var(--rq-text);
 	user-select: none;
 }
+
+/* Shared Schedule Editor & Status Badges (App Limit & Per-Device Limit/Block) */
+.rq-sched-box {
+	padding: 10px 12px;
+	border-radius: var(--rq-radius-ctl, 6px);
+	border: 1px solid var(--rq-border);
+	background: var(--rq-inset);
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+.rq-sched-toggle {
+	display: flex !important;
+	align-items: center;
+	gap: 8px;
+	margin: 0 !important;
+	padding: 0 !important;
+	font-size: 13px;
+	font-weight: 600;
+	color: var(--rq-text);
+	cursor: pointer;
+}
+.rq-sched-toggle input[type="checkbox"] {
+	position: static !important;
+	margin: 0 !important;
+	flex: none;
+	width: 15px;
+	height: 15px;
+}
+.rq-sched-sub {
+	font-size: 11.5px;
+	font-weight: 400;
+	color: var(--rq-muted);
+}
+.rq-sched-days-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+}
+.rq-sched-day-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 34px;
+	height: 28px;
+	padding: 0 8px;
+	margin: 0;
+	border-radius: var(--rq-radius-ctl, 6px);
+	border: 1px solid var(--rq-btn-border, var(--rq-border-2)) !important;
+	background: var(--rq-btn-bg, var(--rq-surface)) !important;
+	color: var(--rq-btn-text, var(--rq-text)) !important;
+	font-size: 12px;
+	font-weight: 600;
+	cursor: pointer;
+	box-shadow: none !important;
+	transition: all .12s;
+}
+.rq-sched-day-btn:hover {
+	border-color: var(--rq-accent-line) !important;
+	color: var(--rq-accent) !important;
+}
+.rq-sched-day-btn.is-active {
+	background: var(--rq-accent-fill) !important;
+	border-color: var(--rq-accent-line) !important;
+	color: var(--rq-accent-ink) !important;
+}
+.rq-sched-time-row {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+	align-items: center;
+	gap: 8px;
+}
+.rq-sched-time-row input[type="time"] {
+	width: 100%;
+	min-width: 0;
+}
+.rtlqos .rq-sched-tag,
+.rq-cat-modal .rq-sched-tag {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 2px 7px;
+	border-radius: 5px;
+	font-size: 11px;
+	font-weight: 600;
+	line-height: 1.4;
+	white-space: nowrap;
+	background: var(--rq-inset);
+	color: var(--rq-muted);
+	border: 1px solid var(--rq-border-2);
+}
+.rtlqos .rq-sched-tag.is-active {
+	background: rgba(45, 206, 137, .14);
+	color: var(--rq-good);
+	border-color: rgba(45, 206, 137, .35);
+}
+.rtlqos .rq-sched-tag.is-waiting {
+	background: rgba(251, 99, 64, .12);
+	color: var(--rq-warn);
+	border-color: rgba(251, 99, 64, .32);
+}
+@media (max-width: 640px) {
+	.rq-sched-time-row { grid-template-columns: minmax(0, 1fr); }
+}

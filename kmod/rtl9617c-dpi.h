@@ -68,16 +68,19 @@ enum dpi_source_kind {
 #define DPI_APP_ID_LEN		32
 #define DPI_APP_NAME_LEN	48
 #define DPI_HOST_LEN		96
-#define DPI_DOM_HASH_BITS	10
+#define DPI_DOM_HASH_BITS	13
 #define DPI_DOM_HASH_BUCKETS	(1U << DPI_DOM_HASH_BITS)
+#define DPI_APP_HASH_BITS	12
+#define DPI_APP_HASH_BUCKETS	(1U << DPI_APP_HASH_BITS)
 #define DPI_FLOW_HASH_BITS	8
 #define DPI_FLOW_HASH_BUCKETS	(1U << DPI_FLOW_HASH_BITS)
 #define DPI_MAX_FLOWS		4096U
 #define DPI_MAX_DUMP_FLOWS	512U
-#define DPI_MAX_SIG_RULES	512U
-#define DPI_MAX_DOM_RULES	4096U
-#define DPI_MAX_APPS		1024U
+#define DPI_MAX_SIG_RULES	2048U
+#define DPI_MAX_DOM_RULES	24576U
+#define DPI_MAX_APPS		16384U
 #define DPI_MAX_EXEMPT		64U
+#define DPI_MAX_BLOCKED_MACS	64U
 #define DPI_MAX_BYTE_CHECKS	8U
 #define DPI_MAX_LITERAL_LEN	48U
 #define DPI_PAYLOAD_CAP		1500U
@@ -146,6 +149,8 @@ struct dpi_stats {
 };
 
 struct dpi_app_stat {
+	struct hlist_node id_hnode;
+	u32 id_hash;
 	u16 slot;
 	u8 cos;
 	u8 source;
@@ -270,7 +275,7 @@ struct dpi_flow_entry {
 	u8 manual_cos;
 	u8 source;
 	u8 audit_grp;
-	u8 flags;	/* bit0=done, bit1=bt, bit2=manual, bit3=exempt, bit4=cos_valid, bit5=blocked, bit6=l7_seen */
+	u8 flags;	/* bit0=done, bit1=bt, bit2=manual, bit3=exempt, bit4=cos_valid, bit5=blocked, bit6=l7_seen, bit7=mac_blocked */
 	u8 p2p_flags;	/* WebRTC STUN/DTLS/SRTP & bulk packet state */
 	u8 dtls_bulk_pkts;
 	u8 lan_mac[6];
@@ -293,6 +298,14 @@ struct dpi_flow_entry {
 #define DPI_FFLAG_COS_VALID	BIT(4)
 #define DPI_FFLAG_BLOCKED	BIT(5)
 #define DPI_FFLAG_L7_SEEN	BIT(6)
+#define DPI_FFLAG_MAC_BLOCKED	BIT(7)
+#define DPI_FFLAG_ANY_BLOCKED	(DPI_FFLAG_BLOCKED | DPI_FFLAG_MAC_BLOCKED)
+
+struct dpi_blocked_mac_entry {
+	u8 mac[6];
+	u64 blocked_pkts;
+	u64 blocked_bytes;
+};
 
 #define DPI_P2P_STUN		BIT(0)	/* RFC 5389 STUN magic 0x2112A442 observed */
 #define DPI_P2P_DTLS_HS		BIT(1)	/* RFC 6347 DTLS handshake observed */
@@ -360,13 +373,15 @@ extern struct dpi_ruleset __rcu *dpi_active_rs;
 extern struct mutex dpi_rules_lock;
 
 extern spinlock_t dpi_apps_lock;
-extern struct dpi_app_stat dpi_apps[DPI_MAX_APPS];
+extern struct dpi_app_stat *dpi_apps;
 extern u32 dpi_app_count;
 
 extern spinlock_t dpi_flow_lock;
 extern struct hlist_head dpi_flow_ht[DPI_FLOW_HASH_BUCKETS];
 extern u32 dpi_flow_count;
 extern u8 dpi_block_epoch;
+extern struct dpi_blocked_mac_entry dpi_blocked_macs[DPI_MAX_BLOCKED_MACS];
+extern u32 dpi_blocked_mac_count;
 
 extern spinlock_t dpi_audit_lock;
 extern struct dpi_audit_event *dpi_audit_ring;
@@ -386,6 +401,7 @@ void dpi_reset_stats_all(void);
 void dpi_clear_all_flows(void);
 void dpi_rebind_flows_ruleset(const struct dpi_ruleset *old_rs,
 			      const struct dpi_ruleset *new_rs);
+void dpi_set_blocked_macs(const u8 (*macs)[6], u32 count);
 void dpi_clear_audit_ring(void);
 void dpi_audit_emit(const struct dpi_tuple_key *key, const u8 *lan_mac,
 		    bool has_mac, u8 cos, u8 source, u8 audit_grp,

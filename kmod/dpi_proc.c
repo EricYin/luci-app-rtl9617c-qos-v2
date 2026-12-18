@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include <linux/kernel.h>
+#include <linux/sched.h>
 #include <linux/slab.h>
 #include <linux/vmalloc.h>
 #include <linux/uaccess.h>
 #include <linux/proc_fs.h>
 #include <linux/seq_file.h>
+#include <linux/etherdevice.h>
 #include <linux/inet.h>
 #include <linux/jiffies.h>
 #include <net/net_namespace.h>
@@ -25,7 +27,7 @@ void dpi_ruleset_free(struct dpi_ruleset *rs)
 	kvfree(rs->sigs);
 	kvfree(rs->exempts);
 	kvfree(rs->staged_apps);
-	kfree(rs);
+	kvfree(rs);
 }
 
 static void dpi_ruleset_free_rcu(struct rcu_head *rcu)
@@ -40,7 +42,7 @@ static struct dpi_ruleset *dpi_ruleset_alloc(void)
 	struct dpi_ruleset *rs;
 	u32 i;
 
-	rs = kzalloc(sizeof(*rs), GFP_KERNEL);
+	rs = kvzalloc(sizeof(*rs), GFP_KERNEL);
 	if (!rs)
 		return NULL;
 	rs->doms = kvcalloc(DPI_MAX_DOM_RULES, sizeof(*rs->doms), GFP_KERNEL);
@@ -155,9 +157,12 @@ static int status_show(struct seq_file *m, void *v)
 	seq_printf(m, "pps_guard_cos=%u\n", READ_ONCE(dpi_cfg.pps_guard_cos));
 	seq_printf(m, "default_cos=%u\n", READ_ONCE(dpi_cfg.default_cos));
 	seq_printf(m, "dom_rules=%u\n", n_doms);
+	seq_printf(m, "dom_cap=%u\n", DPI_MAX_DOM_RULES);
 	seq_printf(m, "sig_rules=%u\n", n_sigs);
+	seq_printf(m, "sig_cap=%u\n", DPI_MAX_SIG_RULES);
 	seq_printf(m, "exempt_rules=%u\n", n_ex);
 	seq_printf(m, "apps_count=%u\n", READ_ONCE(dpi_app_count));
+	seq_printf(m, "apps_cap=%u\n", DPI_MAX_APPS);
 	seq_printf(m, "flows_tracked=%u\n", READ_ONCE(dpi_flow_count));
 	seq_printf(m, "audit_ring_count=%u\n", READ_ONCE(dpi_audit_count));
 	seq_printf(m, "audit_ring_cap=%u\n", DPI_AUDIT_RING_SIZE);
@@ -176,8 +181,10 @@ static int status_show(struct seq_file *m, void *v)
 	seq_printf(m, "manual_overrides=%lld\n", atomic64_read(&dpi_st.manual_overrides));
 	seq_printf(m, "audit_events=%lld\n", atomic64_read(&dpi_st.audit_events));
 	seq_printf(m, "block_supported=1\n");
+	seq_printf(m, "mac_block_supported=1\n");
 	seq_printf(m, "blocked_dom_rules=%u\n", n_bdoms);
 	seq_printf(m, "blocked_sig_rules=%u\n", n_bsigs);
+	seq_printf(m, "blocked_mac_rules=%u\n", READ_ONCE(dpi_blocked_mac_count));
 	seq_printf(m, "block_grp_mask=%u\n", bgrp_mask);
 	seq_printf(m, "blocked_flows=%lld\n", atomic64_read(&dpi_st.blocked_flows));
 	seq_printf(m, "blocked_pkts=%lld\n", atomic64_read(&dpi_st.blocked_pkts));
@@ -212,7 +219,7 @@ static int apps_show(struct seq_file *m, void *v)
 	u32 i, cnt;
 
 	spin_lock_bh(&dpi_apps_lock);
-	cnt = dpi_app_count;
+	cnt = dpi_apps ? dpi_app_count : 0;
 	for (i = 1; i <= cnt && i < DPI_MAX_APPS; i++) {
 		struct dpi_app_stat *a = &dpi_apps[i];
 		s64 hits = atomic64_read(&a->hits);
@@ -233,7 +240,7 @@ static int apps_show(struct seq_file *m, void *v)
 
 static int apps_open(struct inode *inode, struct file *file)
 {
-	return single_open_size(file, apps_show, NULL, 32768);
+	return single_open_size(file, apps_show, NULL, 65536);
 }
 
 static const struct proc_ops apps_fops = {
@@ -260,7 +267,7 @@ static int flows_show(struct seq_file *m, void *v)
 			const char *aname = aname_buf;
 			unsigned int age_s = jiffies_to_msecs(now - fe->last_jiffies) / 1000;
 
-			if (fe->app_slot > 0 && fe->app_slot < DPI_MAX_APPS) {
+			if (dpi_apps && fe->app_slot > 0 && fe->app_slot < DPI_MAX_APPS) {
 				spin_lock(&dpi_apps_lock);
 				if (fe->app_slot <= dpi_app_count) {
 					if (dpi_apps[fe->app_slot].app_id[0])
@@ -662,9 +669,10 @@ static ssize_t rules_write(struct file *file, const char __user *ubuf,
 			   size_t count, loff_t *ppos)
 {
 	char *kbuf, *p, *line;
+	u32 lines_done = 0;
 	int ret = 0;
 
-	if (count == 0 || count > 262144)
+	if (count == 0 || count > 4U * 1024U * 1024U)
 		return -EINVAL;
 	kbuf = vmalloc(count + 1);
 	if (!kbuf)
@@ -684,6 +692,8 @@ static ssize_t rules_write(struct file *file, const char __user *ubuf,
 		ret = rules_handle_line(line);
 		if (ret)
 			break;
+		if ((++lines_done & 0xffU) == 0)
+			cond_resched();
 	}
 	mutex_unlock(&dpi_rules_lock);
 
@@ -812,7 +822,8 @@ static ssize_t reclassify_write(struct file *file, const char __user *ubuf,
 
 			rcu_read_lock();
 			active_rs = rcu_dereference(dpi_active_rs);
-			rs_has_blocks = dpi_ruleset_has_blocks(active_rs);
+			rs_has_blocks = dpi_ruleset_has_blocks(active_rs) ||
+					(READ_ONCE(dpi_blocked_mac_count) > 0);
 			rcu_read_unlock();
 
 			spin_lock_bh(&dpi_flow_lock);
@@ -826,7 +837,7 @@ static ssize_t reclassify_write(struct file *file, const char __user *ubuf,
 					     (dpi_ct_blocked_epoch(cur_mark) == READ_ONCE(dpi_block_epoch));
 #endif
 				fe = dpi_flow_lookup_locked(&okey, khash);
-				is_blocked = (fe && (fe->flags & DPI_FFLAG_BLOCKED)) || ct_blocked;
+				is_blocked = (fe && (fe->flags & DPI_FFLAG_ANY_BLOCKED)) || ct_blocked;
 
 			if (!is_clear && is_blocked) {
 				/* Never allow reclassify to overwrite or unblock a blocked flow */
@@ -1068,6 +1079,78 @@ static const struct proc_ops audit_log_fops = {
 	.proc_release = audit_log_release,
 };
 
+/* --- /proc/rtl9617c_dpi/blocked_macs (instant per-device silent blackhole MAC list) --- */
+static int blocked_macs_show(struct seq_file *m, void *v)
+{
+	u32 i;
+
+	spin_lock_bh(&dpi_flow_lock);
+	for (i = 0; i < dpi_blocked_mac_count && i < DPI_MAX_BLOCKED_MACS; i++) {
+		seq_printf(m, "%pM\t%llu\t%llu\n",
+			   dpi_blocked_macs[i].mac,
+			   dpi_blocked_macs[i].blocked_pkts,
+			   dpi_blocked_macs[i].blocked_bytes);
+	}
+	spin_unlock_bh(&dpi_flow_lock);
+	return 0;
+}
+
+static int blocked_macs_open(struct inode *inode, struct file *file)
+{
+	return single_open(file, blocked_macs_show, NULL);
+}
+
+static ssize_t blocked_macs_write(struct file *file, const char __user *ubuf,
+				  size_t count, loff_t *ppos)
+{
+	u8 macs[DPI_MAX_BLOCKED_MACS][6];
+	u32 n_macs = 0;
+	char *kbuf, *p, *tok;
+
+	if (count > 8192)
+		return -EINVAL;
+	if (count == 0) {
+		dpi_set_blocked_macs(macs, 0);
+		return 0;
+	}
+	kbuf = memdup_user_nul(ubuf, count);
+	if (IS_ERR(kbuf))
+		return PTR_ERR(kbuf);
+
+	p = kbuf;
+	while ((tok = strsep(&p, " \t\r\n,;")) != NULL) {
+		u8 m[6];
+
+		tok = strim(tok);
+		if (!*tok || *tok == '#')
+			continue;
+		if (strcmp(tok, "clear") == 0) {
+			n_macs = 0;
+			break;
+		}
+		if (!mac_pton(tok, m)) {
+			kfree(kbuf);
+			return -EINVAL;
+		}
+		if (n_macs < DPI_MAX_BLOCKED_MACS) {
+			memcpy(macs[n_macs], m, 6);
+			n_macs++;
+		}
+	}
+	kfree(kbuf);
+
+	dpi_set_blocked_macs(macs, n_macs);
+	return (ssize_t)count;
+}
+
+static const struct proc_ops blocked_macs_fops = {
+	.proc_open = blocked_macs_open,
+	.proc_read = seq_read,
+	.proc_write = blocked_macs_write,
+	.proc_lseek = seq_lseek,
+	.proc_release = single_release,
+};
+
 int dpi_proc_init(void)
 {
 	dpi_proc_dir = proc_mkdir("rtl9617c_dpi", NULL);
@@ -1080,7 +1163,8 @@ int dpi_proc_init(void)
 	    !proc_create("audit_log", 0400, dpi_proc_dir, &audit_log_fops) ||
 	    !proc_create("config", 0600, dpi_proc_dir, &config_fops) ||
 	    !proc_create("rules", 0200, dpi_proc_dir, &rules_fops) ||
-	    !proc_create("reclassify", 0200, dpi_proc_dir, &reclassify_fops)) {
+	    !proc_create("reclassify", 0200, dpi_proc_dir, &reclassify_fops) ||
+	    !proc_create("blocked_macs", 0600, dpi_proc_dir, &blocked_macs_fops)) {
 		remove_proc_subtree("rtl9617c_dpi", NULL);
 		dpi_proc_dir = NULL;
 		return -ENOMEM;

@@ -31,7 +31,7 @@ var callApplyRpc = decl('apply');
 var callApplyPresetRpc = decl('apply_preset', ['preset']);
 var callClearHostMibRpc = decl('clear_host_mib', ['mac']);
 var callClearDosFloodRpc = decl('clear_dos_flood', ['scope']);
-var callAppCatalogRpc = decl('app_catalog', null, false);
+var callAppCatalogRpc = decl('app_catalog', ['offset', 'limit'], false);
 var callAppCatalogFullRpc = decl('app_catalog_full', ['offset', 'limit']);
 var callAppCatalogSaveAppRpc = decl('app_catalog_save_app', ['id', 'orig_id', 'name', 'cat', 'domains', 'tcp', 'udp']);
 var callAppCatalogDeleteAppRpc = decl('app_catalog_delete_app', ['id']);
@@ -45,10 +45,16 @@ var callAuditSaveConfigRpc = decl('audit_save_config', ['enabled', 'quic_sni', '
 var callAuditSetDeviceNameRpc = decl('audit_set_device_name', ['mac', 'name']);
 var callAuditSetGroupRateRpc = decl('audit_set_group_rate', ['grp', 'label', 'ul_kbps', 'dl_kbps']);
 var callApplimitStatusRpc = decl('applimit_status');
-var callApplimitSaveRpc = decl('applimit_save', ['id', 'enabled', 'name', 'match_type', 'app_ids', 'domains', 'category', 'dynamic_type', 'ul_kbps', 'dl_kbps', 'action', 'proto', 'ports']);
+var callApplimitSaveRpc = decl('applimit_save', ['id', 'enabled', 'name', 'match_type', 'app_ids', 'domains', 'category', 'dynamic_type', 'ul_kbps', 'dl_kbps', 'action', 'proto', 'ports', 'schedule_enabled', 'schedule_days', 'schedule_start', 'schedule_end']);
 var callApplimitToggleRpc = decl('applimit_toggle', ['id', 'enabled']);
 var callApplimitDeleteRpc = decl('applimit_delete', ['id']);
 var callApplimitClearMibRpc = decl('applimit_clear_mib');
+var callHostStatusRpc = decl('host_status');
+var callHostSaveRpc = decl('host_save', ['id', 'enabled', 'name', 'mac', 'action', 'ingress_kbps', 'egress_kbps', 'schedule_enabled', 'schedule_days', 'schedule_start', 'schedule_end']);
+var callHostToggleRpc = decl('host_toggle', ['id', 'enabled']);
+var callHostDeleteRpc = decl('host_delete', ['id']);
+var callHostClearCountersRpc = decl('host_clear_counters', ['mac']);
+var callSetQosEnabledRpc = decl('set_qos_enabled', ['enabled']);
 
 var callHostHintsRpc = rpc.declare({
 	object: 'luci-rpc',
@@ -57,6 +63,41 @@ var callHostHintsRpc = rpc.declare({
 	reject: false
 });
 
+function fetchAppCatalog() {
+	var pageSize = 2000;
+	var acc = {
+		version: '',
+		source: '',
+		custom: false,
+		domain_total: 0,
+		port_total: 0,
+		categories: [],
+		apps: []
+	};
+
+	function nextChunk(offset) {
+		return callAppCatalogRpc(offset, pageSize).then(function(res) {
+			if (!res || !Array.isArray(res.apps))
+				return acc;
+			if (offset === 0) {
+				acc.version = res.version || '';
+				acc.source = res.source || '';
+				acc.custom = !!res.custom;
+				acc.domain_total = res.domain_total || 0;
+				acc.port_total = res.port_total || 0;
+				acc.categories = res.categories || [];
+			}
+			for (var i = 0; i < res.apps.length; i++)
+				acc.apps.push(res.apps[i]);
+			if (res.has_more && res.apps.length > 0)
+				return nextChunk(res.next_offset || (offset + res.apps.length));
+			return acc;
+		});
+	}
+
+	return nextChunk(0);
+}
+
 function ensureCss() {
 	var id = 'rtl9617c-qos-v2-css';
 	if (document.getElementById(id))
@@ -64,7 +105,7 @@ function ensureCss() {
 	document.head.appendChild(E('link', {
 		id: id,
 		rel: 'stylesheet',
-		href: L.resource('rtl9617c-qos-v2/common.css') + '?v=20261217a'
+		href: L.resource('rtl9617c-qos-v2/common.css') + '?v=20261218a'
 	}));
 }
 
@@ -200,6 +241,184 @@ function validUnicastMac(val) {
 	return true;
 }
 
+function parseScheduleDaysClient(raw) {
+	var seen = {};
+	var out = [];
+	String(raw || '').split(/[\s,;]+/).forEach(function(tok) {
+		var n = parseInt(tok, 10);
+		if (n === 0) n = 7;
+		if (n >= 1 && n <= 7 && !seen[n]) {
+			seen[n] = true;
+			out.push(n);
+		}
+	});
+	out.sort(function(a, b) { return a - b; });
+	return out;
+}
+
+function formatScheduleDays(raw) {
+	var days = parseScheduleDaysClient(raw);
+	if (!days.length)
+		return '—';
+	var key = days.join(',');
+	if (key === '1,2,3,4,5,6,7')
+		return _('Every day');
+	if (key === '1,2,3,4,5')
+		return _('Weekdays');
+	if (key === '6,7')
+		return _('Weekends');
+	var names = {
+		1: _('Mon'), 2: _('Tue'), 3: _('Wed'), 4: _('Thu'),
+		5: _('Fri'), 6: _('Sat'), 7: _('Sun')
+	};
+	return days.map(function(d) { return names[d] || String(d); }).join('/');
+}
+
+function scheduleBadge(rule) {
+	if (!rule || !rule.schedule_enabled)
+		return null;
+	var st = rule.schedule_start || '22:00';
+	var en = rule.schedule_end || '07:00';
+	var timeLbl = (st === en) ? _('All day') : (st + '–' + en);
+	var dayLbl = formatScheduleDays(rule.schedule_days || '1,2,3,4,5,6,7');
+	var summary = timeLbl + ' · ' + dayLbl;
+	if (!rule.enabled)
+		return E('span', { class: 'rq-sched-tag' }, ['⏰ ' + summary]);
+	if (rule.schedule_active)
+		return E('span', { class: 'rq-sched-tag is-active' }, ['⏰ ' + _('Active') + ' · ' + summary]);
+	return E('span', { class: 'rq-sched-tag is-waiting' }, ['💤 ' + _('Waiting') + ' · ' + summary]);
+}
+
+function validateScheduleDraft(draft) {
+	if (!draft || !draft.schedule_enabled)
+		return true;
+	var days = parseScheduleDaysClient(draft.schedule_days);
+	if (!days.length)
+		return _('Please select at least one day of the week for the schedule');
+	var re = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+	if (!re.test(String(draft.schedule_start || '').trim()) || !re.test(String(draft.schedule_end || '').trim()))
+		return _('Schedule start and end times must be in HH:MM format (00:00-23:59)');
+	return true;
+}
+
+function renderScheduleEditor(draft, onChange) {
+	var enabled = !!draft.schedule_enabled;
+	var days = parseScheduleDaysClient(draft.schedule_days || '1,2,3,4,5,6,7');
+	var daySet = {};
+	days.forEach(function(d) { daySet[d] = true; });
+	var dayKey = days.join(',');
+	var startVal = draft.schedule_start || '22:00';
+	var endVal = draft.schedule_end || '07:00';
+
+	function setDays(arr) {
+		var clean = parseScheduleDaysClient(arr.join(','));
+		draft.schedule_days = clean.join(',');
+		if (typeof onChange === 'function') onChange();
+	}
+
+	var toggleCb = E('input', {
+		type: 'checkbox',
+		checked: enabled ? 'checked' : null,
+		change: function(ev) {
+			draft.schedule_enabled = !!ev.target.checked;
+			if (draft.schedule_enabled && !parseScheduleDaysClient(draft.schedule_days).length)
+				draft.schedule_days = '1,2,3,4,5,6,7';
+			if (typeof onChange === 'function') onChange();
+		}
+	});
+
+	var children = [
+		E('label', { class: 'rq-sched-toggle' }, [
+			toggleCb,
+			E('span', {}, ['⏰ ' + _('Enable Scheduled Time Window')]),
+			E('span', { class: 'rq-sched-sub' }, [enabled ? '' : _('Off = always active 24/7')])
+		])
+	];
+
+	if (enabled) {
+		var dayPresets = [
+			{ lbl: _('Every day'), val: '1,2,3,4,5,6,7' },
+			{ lbl: _('Weekdays'), val: '1,2,3,4,5' },
+			{ lbl: _('Weekends'), val: '6,7' }
+		].map(function(p) {
+			return E('button', {
+				type: 'button',
+				class: 'rq-applim-pill' + (dayKey === p.val ? ' is-active' : ''),
+				click: function() { draft.schedule_days = p.val; if (typeof onChange === 'function') onChange(); }
+			}, [p.lbl]);
+		});
+
+		var dayLabels = [
+			[1, _('Mon')], [2, _('Tue')], [3, _('Wed')], [4, _('Thu')],
+			[5, _('Fri')], [6, _('Sat')], [7, _('Sun')]
+		];
+		var dayBtns = dayLabels.map(function(pair) {
+			var d = pair[0];
+			var active = !!daySet[d];
+			return E('button', {
+				type: 'button',
+				class: 'rq-sched-day-btn' + (active ? ' is-active' : ''),
+				click: function() {
+					var next = days.slice();
+					if (active) next = next.filter(function(x) { return x !== d; });
+					else next.push(d);
+					setDays(next);
+				}
+			}, [pair[1]]);
+		});
+
+		var startInp = E('input', {
+			type: 'time',
+			value: startVal,
+			change: function(ev) { draft.schedule_start = ev.target.value; if (typeof onChange === 'function') onChange(); },
+			input: function(ev) { draft.schedule_start = ev.target.value; }
+		});
+		var endInp = E('input', {
+			type: 'time',
+			value: endVal,
+			change: function(ev) { draft.schedule_end = ev.target.value; if (typeof onChange === 'function') onChange(); },
+			input: function(ev) { draft.schedule_end = ev.target.value; }
+		});
+
+		var timePresets = [
+			{ lbl: _('Night 22:00–07:00'), s: '22:00', e: '07:00' },
+			{ lbl: _('Evening 19:00–23:00'), s: '19:00', e: '23:00' },
+			{ lbl: _('Daytime 08:00–18:00'), s: '08:00', e: '18:00' }
+		].map(function(tp) {
+			var active = (startVal === tp.s && endVal === tp.e);
+			return E('button', {
+				type: 'button',
+				class: 'rq-applim-pill' + (active ? ' is-active' : ''),
+				click: function() {
+					draft.schedule_start = tp.s;
+					draft.schedule_end = tp.e;
+					if (typeof onChange === 'function') onChange();
+				}
+			}, [tp.lbl]);
+		});
+
+		var hintText = (startVal > endVal)
+			? _('Overnight window: active from %s on selected days until %s the next morning. Outside this window the rule pauses automatically.').format(startVal, endVal)
+			: (startVal === endVal
+				? _('Full-day window: active 24 hours on selected days only.')
+				: _('Daily window: active from %s to %s on selected days. Outside this window the rule pauses automatically.').format(startVal, endVal));
+
+		children.push(
+			E('div', { class: 'rq-applim-pills' }, dayPresets),
+			E('div', { class: 'rq-sched-days-row' }, dayBtns),
+			E('div', { class: 'rq-sched-time-row' }, [
+				startInp,
+				E('span', { class: 'rq-sched-sub', style: 'text-align:center' }, ['→']),
+				endInp
+			]),
+			E('div', { class: 'rq-applim-pills' }, timePresets),
+			E('div', { class: 'rq-applim-hint' }, [hintText])
+		);
+	}
+
+	return E('div', { class: 'rq-sched-box' }, children);
+}
+
 function normalizeHints(raw) {
 	var out = {};
 	var byIp = {};
@@ -306,6 +525,7 @@ return baseclass.extend({
 	callClearHostMib: callClearHostMibRpc,
 	callClearDosFlood: callClearDosFloodRpc,
 	callAppCatalog: callAppCatalogRpc,
+	fetchAppCatalog: fetchAppCatalog,
 	callAppCatalogFull: callAppCatalogFullRpc,
 	callAppCatalogSaveApp: callAppCatalogSaveAppRpc,
 	callAppCatalogDeleteApp: callAppCatalogDeleteAppRpc,
@@ -323,6 +543,12 @@ return baseclass.extend({
 	callApplimitToggle: callApplimitToggleRpc,
 	callApplimitDelete: callApplimitDeleteRpc,
 	callApplimitClearMib: callApplimitClearMibRpc,
+	callHostStatus: callHostStatusRpc,
+	callHostSave: callHostSaveRpc,
+	callHostToggle: callHostToggleRpc,
+	callHostDelete: callHostDeleteRpc,
+	callHostClearCounters: callHostClearCountersRpc,
+	callSetQosEnabled: callSetQosEnabledRpc,
 	callHostHints: callHostHintsRpc,
 	ensureCss: ensureCss,
 	badge: badge,
@@ -336,6 +562,10 @@ return baseclass.extend({
 	formatBps: formatBps,
 	formatKbpsLimit: formatKbpsLimit,
 	validUnicastMac: validUnicastMac,
+	formatScheduleDays: formatScheduleDays,
+	scheduleBadge: scheduleBadge,
+	validateScheduleDraft: validateScheduleDraft,
+	renderScheduleEditor: renderScheduleEditor,
 	normalizeHints: normalizeHints,
 	setupLivePage: setupLivePage
 });

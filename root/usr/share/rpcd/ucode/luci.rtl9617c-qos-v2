@@ -11,8 +11,28 @@ const SYSLOG_BIN = '/usr/libexec/rtl9617c-audit-syslog';
 const SYSLOG_INIT = '/etc/init.d/rtl9617c-audit-syslog';
 const NAS_BIN = '/usr/libexec/rtl9617c-audit-nas';
 const NAS_INIT = '/etc/init.d/rtl9617c-audit-nas';
+const SCHED_INIT = '/etc/init.d/rtl9617c-qos-v2-sched';
 const MY_PID = readlink('/proc/self') || ('' + time());
 let last_debugfs_error = null;
+let _catalog_cache = null;
+
+function invalidate_catalog_cache() {
+	_catalog_cache = null;
+}
+
+function load_catalog_cached() {
+	let custom_path = qos.app_catalog_custom_path();
+	let st = stat(custom_path);
+	let target = (st != null && st.size > 0) ? custom_path : qos.APP_CATALOG_PATH;
+	if (target != custom_path)
+		st = stat(target);
+	let key = st ? `${target}:${st.inode}:${st.size}:${st.mtime}` : `${target}:missing`;
+	if (_catalog_cache && _catalog_cache.key == key)
+		return _catalog_cache.data;
+	let data = qos.load_app_catalog();
+	_catalog_cache = { key, data };
+	return data;
+}
 
 function uptime_ms() {
 	let raw = readfile('/proc/uptime');
@@ -20,6 +40,22 @@ function uptime_ms() {
 		return null;
 	let secs = split(trim(raw), /\s+/)[0];
 	return secs != null ? int(+secs * 1000) : null;
+}
+
+function router_time_info(tm) {
+	tm = tm || localtime();
+	let iso_wday = (tm && tm.wday == 0) ? 7 : ((tm && tm.wday) || 1);
+	return {
+		text: sprintf('%02d:%02d', (tm && tm.hour) || 0, (tm && tm.min) || 0),
+		iso_wday,
+		hour: (tm && tm.hour) || 0,
+		min: (tm && tm.min) || 0
+	};
+}
+
+function sync_scheduler_service() {
+	if (access(SCHED_INIT, 'x'))
+		system([SCHED_INIT, 'reload']);
 }
 
 function write_debugfs_cmd(path, cmd) {
@@ -67,6 +103,14 @@ function read_cmd_output(cmd) {
 	let txt = p.read('all') || '';
 	p.close();
 	return txt;
+}
+
+function read_host_block_counters() {
+	let nft = access('/usr/sbin/nft', 'x') ? '/usr/sbin/nft' : (access('/sbin/nft', 'x') ? '/sbin/nft' : null);
+	let inet_txt = nft ? read_cmd_output(`${nft} list chain inet fw4 rtl9617c_qos_v2_host_block`) : '';
+	let br_txt = nft ? read_cmd_output(`${nft} list table bridge rtl9617c_qos_v2_br`) : '';
+	let dpi_txt = readfile(qos.dpi_proc_file('blocked_macs')) || '';
+	return qos.parse_host_block_counters(inet_txt, br_txt, dpi_txt);
 }
 
 function tc_bin() {
@@ -1050,7 +1094,7 @@ const methods = {
 			let ip_to_mac = read_ip_to_mac_map();
 			let ct_flows = qos.parse_conntrack_lines(ct_raw, dpi_flows.by_key, ip_to_mac, 300);
 
-			let catalog = (kind == 'app_rule' || kind == 'app_dom') ? qos.load_app_catalog() : null;
+			let catalog = (kind == 'app_rule' || kind == 'app_dom') ? load_catalog_cached() : null;
 			let oaf_loaded = (kind == 'app_rule' || kind == 'app_dom' || kind == 'oaf') ? qos.load_oaf_text() : { text: '' };
 			let oaf_parsed = qos.parse_oaf_config(oaf_loaded.text || '', 5);
 
@@ -1132,6 +1176,7 @@ const methods = {
 					return { ok: false, error: 'invalid rate kbps' };
 				let sid = existing || ctx.add('rtl9617c_qos_v2', 'host');
 				ctx.set('rtl9617c_qos_v2', sid, 'enabled', '1');
+				ctx.set('rtl9617c_qos_v2', sid, 'action', 'limit');
 				ctx.set('rtl9617c_qos_v2', sid, 'mac', mac);
 				if (req.args.name)
 					ctx.set('rtl9617c_qos_v2', sid, 'name', trim('' + req.args.name));
@@ -1443,27 +1488,62 @@ const methods = {
 	},
 
 	app_catalog: {
-		call: function() {
-			let cat = qos.load_app_catalog();
-			let compact = [], domain_total = 0, port_total = 0;
-			for (let a in (cat.apps || [])) {
-				let dc = length(a.domains || []), tc = length(a.tcp || []), uc = length(a.udp || []);
-				domain_total += dc;
-				port_total += tc + uc;
-				push(compact, { id: a.id, name: a.name, cat: a.cat, qos_class: a.qos_class, d_cnt: dc, t_cnt: tc, u_cnt: uc });
+		args: { offset: 0, limit: 0 },
+		call: function(req) {
+			let cat = load_catalog_cached();
+			let all_apps = cat.apps || [];
+			let total = length(all_apps);
+			let domain_total = 0, port_total = 0;
+			for (let a in all_apps) {
+				domain_total += length(a.domains || []);
+				port_total += length(a.tcp || []) + length(a.udp || []);
 			}
-			return { version: cat.version, source: cat.source, custom: !!cat.custom, domain_total, port_total, categories: cat.categories, apps: compact };
+			let off = qos.parse_uint(req.args.offset ?? '0', 0, 100000) ?? 0;
+			let lim = qos.parse_uint(req.args.limit ?? '0', 0, 3000) ?? 0;
+			let max_single = 3000;
+			let eff_lim = lim > 0 ? lim : max_single;
+			let slice_apps = slice(all_apps, off, off + eff_lim);
+			let compact = [];
+			for (let a in slice_apps) {
+				push(compact, {
+					id: a.id,
+					name: a.name,
+					cat: a.cat,
+					qos_class: a.qos_class,
+					d_cnt: length(a.domains || []),
+					t_cnt: length(a.tcp || []),
+					u_cnt: length(a.udp || [])
+				});
+			}
+			let next_off = off + length(compact);
+			let has_more = next_off < total;
+			return {
+				ok: true,
+				version: cat.version,
+				source: cat.source,
+				custom: !!cat.custom,
+				total_apps: total,
+				domain_total,
+				port_total,
+				offset: off,
+				limit: eff_lim,
+				has_more,
+				next_offset: next_off,
+				truncated: (lim == 0 && has_more),
+				categories: off == 0 ? cat.categories : null,
+				apps: compact
+			};
 		}
 	},
 
 	app_catalog_full: {
 		args: { offset: 0, limit: 0 },
 		call: function(req) {
-			let cat = qos.load_app_catalog();
+			let cat = load_catalog_cached();
 			let all_apps = cat.apps || [];
 			let total = length(all_apps);
 			let off = qos.parse_uint(req.args.offset ?? '0', 0, 100000) ?? 0;
-			let lim = qos.parse_uint(req.args.limit ?? '0', 0, 500) ?? 0;
+			let lim = qos.parse_uint(req.args.limit ?? '0', 0, 2000) ?? 0;
 			if (lim > 0) {
 				let chunk = slice(all_apps, off, off + lim);
 				let next_off = off + length(chunk);
@@ -1501,6 +1581,7 @@ const methods = {
 			if (!res.ok) return res;
 			if (!write_whole_file(qos.app_catalog_custom_path(), sprintf('%J\n', res.catalog_doc), 0644))
 				return { ok: false, error: 'failed to save catalog' };
+			invalidate_catalog_cache();
 			let rc = system(['/usr/libexec/rtl9617c-qos-v2-apply', 'apply']);
 			return { ok: true, updated: res.updated, entry: res.entry, warnings: res.warnings, total_apps: length(res.catalog_doc.apps), applied: rc == 0, apply_code: rc };
 		}
@@ -1514,6 +1595,7 @@ const methods = {
 			if (!res.ok) return res;
 			if (!write_whole_file(qos.app_catalog_custom_path(), sprintf('%J\n', res.catalog_doc), 0644))
 				return { ok: false, error: 'failed to save catalog' };
+			invalidate_catalog_cache();
 			let rc = system(['/usr/libexec/rtl9617c-qos-v2-apply', 'apply']);
 			return { ok: true, removed_id: res.removed_id, total_apps: length(res.catalog_doc.apps), applied: rc == 0, apply_code: rc };
 		}
@@ -1527,6 +1609,7 @@ const methods = {
 			if (!res.ok) return res;
 			if (!write_whole_file(qos.app_catalog_custom_path(), sprintf('%J\n', res.catalog_doc), 0644))
 				return { ok: false, error: 'failed to save catalog' };
+			invalidate_catalog_cache();
 			let rc = system(['/usr/libexec/rtl9617c-qos-v2-apply', 'apply']);
 			return { ok: true, format: res.format, mode: res.mode, added: res.added, updated: res.updated, skipped: res.skipped, warnings: res.warnings, total_apps: res.total_apps, total_domains: res.total_domains, applied: rc == 0, apply_code: rc };
 		}
@@ -1536,7 +1619,8 @@ const methods = {
 		call: function() {
 			let p = qos.app_catalog_custom_path();
 			if (access(p, 'r')) unlink(p);
-			let f = qos.load_app_catalog();
+			invalidate_catalog_cache();
+			let f = load_catalog_cached();
 			let rc = system(['/usr/libexec/rtl9617c-qos-v2-apply', 'apply']);
 			return { ok: true, custom: false, version: f.version, total_apps: length(f.apps || []), applied: rc == 0, apply_code: rc };
 		}
@@ -1546,7 +1630,7 @@ const methods = {
 		args: { mode: 'all_defaults', match_type: 'category', target_id: '', cos: -1 },
 		call: function(req) {
 			let mode = req.args.mode || 'all_defaults';
-			let cat = qos.load_app_catalog();
+			let cat = load_catalog_cached();
 			let ctx = cursor();
 			ctx.load('rtl9617c_qos_v2');
 			if (ctx.get('rtl9617c_qos_v2', 'global') == null)
@@ -1952,7 +2036,7 @@ const methods = {
 			storage.usb_stats = eff_usb != '' ? inspect_usb_audit_dir(eff_usb) : null;
 
 			/* Build friendly names for POL2 audit group slots (1..31) */
-			let catalog = qos.load_app_catalog();
+			let catalog = load_catalog_cached();
 			let oaf_loaded = qos.load_oaf_text();
 			let oaf_parsed = qos.parse_oaf_config(oaf_loaded.text || '', 5);
 			let plan = qos.build_audit_group_plan(app_secs, catalog, oaf_parsed, dsec, limit_secs);
@@ -2330,6 +2414,7 @@ const methods = {
 
 	applimit_status: {
 		call: function() {
+			let now_tm = localtime();
 			let ctx = cursor();
 			ctx.load('rtl9617c_qos_v2');
 			let gsec = ctx.get_all('rtl9617c_qos_v2', 'global') || {};
@@ -2342,10 +2427,10 @@ const methods = {
 
 			let qos_enabled = qos.is_truthy(gsec.enabled ?? '1');
 			let audit_enabled = qos.is_truthy(asec.enabled ?? '1');
-			let catalog = qos.load_app_catalog();
+			let catalog = load_catalog_cached();
 			let oaf_loaded = qos.load_oaf_text();
 			let oaf_parsed = qos.parse_oaf_config(oaf_loaded.text || '', 5);
-			let plan = qos.build_audit_group_plan(app_secs, catalog, oaf_parsed, dsec, qos_enabled ? limit_secs : []);
+			let plan = qos.build_audit_group_plan(app_secs, catalog, oaf_parsed, dsec, qos_enabled ? limit_secs : [], now_tm);
 			let audit_mib = read_audit_mib_fresh();
 			let dpi = qos.parse_dpi_status(readfile(qos.dpi_proc_file('status')));
 			let dpi_apps = qos.parse_dpi_apps(readfile(qos.dpi_proc_file('apps')));
@@ -2362,12 +2447,13 @@ const methods = {
 
 			let rules = [];
 			for (let s in limit_secs) {
-				let nr = qos.normalize_app_limit_rule(s, catalog);
+				let nr = qos.normalize_app_limit_rule(s, catalog, now_tm);
 				let is_block = (nr.action == 'block');
-				let grp = (qos_enabled && nr.enabled) ? (plan.limit_to_grp[nr.id] || 0) : 0;
+				let active_now = qos_enabled && nr.effective_active;
+				let grp = active_now ? (plan.limit_to_grp[nr.id] || 0) : 0;
 				let hw = (!is_block && grp > 0) ? ((audit_mib.by_grp || {})['' + grp] || null) : null;
 				let blocked_pkts = 0, blocked_bytes = 0, blocked_hits = 0;
-				if (is_block && qos_enabled && nr.enabled) {
+				if (is_block && active_now) {
 					if (nr.match_type == 'domain' || nr.match_type == 'apps' || nr.match_type == 'proto_port') {
 						let aid = (plan.block_to_aid && plan.block_to_aid[nr.id]) || ('blk_' + nr.id);
 						let da = apps_by_id[aid];
@@ -2414,10 +2500,16 @@ const methods = {
 					target_summary,
 					ul_kbps: nr.ul_kbps,
 					dl_kbps: nr.dl_kbps,
+					schedule_enabled: !!nr.schedule_enabled,
+					schedule_days: nr.schedule_days,
+					schedule_start: nr.schedule_start,
+					schedule_end: nr.schedule_end,
+					schedule_active: !!nr.schedule_active,
+					effective_active: active_now,
 					grp,
 					pol2_ul: (!is_block && grp > 0) ? grp : 0,
 					pol2_dl: (!is_block && grp > 0) ? (32 + grp) : 0,
-					hw_active: is_block ? !!(dpi.available && dpi.block_supported) : !!(dpi.available && hw && audit_mib.available && audit_mib.enabled),
+					hw_active: active_now && (is_block ? !!(dpi.available && dpi.block_supported) : !!(dpi.available && hw && audit_mib.available && audit_mib.enabled)),
 					hw_ul_kbps: hw ? (hw.ul_kbps || 0) : 0,
 					hw_dl_kbps: hw ? (hw.dl_kbps || 0) : 0,
 					ul_bytes: hw ? (hw.ul_bytes || 0) : 0,
@@ -2440,6 +2532,7 @@ const methods = {
 				ok: true,
 				qos_enabled,
 				audit_enabled,
+				router_time: router_time_info(now_tm),
 				dpi,
 				block_supported: !!(dpi && dpi.block_supported),
 				blocked_flows_total: (dpi && dpi.blocked_flows) || 0,
@@ -2457,7 +2550,7 @@ const methods = {
 	},
 
 	applimit_save: {
-		args: { id: '', enabled: true, name: '', match_type: 'domain', app_ids: '', domains: '', category: '', dynamic_type: '', proto: '', ports: '', ul_kbps: 0, dl_kbps: 0, action: 'limit' },
+		args: { id: '', enabled: true, name: '', match_type: 'domain', app_ids: '', domains: '', category: '', dynamic_type: '', proto: '', ports: '', ul_kbps: 0, dl_kbps: 0, action: 'limit', schedule_enabled: false, schedule_days: '1,2,3,4,5,6,7', schedule_start: '22:00', schedule_end: '07:00' },
 		call: function(req) {
 			if (!access(qos.dpi_proc_file('status'), 'r'))
 				return { ok: false, error: 'kmod-rtl9617c-dpi is not loaded (pure hardware QoS mode)' };
@@ -2466,6 +2559,11 @@ const methods = {
 			let dl = action == 'block' ? 0 : qos.parse_uint(req.args.dl_kbps ?? '0', 0, qos.HOSTPOL_RATE_MAX_KBPS);
 			if (ul == null || dl == null)
 				return { ok: false, error: 'Rate must be 0..32767999 kbps' };
+
+			let sv = qos.validate_schedule_input(req.args);
+			if (!sv.ok)
+				return { ok: false, error: sv.error };
+			let sched = sv.schedule;
 
 			let mtype = trim('' + (req.args.match_type ?? 'domain'));
 			if (mtype != 'domain' && mtype != 'apps' && mtype != 'category' && mtype != 'dynamic' && mtype != 'proto_port')
@@ -2476,7 +2574,7 @@ const methods = {
 			if (length(name) > 48)
 				name = substr(name, 0, 48);
 
-			let catalog = qos.load_app_catalog();
+			let catalog = load_catalog_cached();
 			let doms = qos.parse_domain_list(req.args.domains);
 			let app_ids = [];
 			let app_seen = {};
@@ -2512,20 +2610,22 @@ const methods = {
 					return { ok: false, error: 'Please enter at least one port or range for TCP (e.g. 2400-2499, 7700-7799)' };
 			}
 
+			let now_tm = localtime();
 			let ctx = cursor();
 			ctx.load('rtl9617c_qos_v2');
 			let req_id = trim('' + (req.args.id ?? ''));
 			let old_sec = (req_id != '' && ctx.get('rtl9617c_qos_v2', req_id) == 'app_limit')
 				? (ctx.get_all('rtl9617c_qos_v2', req_id) || {}) : null;
 
-			/* Enforce 14-slot custom hardware pool cap (block rules do not consume POL2 slots) */
-			if (en && action != 'block' && (mtype == 'domain' || mtype == 'apps' || mtype == 'proto_port')) {
+			/* Enforce 14-slot custom hardware pool cap (block rules & sleeping schedules do not consume POL2 slots) */
+			let new_sched_active = qos.is_schedule_active(sched, now_tm);
+			if (en && new_sched_active && action != 'block' && (mtype == 'domain' || mtype == 'apps' || mtype == 'proto_port')) {
 				let custom_cnt = 0;
 				ctx.foreach('rtl9617c_qos_v2', 'app_limit', (s) => {
 					if (s['.name'] == req_id || !qos.is_truthy(s.enabled ?? '1'))
 						return;
-					let nr = qos.normalize_app_limit_rule(s, catalog);
-					if (nr.action != 'block' && (nr.match_type == 'domain' || nr.match_type == 'apps' || nr.match_type == 'proto_port'))
+					let nr = qos.normalize_app_limit_rule(s, catalog, now_tm);
+					if (nr.effective_active && nr.action != 'block' && (nr.match_type == 'domain' || nr.match_type == 'apps' || nr.match_type == 'proto_port'))
 						custom_cnt++;
 				});
 				if (custom_cnt >= 14)
@@ -2541,7 +2641,7 @@ const methods = {
 						dup_sid = s['.name'];
 					else if (mtype == 'dynamic' && s.match_type == 'dynamic' && s.dynamic_type == dyn_id)
 						dup_sid = s['.name'];
-					else if (is_wildcard_udp && qos.normalize_app_limit_rule(s, catalog).wildcard_udp)
+					else if (is_wildcard_udp && qos.normalize_app_limit_rule(s, catalog, now_tm).wildcard_udp)
 						dup_sid = s['.name'];
 				});
 				if (dup_sid != null) {
@@ -2562,10 +2662,13 @@ const methods = {
 			let old_action = (old_sec && trim('' + (old_sec.action ?? 'limit')) == 'block') ? 'block' : 'limit';
 			let old_proto = (old_sec && (old_sec.match_type || '') == 'proto_port') ? (lc(trim('' + (old_sec.proto ?? ''))) || 'udp') : '';
 			let old_ports = (old_sec && (old_sec.match_type || '') == 'proto_port') ? qos.validate_custom_port_input(old_sec.ports).canonical : '';
+			let old_sched = old_sec ? qos.normalize_schedule(old_sec) : null;
+			let old_sched_active = old_sched ? qos.is_schedule_active(old_sched, now_tm) : false;
 			let rate_only = false;
 			let live_grp = 0;
 			if (qos_enabled && action == 'limit' && old_action == 'limit' &&
 			    old_sec != null && en && qos.is_truthy(old_sec.enabled ?? '1') &&
+			    new_sched_active && old_sched_active &&
 			    (old_sec.match_type || '') == mtype &&
 			    trim('' + (old_sec.app_ids ?? '')) == app_str &&
 			    join(' ', qos.parse_domain_list(old_sec.domains)) == dom_str &&
@@ -2635,6 +2738,17 @@ const methods = {
 			}
 			ctx.set('rtl9617c_qos_v2', sid, 'ul_kbps', '' + ul);
 			ctx.set('rtl9617c_qos_v2', sid, 'dl_kbps', '' + dl);
+			if (sched.enabled) {
+				ctx.set('rtl9617c_qos_v2', sid, 'schedule_enabled', '1');
+				ctx.set('rtl9617c_qos_v2', sid, 'schedule_days', sched.days_text);
+				ctx.set('rtl9617c_qos_v2', sid, 'schedule_start', sched.start);
+				ctx.set('rtl9617c_qos_v2', sid, 'schedule_end', sched.end);
+			} else {
+				ctx.delete('rtl9617c_qos_v2', sid, 'schedule_enabled');
+				ctx.delete('rtl9617c_qos_v2', sid, 'schedule_days');
+				ctx.delete('rtl9617c_qos_v2', sid, 'schedule_start');
+				ctx.delete('rtl9617c_qos_v2', sid, 'schedule_end');
+			}
 			ctx.commit('rtl9617c_qos_v2');
 
 			let hw_applied = false;
@@ -2646,12 +2760,15 @@ const methods = {
 				let rc = system(['/usr/libexec/rtl9617c-qos-v2-apply', 'applimit-only']);
 				hw_applied = (rc == 0);
 			}
+			sync_scheduler_service();
 			return {
 				ok: true,
 				id: sid,
 				action,
 				ul_kbps: ul,
 				dl_kbps: dl,
+				schedule_enabled: sched.enabled,
+				schedule_active: new_sched_active,
 				fast_path: rate_only,
 				hw_applied
 			};
@@ -2674,6 +2791,7 @@ const methods = {
 			ctx.set('rtl9617c_qos_v2', sid, 'enabled', en ? '1' : '0');
 			ctx.commit('rtl9617c_qos_v2');
 			let rc = system(['/usr/libexec/rtl9617c-qos-v2-apply', 'applimit-only']);
+			sync_scheduler_service();
 			return { ok: rc == 0, code: rc, id: sid, enabled: en };
 		}
 	},
@@ -2691,6 +2809,7 @@ const methods = {
 			ctx.delete('rtl9617c_qos_v2', sid);
 			ctx.commit('rtl9617c_qos_v2');
 			let rc = system(['/usr/libexec/rtl9617c-qos-v2-apply', 'applimit-only']);
+			sync_scheduler_service();
 			return { ok: rc == 0, code: rc, id: sid };
 		}
 	},
@@ -2700,6 +2819,265 @@ const methods = {
 			let ok_pol2 = write_debugfs_cmd(qos.te_file('audit'), 'clear');
 			let ok_dpi = write_debugfs_cmd(qos.dpi_proc_file('config'), 'reset_block_stats');
 			return { ok: ok_pol2 || ok_dpi };
+		}
+	},
+
+	host_status: {
+		call: function() {
+			let now_tm = localtime();
+			let ctx = cursor();
+			ctx.load('rtl9617c_qos_v2');
+			let gsec = ctx.get_all('rtl9617c_qos_v2', 'global') || {};
+			let qos_enabled = qos.is_truthy(gsec.enabled ?? '1');
+			let host_secs = [];
+			ctx.foreach('rtl9617c_qos_v2', 'host', (s) => push(host_secs, s));
+
+			let hostpol = read_hostpol_fresh();
+			let blk_cnt = read_host_block_counters();
+			let fe_summary = read_fe_qos_summary();
+			let dpi = qos.parse_dpi_status(readfile(qos.dpi_proc_file('status')));
+
+			let hw_by_mac = {};
+			for (let it in (hostpol.items || []))
+				hw_by_mac[it.mac] = it;
+
+			let rules = [];
+			for (let s in host_secs) {
+				let nr = qos.normalize_host_rule(s, now_tm);
+				let is_blk = (nr.action == 'block');
+				let active_now = qos_enabled && nr.effective_active;
+				let hw = (!is_blk && nr.mac != '') ? (hw_by_mac[nr.mac] || null) : null;
+				let bc = (is_blk && nr.mac != '') ? (blk_cnt.by_mac[nr.mac] || null) : null;
+				push(rules, {
+					id: nr.id,
+					enabled: nr.enabled,
+					name: nr.name,
+					mac: nr.mac,
+					action: nr.action,
+					ingress_kbps: nr.ingress_kbps,
+					egress_kbps: nr.egress_kbps,
+					schedule_enabled: !!nr.schedule_enabled,
+					schedule_days: nr.schedule_days,
+					schedule_start: nr.schedule_start,
+					schedule_end: nr.schedule_end,
+					schedule_active: !!nr.schedule_active,
+					effective_active: active_now,
+					hw_active: active_now && (is_blk ? true : (hw != null)),
+					idx: hw ? hw.idx : -1,
+					ingress_vm: hw ? hw.ingress_vm : -1,
+					ingress_pol1: hw ? hw.ingress_pol1 : 0,
+					egress_vm: hw ? hw.egress_vm : -1,
+					egress_pol1: hw ? hw.egress_pol1 : 0,
+					rx_bytes: hw ? hw.rx_bytes : 0,
+					tx_bytes: hw ? hw.tx_bytes : 0,
+					blocked_rx_pkts: bc ? bc.rx_pkts : 0,
+					blocked_rx_bytes: bc ? bc.rx_bytes : 0,
+					blocked_tx_pkts: bc ? bc.tx_pkts : 0,
+					blocked_tx_bytes: bc ? bc.tx_bytes : 0,
+					blocked_dpi_pkts: bc ? bc.dpi_pkts : 0,
+					blocked_dpi_bytes: bc ? bc.dpi_bytes : 0,
+					blocked_pkts: bc ? bc.total_pkts : 0,
+					blocked_bytes: bc ? bc.total_bytes : 0
+				});
+			}
+
+			return {
+				ok: true,
+				qos_enabled,
+				router_time: router_time_info(now_tm),
+				hostpol,
+				fe_summary,
+				dpi_available: !!(dpi && dpi.available),
+				mac_block_supported: !!(dpi && dpi.mac_block_supported),
+				blocked_pkts_total: blk_cnt.total_pkts || 0,
+				blocked_bytes_total: blk_cnt.total_bytes || 0,
+				rules,
+				uptime_ms: uptime_ms(),
+				queried_at: time()
+			};
+		}
+	},
+
+	host_save: {
+		args: { id: '', enabled: true, name: '', mac: '', action: 'limit', ingress_kbps: 0, egress_kbps: 0, schedule_enabled: false, schedule_days: '1,2,3,4,5,6,7', schedule_start: '22:00', schedule_end: '07:00' },
+		call: function(req) {
+			let mac = qos.normalize_mac(req.args.mac);
+			if (mac == null)
+				return { ok: false, error: 'Invalid unicast MAC address' };
+			let action = trim('' + (req.args.action ?? 'limit')) == 'block' ? 'block' : 'limit';
+			let ing = action == 'block' ? 0 : qos.parse_uint(req.args.ingress_kbps ?? '0', 0, qos.HOSTPOL_RATE_MAX_KBPS);
+			let egr = action == 'block' ? 0 : qos.parse_uint(req.args.egress_kbps ?? '0', 0, qos.HOSTPOL_RATE_MAX_KBPS);
+			if (ing == null || egr == null)
+				return { ok: false, error: 'Rate must be 0..32767999 kbps' };
+
+			let sv = qos.validate_schedule_input(req.args);
+			if (!sv.ok)
+				return { ok: false, error: sv.error };
+			let sched = sv.schedule;
+
+			let en = qos.is_truthy(req.args.enabled ?? '1');
+			let name = trim(replace('' + (req.args.name ?? ''), /[[:cntrl:]]+/g, ' '));
+			if (length(name) > 48)
+				name = substr(name, 0, 48);
+
+			let now_tm = localtime();
+			let ctx = cursor();
+			ctx.load('rtl9617c_qos_v2');
+			let req_id = trim('' + (req.args.id ?? ''));
+			let old_sec = (req_id != '' && ctx.get('rtl9617c_qos_v2', req_id) == 'host')
+				? (ctx.get_all('rtl9617c_qos_v2', req_id) || {}) : null;
+
+			let dup_mac = false;
+			let active_limit_cnt = 0;
+			let active_vmeters = 0;
+			let active_blk_cnt = 0;
+			ctx.foreach('rtl9617c_qos_v2', 'host', (s) => {
+				if (s['.name'] == req_id)
+					return;
+				let sm = qos.normalize_mac(s.mac);
+				if (sm == mac)
+					dup_mac = true;
+				let nr = qos.normalize_host_rule(s, now_tm);
+				if (!nr.effective_active)
+					return;
+				if (nr.action == 'block') {
+					active_blk_cnt++;
+				} else {
+					active_limit_cnt++;
+					active_vmeters += (nr.ingress_kbps > 0 ? 1 : 0) + (nr.egress_kbps > 0 ? 1 : 0);
+				}
+			});
+			if (dup_mac)
+				return { ok: false, error: 'This MAC address already exists in the list; please do not add duplicates' };
+
+			let new_sched_active = qos.is_schedule_active(sched, now_tm);
+			if (en && new_sched_active) {
+				if (action == 'block' && active_blk_cnt >= qos.HOST_BLOCK_MAX_ENTRIES)
+					return { ok: false, error: `Blocked device limit (${qos.HOST_BLOCK_MAX_ENTRIES}) reached` };
+				if (action == 'limit') {
+					let need_vm = (ing > 0 ? 1 : 0) + (egr > 0 ? 1 : 0);
+					if (active_limit_cnt >= qos.HOSTPOL_MAX_ENTRIES)
+						return { ok: false, error: `Host Policing entry limit (${qos.HOSTPOL_MAX_ENTRIES}) reached` };
+					if (active_vmeters + need_vm > qos.HOSTPOL_MAX_VMETERS)
+						return { ok: false, error: `Hardware rate limiter limit (${qos.HOSTPOL_MAX_VMETERS} vmeters) reached` };
+				}
+			}
+
+			let sid = old_sec != null ? req_id : ctx.add('rtl9617c_qos_v2', 'host');
+			ctx.set('rtl9617c_qos_v2', sid, 'enabled', en ? '1' : '0');
+			ctx.set('rtl9617c_qos_v2', sid, 'mac', mac);
+			ctx.set('rtl9617c_qos_v2', sid, 'action', action);
+			if (name != '') ctx.set('rtl9617c_qos_v2', sid, 'name', name);
+			else ctx.delete('rtl9617c_qos_v2', sid, 'name');
+			ctx.set('rtl9617c_qos_v2', sid, 'ingress_kbps', '' + ing);
+			ctx.set('rtl9617c_qos_v2', sid, 'egress_kbps', '' + egr);
+			if (sched.enabled) {
+				ctx.set('rtl9617c_qos_v2', sid, 'schedule_enabled', '1');
+				ctx.set('rtl9617c_qos_v2', sid, 'schedule_days', sched.days_text);
+				ctx.set('rtl9617c_qos_v2', sid, 'schedule_start', sched.start);
+				ctx.set('rtl9617c_qos_v2', sid, 'schedule_end', sched.end);
+			} else {
+				ctx.delete('rtl9617c_qos_v2', sid, 'schedule_enabled');
+				ctx.delete('rtl9617c_qos_v2', sid, 'schedule_days');
+				ctx.delete('rtl9617c_qos_v2', sid, 'schedule_start');
+				ctx.delete('rtl9617c_qos_v2', sid, 'schedule_end');
+			}
+			ctx.commit('rtl9617c_qos_v2');
+
+			let rc = system(['/usr/libexec/rtl9617c-qos-v2-apply', 'hostpol-only']);
+			sync_scheduler_service();
+			return {
+				ok: rc == 0,
+				code: rc,
+				id: sid,
+				mac,
+				action,
+				ingress_kbps: ing,
+				egress_kbps: egr,
+				schedule_enabled: sched.enabled,
+				schedule_active: new_sched_active
+			};
+		}
+	},
+
+	host_toggle: {
+		args: { id: '', enabled: true },
+		call: function(req) {
+			let sid = trim('' + (req.args.id ?? ''));
+			if (sid == '')
+				return { ok: false, error: 'Missing rule ID' };
+			let ctx = cursor();
+			ctx.load('rtl9617c_qos_v2');
+			if (ctx.get('rtl9617c_qos_v2', sid) != 'host')
+				return { ok: false, error: 'Rule not found' };
+			let en = qos.is_truthy(req.args.enabled ?? '1');
+			ctx.set('rtl9617c_qos_v2', sid, 'enabled', en ? '1' : '0');
+			ctx.commit('rtl9617c_qos_v2');
+			let rc = system(['/usr/libexec/rtl9617c-qos-v2-apply', 'hostpol-only']);
+			sync_scheduler_service();
+			return { ok: rc == 0, code: rc, id: sid, enabled: en };
+		}
+	},
+
+	host_delete: {
+		args: { id: '' },
+		call: function(req) {
+			let sid = trim('' + (req.args.id ?? ''));
+			if (sid == '')
+				return { ok: false, error: 'Missing rule ID' };
+			let ctx = cursor();
+			ctx.load('rtl9617c_qos_v2');
+			if (ctx.get('rtl9617c_qos_v2', sid) != 'host')
+				return { ok: false, error: 'Rule not found' };
+			ctx.delete('rtl9617c_qos_v2', sid);
+			ctx.commit('rtl9617c_qos_v2');
+			let rc = system(['/usr/libexec/rtl9617c-qos-v2-apply', 'hostpol-only']);
+			sync_scheduler_service();
+			return { ok: rc == 0, code: rc, id: sid };
+		}
+	},
+
+	host_clear_counters: {
+		args: { mac: '' },
+		call: function(req) {
+			let target_mac = req.args.mac ? qos.normalize_mac(req.args.mac) : null;
+			let hp_path = qos.te_file('hostpol');
+			let cleared = 0;
+			if (access(hp_path, 'w')) {
+				let parsed = qos.parse_hostpol(readfile(hp_path));
+				for (let item in parsed.items) {
+					if (target_mac != null && item.mac != target_mac)
+						continue;
+					if (write_debugfs_cmd(hp_path, 'mib-clear ' + item.idx))
+						cleared++;
+				}
+			}
+			let nft = access('/usr/sbin/nft', 'x') ? '/usr/sbin/nft' : (access('/sbin/nft', 'x') ? '/sbin/nft' : null);
+			if (nft && target_mac == null) {
+				system([nft, 'reset', 'rules', 'chain', 'inet', 'fw4', 'rtl9617c_qos_v2_host_block']);
+				system([nft, 'reset', 'rules', 'chain', 'bridge', 'rtl9617c_qos_v2_br', 'host_block_egress']);
+				write_debugfs_cmd(qos.dpi_proc_file('config'), 'reset_block_stats');
+			} else if (target_mac != null && cleared == 0) {
+				/* Re-apply host_block chains to reset counters for a blocked MAC */
+				let rc = system(['/usr/libexec/rtl9617c-qos-v2-apply', 'hostpol-only']);
+				if (rc == 0) cleared++;
+			}
+			return { ok: true, cleared };
+		}
+	},
+
+	set_qos_enabled: {
+		args: { enabled: true },
+		call: function(req) {
+			let en = qos.is_truthy(req.args.enabled ?? '1');
+			let ctx = cursor();
+			ctx.load('rtl9617c_qos_v2');
+			if (ctx.get('rtl9617c_qos_v2', 'global') == null)
+				ctx.set('rtl9617c_qos_v2', 'global', 'global');
+			ctx.set('rtl9617c_qos_v2', 'global', 'enabled', en ? '1' : '0');
+			ctx.commit('rtl9617c_qos_v2');
+			let rc = system(['/etc/init.d/rtl9617c-qos-v2', 'reload']);
+			return { ok: rc == 0, code: rc, enabled: en };
 		}
 	},
 

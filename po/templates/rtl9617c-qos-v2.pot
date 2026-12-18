@@ -939,6 +939,9 @@ msgid "No matching app signatures."
 msgstr ""
 msgid "Show all %d (showing %d)"
 msgstr ""
+
+msgid "Load more (%d / %d)"
+msgstr ""
 msgid "App / Category (%d)"
 msgstr ""
 msgid "App / Category"
@@ -1021,7 +1024,7 @@ msgid "For new group, e.g., Intranet"
 msgstr ""
 msgid "Paste JSON, lines (Category|Name|Domains|TCP|UDP), or domains, or pick a file above…"
 msgstr ""
-msgid "File exceeds 512 KB limit."
+msgid "File exceeds 4 MB limit."
 msgstr ""
 msgid "Default Category"
 msgstr ""
@@ -1549,7 +1552,7 @@ msgid "App name cannot be empty"
 msgstr ""
 msgid "No app ID specified for deletion"
 msgstr ""
-msgid "Import payload is too large (512 KB limit per import)"
+msgid "Import payload is too large (4 MB limit per import)"
 msgstr ""
 msgid "No apps array or valid app object found in JSON"
 msgstr ""
@@ -3452,4 +3455,340 @@ msgid "HTTP 409 Conflict — parent WebDAV directory does not exist on NAS."
 msgstr ""
 
 msgid "HTTP 507 Insufficient Storage on NAS."
+msgstr ""
+
+msgid "Every day"
+msgstr ""
+
+msgid "Weekdays"
+msgstr ""
+
+msgid "Weekends"
+msgstr ""
+
+msgid "Mon"
+msgstr ""
+
+msgid "Tue"
+msgstr ""
+
+msgid "Wed"
+msgstr ""
+
+msgid "Thu"
+msgstr ""
+
+msgid "Fri"
+msgstr ""
+
+msgid "Sat"
+msgstr ""
+
+msgid "Sun"
+msgstr ""
+
+msgid "All day"
+msgstr ""
+
+msgid "Please select at least one day of the week for the schedule"
+msgstr ""
+
+msgid "Schedule start and end times must be in HH:MM format (00:00-23:59)"
+msgstr ""
+
+msgid "Enable Scheduled Time Window"
+msgstr ""
+
+msgid "Off = always active 24/7"
+msgstr ""
+
+msgid "Night 22:00–07:00"
+msgstr ""
+
+msgid "Evening 19:00–23:00"
+msgstr ""
+
+msgid "Daytime 08:00–18:00"
+msgstr ""
+
+msgid "Overnight window: active from %s on selected days until %s the next morning. Outside this window the rule pauses automatically."
+msgstr ""
+
+msgid "Full-day window: active 24 hours on selected days only."
+msgstr ""
+
+msgid "Daily window: active from %s to %s on selected days. Outside this window the rule pauses automatically."
+msgstr ""
+
+msgid "Scheduled rule saved (%s–%s); currently waiting for active time window."
+msgstr ""
+
+msgid "Router time: %s"
+msgstr ""
+
+msgid "%d waiting schedule"
+msgstr ""
+
+msgid "Waiting Schedule"
+msgstr ""
+
+msgid "4. Scheduled Windows: Both rate limits and block rules support weekly time schedules (including overnight ranges like 22:00–07:00). Outside the scheduled window, rules pause automatically and free their POL2 slot."
+msgstr ""
+
+msgid "Night Silent Blackhole (22:00–07:00)"
+msgstr ""
+
+msgid "Immediate Silent Blackhole (24/7)"
+msgstr ""
+
+msgid "Mobile / TV Cap (20M / 50M)"
+msgstr ""
+
+msgid "PC / NAS Cap (100M / 300M)"
+msgstr ""
+
+msgid "Traffic Monitor Only (Unlimited)"
+msgstr ""
+
+msgid "Hardware Rate Limit / Monitor (ASIC)"
+msgstr ""
+
+msgid "Silent Blacklist (Drop All Packets)"
+msgstr ""
+
+msgid "— Pick an online LAN device (optional) —"
+msgstr ""
+
+msgid "e.g., Living Room TV / Kid iPad / Study PC"
+msgstr ""
+
+msgid "0 = unlimited (stats only)"
+msgstr ""
+
+msgid "Silent Packet Blackhole (No Disconnect / No Reject): "
+msgstr ""
+
+msgid "Keeps the device associated on Wi-Fi/Ethernet with its DHCP lease intact and never sends TCP RST or ICMP Reject. All upload and download data packets (IPv4/IPv6, DNS, proxy/OpenClash, and existing hardware-offloaded flows) are silently dropped in both directions, and none of the 32 Host Policing vmeters are consumed. Caution: do not block your own management device."
+msgstr ""
+
+msgid "Upload Limit (Mbps) · 0 = Unlimited (Stats Only)"
+msgstr ""
+
+msgid "Download Limit (Mbps) · 0 = Unlimited (Stats Only)"
+msgstr ""
+
+msgid "Enforced directly in the RTL9617C L3TE Host Policing ASIC at 0% CPU. Setting 0/0 monitors live speed and cumulative bytes without consuming a hardware limiter."
+msgstr ""
+
+msgid "Failed to save device rule"
+msgstr ""
+
+msgid "Scheduled device rule saved (%s–%s); currently waiting for active time window."
+msgstr ""
+
+msgid "Silent packet blackhole activated for %s and existing offloaded flows flushed."
+msgstr ""
+
+msgid "Per-device hardware rate limit applied immediately for %s."
+msgstr ""
+
+msgid "Save & Silent Drop"
+msgstr ""
+
+msgid "Select Online LAN Device"
+msgstr ""
+
+msgid "Device Remark Name (Optional)"
+msgstr ""
+
+msgid "Edit Device Silent-Blackhole Rule"
+msgstr ""
+
+msgid "Edit Per-Device Rate Limit"
+msgstr ""
+
+msgid "Silent-Block Device (Drop All Packets)"
+msgstr ""
+
+msgid "Add Per-Device Hardware Rate Limit"
+msgstr ""
+
+msgid "All per-device hardware rate limits and silent-block blackholes are paused while Master Smart SQM v2 is off."
+msgstr ""
+
+msgid "Enable Master QoS"
+msgstr ""
+
+msgid "Active Device Limits & Blacklist"
+msgstr ""
+
+msgid "HostPol active: %d / %d devices"
+msgstr ""
+
+msgid "Each non-zero upload or download limit consumes 1 hardware limiter; 0 (stats only), silent-block rules, and sleeping schedules consume 0 hardware limiters."
+msgstr ""
+
+msgid "Cleared cumulative traffic and silent-drop counters for all devices."
+msgstr ""
+
+msgid "Silent Drops & Hardware Flows"
+msgstr ""
+
+msgid "%d pkts dropped (%s)"
+msgstr ""
+
+msgid "Active hardware-offloaded flows: %d total · %d bound to per-device policing/accounting (IPv4 & IPv6 bidirectional)."
+msgstr ""
+
+msgid "+ Block Device (Silent Drop)"
+msgstr ""
+
+msgid "+ Add Device Rate Limit"
+msgstr ""
+
+msgid "Quick Per-Device Rate-Limit & Silent-Blackhole Presets"
+msgstr ""
+
+msgid "Pick a preset or click \"+ Block Device (Silent Drop)\" to silently drop all packets for a LAN MAC (with optional weekly/overnight schedule) without kicking it off Wi-Fi or sending TCP RST/ICMP Reject."
+msgstr ""
+
+msgid "0 limiters used"
+msgstr ""
+
+msgid "Silent Drop"
+msgstr ""
+
+msgid "Pre + Bridge + DPI"
+msgstr ""
+
+msgid "Pre + Bridge"
+msgstr ""
+
+msgid "Silent dropped: %d pkts (%s)"
+msgstr ""
+
+msgid "0 pkts dropped"
+msgstr ""
+
+msgid "Drop All"
+msgstr ""
+
+msgid "Cleared counters for device %s."
+msgstr ""
+
+msgid "Clear"
+msgstr ""
+
+msgid "Remove silent-block rule for \"%s\" (%s) and restore network access?"
+msgstr ""
+
+msgid "Delete rate limit for \"%s\" (%s)?"
+msgstr ""
+
+msgid "Removed silent-block rule for %s and restored access."
+msgstr ""
+
+msgid "Removed rate limit for %s from ASIC."
+msgstr ""
+
+msgid "No per-device rate-limit or silent-block rules configured yet. Click \"+ Block Device (Silent Drop)\" to blackhole a LAN device, or \"+ Add Device Rate Limit\" for ASIC bandwidth capping."
+msgstr ""
+
+msgid "Disable Master Smart SQM v2 service? All hardware rate limits and silent-block rules will pause."
+msgstr ""
+
+msgid "Master QoS: On"
+msgstr ""
+
+msgid "Master QoS: Off"
+msgstr ""
+
+msgid "Per-Device Rate-Limit & Silent-Blackhole Rules"
+msgstr ""
+
+msgid "Device Name / MAC / Schedule"
+msgstr ""
+
+msgid "Engine / Mode"
+msgstr ""
+
+msgid "How to Use (Per-Device Rate Limiting, Silent Blacklist & Schedules)"
+msgstr ""
+
+msgid "1. Hardware Rate Limit / Monitor: Click \"+ Add Device Rate Limit\" to cap a LAN MAC's upload/download speed in the RTL9617C ASIC at 0% CPU (set 0/0 for unlimited traffic monitoring only)."
+msgstr ""
+
+msgid "2. Silent Packet Blackhole: Click \"+ Block Device (Silent Drop)\" to keep the device connected to Wi-Fi/LAN (ARP/DHCP/ND intact, zero TCP RST or ICMP Reject) while silently dropping 100% of its bidirectional traffic (including OpenClash proxy and active offloaded flows)."
+msgstr ""
+
+msgid "3. Scheduled Windows: Both rate limits and silent-block rules support weekly schedules (including overnight ranges like 22:00–07:00). Outside the scheduled window, access/speed is restored automatically."
+msgstr ""
+
+msgid "Per-Device Rate Limiting & Silent Blacklist"
+msgstr ""
+
+msgid "Configure per-MAC ASIC upload/download rate limits or silent packet-drop blackholes (keeps Wi-Fi/LAN link alive, drops all data packets) with optional weekly & overnight schedules."
+msgstr ""
+
+msgid "Invalid unicast MAC address"
+msgstr ""
+
+msgid "Protocol / Ports"
+msgstr ""
+
+msgid "Protocol / Ports (UDP)"
+msgstr ""
+
+msgid "Invalid port or range: %s (valid: 1–65535, e.g. 443 or 2400-2499)."
+msgstr ""
+
+msgid "Too many port ranges (max 32)."
+msgstr ""
+
+msgid "Global UDP Fallback: matches all unclassified UDP traffic (including unknown QUIC/P2P/PCDN) while automatically exempting DNS (53), DHCP, NTP, IPsec, VoIP/SRTP, consoles, exempt IPs, and recognized apps."
+msgstr ""
+
+msgid "Enter at least one port or port range for TCP (wildcard all-TCP is disabled for safety)."
+msgstr ""
+
+msgid "Parsed %d port range(s) — enforced directly in L3TE POL2 hardware (overrides passive category groups 1–10)."
+msgstr ""
+
+msgid "UDP (All Unclassified UDP or Specific Ports)"
+msgstr ""
+
+msgid "TCP (Specific Ports / Ranges)"
+msgstr ""
+
+msgid "TCP + UDP (Specific Ports / Ranges)"
+msgstr ""
+
+msgid "Leave empty for Global UDP Cap, or enter ports e.g. 443, 3478-3497, 8000-8999"
+msgstr ""
+
+msgid "Required for TCP, e.g. 443, 2400-2499, 7700-7799"
+msgstr ""
+
+msgid "Transport Protocol"
+msgstr ""
+
+msgid "Target Ports / Ranges (Leave Empty = Global UDP)"
+msgstr ""
+
+msgid "Target Ports / Ranges (Comma or Space Separated)"
+msgstr ""
+
+msgid "BT / WebRTC / UDP P2P Auto-Detection (POL2 #25)"
+msgstr ""
+
+msgid "Invalid port or range: %s"
+msgstr ""
+
+msgid "Please enter at least one port or range for TCP (e.g., 2400-2499, 7700-7799)."
+msgstr ""
+
+msgid "All UDP (Unclassified)"
+msgstr ""
+
+msgid "Auto-Exempt: DNS/NTP/VoIP/Apps"
 msgstr ""

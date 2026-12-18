@@ -129,9 +129,48 @@ function write_whole_proc(path, content) {
 	if (!fd)
 		return { ok: false, error: `open failed: ${path}` };
 	let n = fd.write(content);
+	let fl = (n != null && n >= 0) ? fd.flush() : null;
 	fd.close();
-	if (n == null || n < 0)
+	if (n == null || n < 0 || fl == null)
 		return { ok: false, error: `write failed: ${path}` };
+	return { ok: true };
+}
+
+/*
+ * Write multi-line transactional procfs payloads (e.g. /proc/rtl9617c_dpi/rules)
+ * in line-aligned chunks <= 128 KiB so lines are never split mid-write and peak
+ * kernel vmalloc stays bounded even for 16K+ app catalogs.
+ */
+function write_proc_lines_chunked(path, content, max_chunk) {
+	let cap = max_chunk || 131072;
+	let total = length(content);
+	if (total <= cap)
+		return write_whole_proc(path, content);
+	if (!access(path, 'w'))
+		return { ok: false, error: `cannot write ${path}` };
+
+	let pos = 0;
+	let sent_any = false;
+	while (pos < total) {
+		let end = pos + cap;
+		if (end >= total) {
+			end = total;
+		} else {
+			let sub = substr(content, pos, cap);
+			let nl = rindex(sub, '\n');
+			if (nl >= 0)
+				end = pos + nl + 1;
+		}
+		let chunk = substr(content, pos, end - pos);
+		let res = write_whole_proc(path, chunk);
+		if (!res.ok) {
+			if (sent_any)
+				write_whole_proc(path, 'abort\n');
+			return res;
+		}
+		sent_any = true;
+		pos = end;
+	}
 	return { ok: true };
 }
 
@@ -183,11 +222,11 @@ function ensure_conntrack_acct() {
 }
 
 /* --- 1. Kernel First-Packet DPI Module & L3TE POL2 Hardware Audit / App Rate-Limit Sync --- */
-function has_enabled_app_limits(enabled, app_limits) {
+function has_enabled_app_limits(enabled, app_limits, now_tm) {
 	if (!enabled)
 		return false;
 	for (let s in (app_limits || [])) {
-		if (qos.is_truthy(s.enabled ?? '1'))
+		if (qos.is_truthy(s.enabled ?? '1') && qos.is_schedule_active(qos.normalize_schedule(s), now_tm))
 			return true;
 	}
 	return false;
@@ -316,7 +355,17 @@ function apply_dpi(enabled, dpi_sec, global_sec, audit_sec, app_sections, consol
 	let oaf_loaded = qos.load_oaf_text();
 	if ((dpi_en || audit_en || length(eff_limits) > 0) && catalog == null)
 		catalog = qos.load_app_catalog();
-	let compiled = qos.build_dpi_rules_payload(dpi_en || length(eff_limits) > 0, app_sections, catalog, oaf_loaded.text, exempt_ips, audit_en, dpi_sec, eff_limits);
+	let dpi_caps = null;
+	if (!dry_run) {
+		let live_st = qos.parse_dpi_status(readfile(qos.dpi_proc_file('status')));
+		if (live_st.available) {
+			dpi_caps = {
+				dom_cap: (live_st.dom_cap && live_st.dom_cap > 0) ? live_st.dom_cap : qos.DPI_LEGACY_DOM_RULES,
+				sig_cap: (live_st.sig_cap && live_st.sig_cap > 0) ? live_st.sig_cap : qos.DPI_LEGACY_SIG_RULES
+			};
+		}
+	}
+	let compiled = qos.build_dpi_rules_payload(dpi_en || length(eff_limits) > 0, app_sections, catalog, oaf_loaded.text, exempt_ips, audit_en, dpi_sec, eff_limits, dpi_caps);
 	for (let w in compiled.warnings)
 		log_warn('OAF: ' + w);
 
@@ -367,7 +416,7 @@ function apply_dpi(enabled, dpi_sec, global_sec, audit_sec, app_sections, consol
 		log_warn(r1.error);
 		errors++;
 	}
-	let r2 = write_whole_proc(rules_path, compiled.payload);
+	let r2 = write_proc_lines_chunked(rules_path, compiled.payload, 131072);
 	if (!r2.ok) {
 		log_warn(r2.error);
 		errors++;
@@ -453,14 +502,14 @@ function apply_fw4_dpi_gate(want_gate) {
 }
 
 /* --- 2. Hardware Layers (Host Policing, DoS, L3TE/WRED, Mirror, NI Offload, Ports) --- */
-function apply_hostpol(enabled, host_sections) {
+function apply_hostpol(enabled, host_sections, now_tm) {
 	let path = qos.te_file('hostpol');
 	let cur_txt = readfile(path);
 	if (cur_txt == null)
 		return 0;
 	let parsed = qos.parse_hostpol(cur_txt);
 	let plan = enabled
-		? qos.build_host_desired(host_sections)
+		? qos.build_host_desired(host_sections, now_tm)
 		: { desired: {}, ordered: [], warnings: [], vmeters_used: 0 };
 	for (let w in plan.warnings)
 		log_warn(w);
@@ -474,6 +523,75 @@ function apply_hostpol(enabled, host_sections) {
 		let res = write_file_cmd(path, cmd);
 		if (!res.ok) { log_warn(res.error); errors++; }
 	}
+	return errors;
+}
+
+function apply_host_blocks(enabled, host_sections, now_tm) {
+	let plan = qos.build_host_block_plan(enabled, host_sections, now_tm);
+	for (let w in plan.warnings)
+		log_warn(w);
+
+	if (getenv('RTL9617C_DRY_RUN')) {
+		print(`HOST_BLOCKS: count=${plan.count} macs=${join(',', plan.macs)}\n`);
+		return 0;
+	}
+
+	let errors = 0;
+	/* 1. Sync kernel DPI instant MAC blackhole list (<1 ms, prevents L3FE re-offload & flushes HW flows) */
+	let bmac_path = qos.dpi_proc_file('blocked_macs');
+	let dpi_synced = false;
+	if (access(bmac_path, 'w')) {
+		let payload = plan.count > 0 ? (join('\n', plan.macs) + '\n') : 'clear\n';
+		let r = write_whole_proc(bmac_path, payload);
+		if (!r.ok) {
+			log_warn('blocked_macs sync failed: ' + r.error);
+			errors++;
+		} else {
+			dpi_synced = true;
+		}
+	}
+
+	/* 2. Sync bidirectional silent-drop nftables rules (inet prerouting -160 + bridge postrouting) */
+	let nft = access('/usr/sbin/nft', 'x') ? '/usr/sbin/nft' : (access('/sbin/nft', 'x') ? '/sbin/nft' : null);
+	if (nft && !getenv('RTL9617C_SKIP_FW_RELOAD')) {
+		if (!ensure_run_dir()) {
+			log_warn(`failed to prepare root-only runtime dir ${RUN_DIR}; skipping host block nft apply`);
+			return errors + 1;
+		}
+		let inet_batch = [
+			'add table inet fw4',
+			'destroy chain inet fw4 rtl9617c_qos_v2_host_block'
+		];
+		if (plan.count > 0 && plan.inet_chain != '')
+			push(inet_batch, 'table inet fw4 {\n' + plan.inet_chain + '}');
+		let p_inet = `${RUN_DIR}/nft-hostblk-inet.${MY_PID}.tmp`;
+		if (write_temp_file(p_inet, join('\n', inet_batch) + '\n', 0600)) {
+			let rc = system([nft, '-f', p_inet]);
+			remove_temp_file(p_inet);
+			if (rc != 0) {
+				log_warn('failed to apply rtl9617c_qos_v2_host_block inet prerouting chain');
+				errors++;
+			}
+		} else {
+			errors++;
+		}
+
+		let br_batch = ['destroy table bridge rtl9617c_qos_v2_br'];
+		if (plan.count > 0 && plan.bridge_table != '')
+			push(br_batch, plan.bridge_table);
+		let p_br = `${RUN_DIR}/nft-hostblk-br.${MY_PID}.tmp`;
+		if (write_temp_file(p_br, join('\n', br_batch) + '\n', 0600)) {
+			let rc = system([nft, '-f', p_br]);
+			remove_temp_file(p_br);
+			if (rc != 0 && plan.count > 0)
+				log_warn('bridge postrouting host-block table unavailable; inet prerouting silent-drop remains active');
+		}
+	}
+
+	/* 3. Fallback offload flush when older kmod lacks /proc/rtl9617c_dpi/blocked_macs */
+	if (plan.count > 0 && !dpi_synced)
+		flush_dpi_offload();
+
 	return errors;
 }
 
@@ -989,19 +1107,21 @@ if (!acquire_apply_lock()) {
 	exit(1);
 }
 let cfg = load_config();
+let now_tm = localtime();
 let rc = 0;
 
 if (mode == 'apply') {
 	ensure_conntrack_acct();
 	let dpi_ok = dpi_kmod_present();
 	let audit_en = qos.is_truthy((cfg.audit_sec || {}).enabled ?? '1');
-	let has_lim = has_enabled_app_limits(cfg.enabled, cfg.app_limits);
+	let has_lim = has_enabled_app_limits(cfg.enabled, cfg.app_limits, now_tm);
 	let need_cat = (dpi_ok && (audit_en || has_lim || (cfg.enabled && qos.is_truthy(cfg.dpi_sec.enabled ?? '1')))) ||
 		       (cfg.enabled && length(cfg.app_rules) > 0);
 	let shared_catalog = need_cat ? qos.load_app_catalog() : null;
 	let flush_state = { needed: false };
 	rc += apply_dpi(cfg.enabled, cfg.dpi_sec, cfg.global_sec, cfg.audit_sec, cfg.app_rules, cfg.consoles, shared_catalog, cfg.app_limits, false, flush_state);
-	rc += apply_hostpol(cfg.enabled, cfg.hosts);
+	rc += apply_hostpol(cfg.enabled, cfg.hosts, now_tm);
+	rc += apply_host_blocks(cfg.enabled, cfg.hosts, now_tm);
 	rc += apply_dos(cfg.enabled, cfg.global_sec);
 	rc += apply_policers_and_wred(cfg.enabled, cfg.global_sec, cfg.flow_policers, cfg.group_policers);
 	rc += apply_mirror(cfg.enabled, cfg.global_sec);
@@ -1013,18 +1133,19 @@ if (mode == 'apply') {
 	rc += apply_ports(cfg.enabled, cfg.ports, null);
 } else if (mode == 'nft-only') {
 	rc += apply_nftables(cfg.enabled, cfg.classifies, cfg.global_sec, cfg.app_rules, cfg.dpi_sec, cfg.audit_sec, cfg.consoles, null, cfg.app_limits);
+	rc += apply_host_blocks(cfg.enabled, cfg.hosts, now_tm);
 } else if (mode == 'gate-only') {
 	let want_gate = dpi_kmod_present() &&
 			((cfg.enabled && qos.is_truthy((cfg.dpi_sec || {}).enabled ?? '1') &&
 			  qos.is_truthy((cfg.dpi_sec || {}).delay_offload ?? '1')) ||
 			 qos.is_truthy((cfg.audit_sec || {}).enabled ?? '1') ||
-			 has_enabled_app_limits(cfg.enabled, cfg.app_limits));
+			 has_enabled_app_limits(cfg.enabled, cfg.app_limits, now_tm));
 	rc += apply_fw4_dpi_gate(want_gate);
 } else if (mode == 'dpi-only' || mode == 'audit-only' || mode == 'applimit-only') {
 	ensure_conntrack_acct();
 	let dpi_ok = dpi_kmod_present();
 	let audit_en = qos.is_truthy((cfg.audit_sec || {}).enabled ?? '1');
-	let has_lim = has_enabled_app_limits(cfg.enabled, cfg.app_limits);
+	let has_lim = has_enabled_app_limits(cfg.enabled, cfg.app_limits, now_tm);
 	let need_cat = (dpi_ok && (audit_en || has_lim || (cfg.enabled && qos.is_truthy(cfg.dpi_sec.enabled ?? '1')))) ||
 		       (cfg.enabled && length(cfg.app_rules) > 0);
 	let shared_catalog = need_cat ? qos.load_app_catalog() : null;
@@ -1034,13 +1155,30 @@ if (mode == 'apply') {
 	rc += apply_nftables(cfg.enabled, cfg.classifies, cfg.global_sec, cfg.app_rules, cfg.dpi_sec, cfg.audit_sec, cfg.consoles, shared_catalog, cfg.app_limits);
 	if (flush_state.needed)
 		flush_dpi_offload();
+} else if (mode == 'schedule-sync') {
+	ensure_conntrack_acct();
+	rc += apply_hostpol(cfg.enabled, cfg.hosts, now_tm);
+	rc += apply_host_blocks(cfg.enabled, cfg.hosts, now_tm);
+	let dpi_ok = dpi_kmod_present();
+	let audit_en = qos.is_truthy((cfg.audit_sec || {}).enabled ?? '1');
+	let has_lim = has_enabled_app_limits(cfg.enabled, cfg.app_limits, now_tm);
+	let need_cat = (dpi_ok && (audit_en || has_lim || (cfg.enabled && qos.is_truthy(cfg.dpi_sec.enabled ?? '1')))) ||
+		       (cfg.enabled && length(cfg.app_rules) > 0);
+	let shared_catalog = need_cat ? qos.load_app_catalog() : null;
+	let flush_state = { needed: false };
+	rc += apply_dpi(cfg.enabled, cfg.dpi_sec, cfg.global_sec, cfg.audit_sec, cfg.app_rules, cfg.consoles, shared_catalog, cfg.app_limits, true, flush_state);
+	rc += apply_nftables(cfg.enabled, cfg.classifies, cfg.global_sec, cfg.app_rules, cfg.dpi_sec, cfg.audit_sec, cfg.consoles, shared_catalog, cfg.app_limits);
+	if (flush_state.needed)
+		flush_dpi_offload();
 } else if (mode == 'ports-only') {
 	rc += apply_ports(cfg.enabled, cfg.ports, null);
 } else if (mode == 'hostpol-only') {
-	rc += apply_hostpol(cfg.enabled, cfg.hosts);
+	rc += apply_hostpol(cfg.enabled, cfg.hosts, now_tm);
+	rc += apply_host_blocks(cfg.enabled, cfg.hosts, now_tm);
 } else if (mode == 'stop') {
 	rc += apply_dpi(false, {}, {}, { enabled: '0' }, [], [], null, [], true);
-	rc += apply_hostpol(false, []);
+	rc += apply_hostpol(false, [], now_tm);
+	rc += apply_host_blocks(false, [], now_tm);
 	rc += apply_dos(false, {});
 	rc += apply_policers_and_wred(false, {}, [], []);
 	rc += apply_mirror(false, {});
@@ -1056,7 +1194,7 @@ if (mode == 'apply') {
 	}
 	rc += apply_ports(cfg.enabled, cfg.ports, target_dev);
 } else {
-	warn('usage: rtl9617c-qos-v2-apply [apply|stop|nft-only|dpi-only|audit-only|applimit-only|gate-only|ports-only|hostpol-only|iface <dev>]\n');
+	warn('usage: rtl9617c-qos-v2-apply [apply|stop|nft-only|dpi-only|audit-only|applimit-only|schedule-sync|gate-only|ports-only|hostpol-only|iface <dev>]\n');
 	cleanup_temps();
 	release_apply_lock();
 	exit(2);
