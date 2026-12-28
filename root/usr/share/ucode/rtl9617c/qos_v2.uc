@@ -136,6 +136,7 @@ export const build_dos_plan = hw.build_dos_plan;
 export const diff_policer_commands = hw.diff_policer_commands;
 export const build_wred_commands = hw.build_wred_commands;
 export const wred_matches_live = hw.wred_matches_live;
+export const build_ni_offload_params = hw.build_ni_offload_params;
 export const build_mirror_commands = hw.build_mirror_commands;
 export const parse_tunnel = hw.parse_tunnel;
 export const parse_crypto_debug = hw.parse_crypto_debug;

@@ -102,7 +102,25 @@ assert_eq('ct_merged_bytes', merged[0].bytes_total, 349000);
 
 /* 6. Silicon parity checks (WRED descending curves, DoS syn1024 guard, Host Policing diff) */
 let wred_cmds = q.build_wred_commands(true, { wred_enabled: '1', wred_profile: '1', wred_ecn: '1' });
-assert_true('wred_ctrl_ecn', index(join('\n', wred_cmds), 'wred-ctrl 1 1') >= 0);
+let wred_cmds_txt = join('\n', wred_cmds);
+assert_true('wred_ctrl_ecn', index(wred_cmds_txt, 'wred-ctrl 1 1') >= 0);
+assert_true('wred_p1_voq0_no_escalate', index(wred_cmds_txt, '\nwred 0 1 0\n') >= 0 && index(wred_cmds_txt, '\nwred 0 1 1\n') >= 0);
+assert_true('wred_p1_voq5_lossless', index(wred_cmds_txt, '\nwred 0 0 5\n') >= 0);
+let wred_p2_txt = join('\n', q.build_wred_commands(true, { wred_enabled: '1', wred_profile: '2', wred_ecn: '0' }));
+assert_true('wred_p2_voq0_no_escalate', index(wred_p2_txt, '\nwred 0 2 0\n') >= 0 && index(wred_p2_txt, '\nwred 0 2 1\n') >= 0);
+assert_true('wred_p2_no_p3_on_lan', index(wred_p2_txt, '\nwred 0 3 0\n') < 0);
+let ni_off_disabled_qos = q.build_ni_offload_params({
+	enabled: '0',
+	tx_csum: '1', tso: '1', tso_v6: '1', rx_zerocopy: '1',
+	mcast_hw: '1', napt6: '1', dual_hdr: '1', vpn_offload: '1'
+});
+assert_eq('ni_off_len_all', length(ni_off_disabled_qos), 8);
+assert_true('ni_off_keeps_all_Y_when_qos_off', length(filter(ni_off_disabled_qos, x => x.val != 'Y')) == 0);
+let ni_off_tso_dep = q.build_ni_offload_params({ enabled: '0', tx_csum: '1', tso: '0', tso_v6: '1' });
+assert_eq('ni_off_dep_len', length(ni_off_tso_dep), 3);
+assert_eq('ni_off_dep_csum', ni_off_tso_dep[0].val, 'Y');
+assert_eq('ni_off_dep_tso', ni_off_tso_dep[1].val, 'N');
+assert_eq('ni_off_dep_tso6', ni_off_tso_dep[2].val, 'N');
 let dos_plan = q.build_dos_plan(true, { dos_enabled: '1' });
 assert_true('dos_syn1024_safe_off', index(join('\n', dos_plan.dos_cmds), 'type syn1024 off') >= 0);
 let hp_cmds = q.diff_hostpol_commands([], { 'aa:bb:cc:dd:ee:01': { mac: 'aa:bb:cc:dd:ee:01', ingress_kbps: 10000, egress_kbps: 50000 } }, [{ mac: 'aa:bb:cc:dd:ee:01', ingress_kbps: 10000, egress_kbps: 50000 }]);
@@ -151,20 +169,25 @@ let tf_lines = [
 	'flow[160] cir=32768523kbps pir=32768523kbps cbs=4095 pbs=4095',
 	'group[2] cir=5000kbps pir=10000kbps cbs=1024 pbs=2048'
 ];
+let tf_legacy_lines = [...tf_lines];
 for (let qid = 0; qid < 64; qid++) {
 	let off = (qid < 16) ? 0 : ((qid < 24) ? 3 : 6);
 	let b = off + 2;
 	let p = off + 1;
-	push(tf_lines, `wred-sel[${qid}] 00000000 00000000 fields=${b},${b},${p},${p},${p},0,0,0`);
+	push(tf_lines, `wred-sel[${qid}] 00000000 00000000 fields=${p},${p},${p},${p},${p},0,0,0`);
+	push(tf_legacy_lines, `wred-sel[${qid}] 00000000 00000000 fields=${b},${b},${p},${p},${p},0,0,0`);
 }
 push(tf_lines, 'dos_enabled=1 dos_flood_l3=12 dos_flood_l2=3');
+push(tf_legacy_lines, 'dos_enabled=1 dos_flood_l3=12 dos_flood_l2=3');
 let tf_parsed = q.parse_te_flow(join('\n', tf_lines));
+let tf_legacy_parsed = q.parse_te_flow(join('\n', tf_legacy_lines));
 assert_eq('tf_flow_slots', tf_parsed.flow_slots_used, 1);
 assert_eq('tf_flow_len', length(tf_parsed.flow_policers), 1);
 assert_eq('tf_group_len', length(tf_parsed.group_policers), 1);
 assert_eq('tf_wred_len', length(tf_parsed.wred_queues), 64);
 assert_eq('tf_dos_en', tf_parsed.dos_enabled, true);
 assert_eq('wred_match_yes', q.wred_matches_live(tf_parsed, true, { wred_enabled: '1', wred_profile: '1', wred_ecn: '0' }), true);
+assert_eq('wred_match_legacy_escalated_resync', q.wred_matches_live(tf_legacy_parsed, true, { wred_enabled: '1', wred_profile: '1', wred_ecn: '0' }), false);
 assert_eq('wred_match_no_prof', q.wred_matches_live(tf_parsed, true, { wred_enabled: '1', wred_profile: '2', wred_ecn: '0' }), false);
 assert_eq('wred_match_no_ecn', q.wred_matches_live(tf_parsed, true, { wred_enabled: '1', wred_profile: '1', wred_ecn: '1' }), false);
 assert_eq('wred_match_no_off', q.wred_matches_live(tf_parsed, false, { wred_enabled: '1' }), false);

@@ -2857,19 +2857,16 @@ export function build_wred_commands(enabled, global_sec) {
 	push(cmds, 'wred-cfg 0 2 1');
 
 	// Protect strict interactive VoQs 5..7 (profile 0 = 0% drop),
-	// and apply calibrated WRED curve on VoQs 0..4 (earlier drop on bulk VoQs 0..1).
+	// and apply the selected calibrated WRED curve uniformly across VoQs 0..4
+	// (avoid silently escalating VoQ 0/1 by +1, since unclassified HW flows
+	// default to VoQ 0 and normal bulk downloads land in VoQ 1).
 	for (let q = 0; q < max_q; q++) {
 		let q_prof = prof;
-		let q_bulk = prof;
 		if (prof <= 3) {
 			let bank_off = (q < 16) ? 0 : ((q < 24) ? 3 : 6);
-			let bulk_idx = (prof < 3) ? (prof + 1) : 3;
 			q_prof = bank_off + prof;
-			q_bulk = bank_off + bulk_idx;
 		}
-		for (let f = 0; f < 2; f++)
-			push(cmds, `wred ${q} ${q_bulk} ${f}`);
-		for (let f = 2; f < 5; f++)
+		for (let f = 0; f < 5; f++)
 			push(cmds, `wred ${q} ${q_prof} ${f}`);
 		for (let f = 5; f < 8; f++)
 			push(cmds, `wred ${q} 0 ${f}`);
@@ -2915,19 +2912,35 @@ export function wred_matches_live(parsed, enabled, global_sec) {
 		if (!f || length(f) < 8)
 			return false;
 		let q_prof = prof;
-		let q_bulk = prof;
 		if (prof <= 3) {
 			let bank_off = (q < 16) ? 0 : ((q < 24) ? 3 : 6);
-			let bulk_idx = (prof < 3) ? (prof + 1) : 3;
 			q_prof = bank_off + prof;
-			q_bulk = bank_off + bulk_idx;
 		}
-		if (f[0] != q_bulk || f[1] != q_bulk ||
+		if (f[0] != q_prof || f[1] != q_prof ||
 		    f[2] != q_prof || f[3] != q_prof || f[4] != q_prof ||
 		    f[5] != 0 || f[6] != 0 || f[7] != 0)
 			return false;
 	}
 	return true;
+};
+
+/*
+ * Build rtl9617c_ni module parameter targets independently of QoS global.enabled:
+ * NIC TX/RX checksum/TSO/multicast/tunnel offloads are managed on the separate
+ * Hardware Offload page and must never be disabled when QoS shaping is turned off.
+ */
+export function build_ni_offload_params(global_sec) {
+	global_sec = global_sec || {};
+	let out = [];
+	for (let key in ['tx_csum', 'tso', 'tso_v6', 'rx_zerocopy', 'mcast_hw', 'napt6', 'dual_hdr', 'vpn_offload']) {
+		if (global_sec[key] == null)
+			continue;
+		let active = (key == 'tso_v6' && global_sec.tso != null)
+			? (is_truthy(global_sec.tso) && is_truthy(global_sec[key]))
+			: is_truthy(global_sec[key]);
+		push(out, { key, val: active ? 'Y' : 'N' });
+	}
+	return out;
 };
 
 export function build_mirror_commands(enabled, global_sec) {
